@@ -216,3 +216,4 @@ td.cb input, th.cb input { width: 1.05rem; height: 1.05rem; cursor: pointer; }
   .report table { page-break-inside: avoid; }
 }
 @media (max-width: 720px) { .report table { display: block; overflow-x: auto; } .report th, .report td { white-space: nowrap; } }
+label.check.wiz { padding: .35rem 0; border-bottom: 1px dashed var(--line); } .wdev { color: var(--accent); display: block; }
