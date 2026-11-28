@@ -19,11 +19,14 @@
  */
 
 window.GRC_DATA = {
-  version: "1.2.0",
+  version: "1.2.1",
   updated: "2026-11-28",
 
   /* Newest first. Shown to returning users when the reference data changes. */
   changelog: [
+    { version: "1.2.1", date: "2026-11-28", items: [
+      "Setup wizard: the recommended frameworks are shown as ticks you can change before applying.",
+      "Evidence linked to a requirement now also shows on the requirements of other frameworks that share the same ISO 27001 controls." ] },
     { version: "1.2.0", date: "2026-11-28", items: [
       "Evidence register: record a document once and it shows on every linked control and requirement, in all frameworks.",
       "Actions with owners and due dates, created from any gap, control or requirement.",
