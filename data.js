@@ -21,11 +21,15 @@
  */
 
 window.GRC_DATA = {
-  version: "1.3.0",
+  version: "1.4.0",
   updated: "2026-11-28",
 
   /* Newest first. Shown to returning users when the reference data changes. */
   changelog: [
+    { version: "1.4.0", date: "2026-11-28", items: [
+      "New gap assessment report for every framework, ready to print or save as PDF: executive summary, coverage by area, key findings, detailed table, remediation plan.",
+      "New Gap / finding and Recommendation fields on every control and requirement; left empty, they are filled from your data and marked auto.",
+      "Board report: main gaps now balanced across frameworks." ] },
     { version: "1.3.0", date: "2026-11-28", items: [
       "New Guide tab: how to fill in the workbench, how frameworks connect, import format, backups and licensing.",
       "Every ISO 27001 and ISO 42001 item now has a one-line plain-language summary in our own words.",
