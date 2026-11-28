@@ -229,7 +229,7 @@
   }
   function render(view) {
     ({ dashboard: renderDashboard, controls: renderControls, frameworks: renderFrameworks, evidence: renderEvidence, actions: renderActions,
-       risks: renderRisks, assets: renderAssets, reports: renderReports, report: renderReport, about: renderAbout }[view] || renderDashboard)();
+       risks: renderRisks, assets: renderAssets, reports: renderReports, report: renderReport, guide: renderGuide, about: renderAbout }[view] || renderDashboard)();
     $("#orgLabel").textContent = onList().map(function (f) { return f.short; }).join(" · ");
   }
   function setWidths(root) {
@@ -259,7 +259,7 @@
       '<div class="toolbar"><button class="btn ghost" id="openWiz">Setup wizard</button><button class="btn ghost" id="editOrg">Organisation and scope</button></div></div>';
     if (empty) {
       h += '<div class="card fwnote"><strong>Start here.</strong> Set each ISO 27001 control status under <a href="#" data-goto="controls">Controls</a>; every framework view updates from it. ' +
-        'Not sure which frameworks apply? Run the <button class="btn small" id="wizStart">setup wizard</button>. Already have a Statement of Applicability? Import it under <a href="#" data-goto="reports">Reports &amp; data</a>. ' +
+        'New here? See the <a href="#" data-goto="guide">Guide</a>. Not sure which frameworks apply? Run the <button class="btn small" id="wizStart">setup wizard</button>. Already have a Statement of Applicability? Import it under <a href="#" data-goto="reports">Reports &amp; data</a>. ' +
         'Or <button class="btn ghost small" id="loadDemo">load the demo company</button> to see a filled-in example.</div>';
     }
     h += '<div class="grid g4">' +
@@ -428,10 +428,10 @@
       if (cf.group && c.group !== cf.group) return;
       if (cf.status && st !== cf.status) return;
       if (cf.fw && !maps.some(function (r) { return REQ[r] && REQ[r].fw === cf.fw; })) return;
-      if (q && (label(c) + " " + c.name + " " + (rec.owner || "")).toLowerCase().indexOf(q) < 0) return;
+      if (q && (label(c) + " " + c.name + " " + (c.desc || "") + " " + (rec.owner || "")).toLowerCase().indexOf(q) < 0) return;
       if (c.group !== lastGroup) { rows += '<tr class="grouprow"><td colspan="6">' + esc(c.group) + '</td></tr>'; lastGroup = c.group; }
       var fws = {}; maps.forEach(function (r) { if (REQ[r] && on(REQ[r].fw)) fws[REQ[r].fw] = 1; });
-      rows += '<tr class="click" tabindex="0" data-ctl="' + esc(c.id) + '"><td class="cb"><input type="checkbox" class="rowcb" value="' + esc(c.id) + '"' + (SEL[c.id] ? " checked" : "") + ' aria-label="Select ' + esc(label(c)) + '"></td><td class="id">' + esc(label(c)) + '</td><td>' + esc(c.name) + '</td>' +
+      rows += '<tr class="click" tabindex="0" data-ctl="' + esc(c.id) + '"><td class="cb"><input type="checkbox" class="rowcb" value="' + esc(c.id) + '"' + (SEL[c.id] ? " checked" : "") + ' aria-label="Select ' + esc(label(c)) + '"></td><td class="id">' + esc(label(c)) + '</td><td>' + esc(c.name) + (c.desc ? '<div class="small muted">' + esc(c.desc) + '</div>' : "") + '</td>' +
         '<td><span class="pill s-' + st + '">' + statusText(st) + '</span></td><td class="hide-sm">' + esc(rec.owner || "") + '</td>' +
         '<td class="hide-sm"><div class="chips">' + Object.keys(fws).map(function (f) { return '<span class="chip fw-' + f + '">' + esc(FW[f].short) + '</span>'; }).join("") + '</div></td></tr>';
       n++;
@@ -446,7 +446,7 @@
     var maps = D.map[id] || [];
     var byFw = {};
     maps.forEach(function (rid) { if (REQ[rid] && on(REQ[rid].fw)) (byFw[REQ[rid].fw] = byFw[REQ[rid].fw] || []).push(REQ[rid].item); });
-    var h = '<p class="small muted">' + esc(c.group) + '</p>' + (c.note ? '<div class="fwnote">' + esc(c.note) + '</div>' : "") +
+    var h = '<p class="small muted">' + esc(c.group) + '</p>' + (c.desc ? '<p class="desc">' + esc(c.desc) + '</p>' : "") + (c.note ? '<div class="fwnote">' + esc(c.note) + '</div>' : "") +
       '<div class="row2"><div class="field"><label for="pStatus">Status</label><select id="pStatus">' + STATUS.filter(function (s) { return s.v !== "na"; }).map(function (s) { return '<option value="' + s.v + '"' + (r.status === s.v ? " selected" : "") + '>' + s.t + '</option>'; }).join("") + '</select></div>' +
       '<div class="field"><label for="pApp">Applicable</label><select id="pApp"><option value="yes"' + (r.applicable !== false ? " selected" : "") + '>Yes</option><option value="no"' + (r.applicable === false ? " selected" : "") + '>No (excluded)</option></select></div></div>' +
       '<div class="field"><label for="pJust">Justification (for the Statement of Applicability)</label><textarea id="pJust" placeholder="Why it is included or excluded">' + esc(r.justification) + '</textarea></div>' +
@@ -512,7 +512,7 @@
       if (it.group !== last) { h += '<tr class="grouprow"><td colspan="5">' + esc(it.group) + '</td></tr>'; last = it.group; }
       var sup = REV[it.id] || [];
       h += '<tr class="click" tabindex="0" data-req="' + esc(it.id) + '"><td class="id">' + esc(it.ref || it.id) + '</td><td>' + esc(it.name) +
-        (it.hint ? '<div class="small muted">' + esc(it.hint) + '</div>' : "") + '</td>' +
+        ((it.desc || it.hint) ? '<div class="small muted">' + esc(it.desc || it.hint) + '</div>' : "") + '</td>' +
         '<td><span class="pill s-' + cov.v + '">' + COVTXT[cov.v] + '</span>' + (cov.manual ? ' <span class="small muted">assessed</span>' : "") + (cov.none ? ' <span class="small muted">no ISO 27001 link</span>' : "") +
         (it.beyond && !cov.manual ? '<div class="beyond" title="' + esc(it.beyond) + '">+ regulatory specifics</div>' : "") + '</td>' +
         '<td class="hide-sm small">' + esc((S.reqs[it.id] || {}).owner || "") + '</td>' +
@@ -529,7 +529,7 @@
     var R = REQ[rid]; if (!R) return;
     var it = R.item, o = S.reqs[rid] || {}, cov = reqCoverage(rid), sup = REV[rid] || [];
     var is42 = R.fw === "iso42001";
-    var h = '<p class="small muted">' + esc(FW[R.fw].name) + '</p>' + (it.hint ? '<p>' + esc(it.hint) + '</p>' : "") +
+    var h = '<p class="small muted">' + esc(FW[R.fw].name) + '</p>' + ((it.desc || it.hint) ? '<p class="desc">' + esc(it.desc || it.hint) + '</p>' : "") +
       '<p>Coverage now: <span class="pill s-' + cov.v + '">' + COVTXT[cov.v] + '</span>' + (cov.manual ? ' <span class="small muted">(your assessment)</span>' : sup.length ? ' <span class="small muted">(calculated from ISO 27001)</span>' : "") + '</p>' +
       (it.beyond ? '<div class="fwnote"><strong>Beyond ISO 27001:</strong> ' + esc(it.beyond) + ' ISO controls give evidence but do not cover this. Assess it directly.</div>' : "") +
       '<div class="row2"><div class="field"><label for="rSt">Your assessment</label><select id="rSt"><option value="">' + (sup.length ? "Use the calculation" : "Not assessed") + '</option>' +
@@ -689,7 +689,9 @@
   }
 
   /* ---------- Reports and data ---------- */
+  var NOTICE = "Notice: ISO/IEC control numbers and short titles are used for identification only; no text of the standards is included. Summaries are the author's own words. EU acts: EUR-Lex. Mapping data CC BY 4.0, EU GRC Workbench by Iakovos Ellinas. Not legal advice or an audit opinion.";
   function csv(rows) {
+    rows = rows.concat([[], [NOTICE]]);
     return "﻿" + rows.map(function (r) {
       return r.map(function (v) {
         var s = String(v == null ? "" : v);
@@ -944,8 +946,9 @@
       '<li><strong>Your data stays here.</strong> No server, no account, no tracking. Data is stored in this browser; use Reports &amp; data to back it up or move it.</li>' +
       '<li><strong>Shared evidence and actions.</strong> Evidence recorded once appears on every linked control and requirement; actions carry owners and due dates; reviews come due on a set cycle.</li>' +
       '<li><strong>Exports.</strong> Statements of Applicability (ISO 27001 and ISO 42001), gap reports, evidence register, actions, risk register, the full mapping table and a one-page board report.</li></ul>' +
+      '<p>New here? Read the <a href="#" data-goto="guide">Guide</a>.</p>' +
       '<h2>Content and licensing</h2><ul>' +
-      '<li>ISO/IEC standards are copyrighted. This tool shows only clause and control numbers with their short names, never the control text or guidance. You can load texts from your own licensed copy; they stay in your browser.</li>' +
+      '<li>ISO/IEC standards are copyrighted. This tool shows only clause and control numbers with their short titles for identification, never the control text or guidance. The one-line summaries are our own plain-language descriptions. You can load texts from your own licensed copy; they stay in your browser.</li>' +
       '<li>EU legal acts are referenced with article numbers and official headings from EUR-Lex. Short explanatory notes are our own words.</li>' +
       '<li>The CBC entries summarise ICT-relevant paragraphs of the Directive on the Internal Governance of Credit Institutions (2021, consolidated up to 2026). They are not an official translation.</li>' +
       '<li>ISO 42001 entries are listed for verification against your copy of the standard.</li></ul>' +
@@ -1184,7 +1187,7 @@
     if (cId < 0) cId = 0;
     var plan = [], unknown = [];
     rows.slice(1).forEach(function (r) {
-      var raw = (r[cId] || "").trim(); if (!raw) return;
+      var raw = (r[cId] || "").trim(); if (!raw || /^notice:/i.test(raw)) return;
       var id = resolveId(raw);
       if (id && !/^A\./.test(id) && !ISO[raw] && cName >= 0) {       // "5.1" could be clause 5.1 or Annex A 5.1: decide by the name
         var nm = (r[cName] || "").toLowerCase().slice(0, 18), annex = ISO["A." + raw];
@@ -1254,10 +1257,10 @@
   function searchAll(q) {
     q = q.trim().toLowerCase(); if (q.length < 2) return [];
     var out = [];
-    D.iso27001.forEach(function (c) { if ((label(c) + " " + c.name).toLowerCase().indexOf(q) >= 0) out.push({ t: "ISO 27001", n: label(c) + " " + c.name, a: "data-ctl", v: c.id }); });
+    D.iso27001.forEach(function (c) { if ((label(c) + " " + c.name + " " + (c.desc || "")).toLowerCase().indexOf(q) >= 0) out.push({ t: "ISO 27001", n: label(c) + " " + c.name, a: "data-ctl", v: c.id }); });
     Object.keys(REQ).forEach(function (r) {
       var R = REQ[r]; if (!on(R.fw)) return;
-      if (((R.item.ref || "") + " " + r + " " + R.item.name + " " + (R.item.hint || "")).toLowerCase().indexOf(q) >= 0) out.push({ t: FW[R.fw].short, n: (R.item.ref || r) + " " + R.item.name, a: "data-req", v: r });
+      if (((R.item.ref || "") + " " + r + " " + R.item.name + " " + (R.item.hint || "") + " " + (R.item.desc || "")).toLowerCase().indexOf(q) >= 0) out.push({ t: FW[R.fw].short, n: (R.item.ref || r) + " " + R.item.name, a: "data-req", v: r });
     });
     S.evidence.forEach(function (e) { if ((e.title + " " + (e.location || "")).toLowerCase().indexOf(q) >= 0) out.push({ t: "Evidence", n: e.title, a: "data-ev", v: e.id }); });
     S.actions.forEach(function (x) { if (x.title.toLowerCase().indexOf(q) >= 0) out.push({ t: "Action", n: x.title, a: "data-act", v: x.id }); });
@@ -1270,6 +1273,60 @@
     if (q.trim().length < 2) { box.hidden = true; return; }
     box.innerHTML = res.length ? res.map(function (r) { return '<button class="gres" ' + r.a + '="' + esc(r.v) + '"><span class="chip">' + esc(r.t) + '</span> ' + esc(r.n) + '</button>'; }).join("") : '<p class="small muted gres-empty">Nothing found.</p>';
     box.hidden = false;
+  }
+
+
+  /* ---------- Guide ---------- */
+  function renderGuide() {
+    var g = [
+      ["start", "Getting started", '<ol>' +
+        '<li><strong>Create a project</strong> for each organisation or certification scope (Reports &amp; data, Projects). The demo company can live in its own project.</li>' +
+        '<li><strong>Run the setup wizard</strong> (Dashboard). It suggests the frameworks that apply; tick or untick any of them before you apply. You can change them later under Organisation and scope.</li>' +
+        '<li><strong>Fill in the ISO 27001 controls</strong> (Controls). This is where most of the work happens: status, applicability and justification, owner, evidence notes, last review. Already have a Statement of Applicability? Import it (see Reports, exports and import below).</li>' +
+        '<li><strong>Look at each framework</strong> (Frameworks). Coverage is calculated for you. Assess directly what ISO 27001 does not cover, such as the DORA register of information.</li>' +
+        '<li><strong>Record evidence and actions</strong>, then add risks and assets.</li>' +
+        '<li><strong>Report</strong>: the board report, gap reports and the Statement of Applicability are under Reports &amp; data.</li></ol>'],
+      ["fill", "How filling in works", '<p>ISO 27001 is the hub. Every requirement of DORA, its RTS, NIS2, its Implementing Regulation, the GDPR, the CBC directive and ISO 42001 is linked to the ISO 27001 controls that support it.</p><ul>' +
+        '<li><strong>Change a control once</strong> and every linked requirement in every framework updates.</li>' +
+        '<li><strong>Coverage rule:</strong> a requirement is <em>Covered</em> when all its applicable linked controls are Implemented, <em>Partial</em> when some are started, <em>Gap</em> when none are. Controls marked not applicable are left out.</li>' +
+        '<li><strong>Direct assessment:</strong> open a requirement to set your own assessment, owner, review and target dates. Your assessment overrides the calculation. If you mark it Covered or Partial, the tool offers to update the ISO controls behind it; nothing changes unless you tick them.</li>' +
+        '<li><strong>+ regulatory specifics</strong> marks requirements with obligations that no ISO control covers (deadlines, registers, notifications). Covered there means the ISO side is in place; check the rest directly.</li>' +
+        '<li><strong>Requirements with no ISO link</strong> (mostly AI-specific items in ISO 42001) are always assessed directly.</li>' +
+        '<li><strong>Bulk edit:</strong> tick several controls to set status, applicability, owner or justification in one go.</li></ul>'],
+      ["evidence", "Evidence and reviews", '<ul>' +
+        '<li>Record each document or record once (Evidence) and link it to controls or requirements. It then shows on every linked item, and on the requirements of other frameworks that share the same ISO controls.</li>' +
+        '<li>Attach evidence straight from any control or requirement.</li>' +
+        '<li>Next review defaults to the review cycle after the last review (12 months unless changed under Organisation and scope). Controls use their last review date the same way. The Dashboard lists what is overdue or due within 30 days.</li></ul>'],
+      ["actions", "Actions", '<ul><li>Add actions with an owner and due date from any control or requirement, from the Actions tab, or in bulk for the open gaps of a framework.</li>' +
+        '<li>Overdue actions are highlighted on the Dashboard and counted in the board report.</li></ul>'],
+      ["risks", "Risks and assets", '<ul><li>Risks use a 5 by 5 scale: score = likelihood × impact.</li>' +
+        '<li>Link each risk to an asset and to the ISO controls that treat it.</li>' +
+        '<li>Assets carry confidentiality, integrity and availability ratings and a flag for supporting a critical or important function under DORA.</li></ul>'],
+      ["reports", "Reports, exports and import", '<ul>' +
+        '<li><strong>Board report:</strong> one page with coverage, main gaps, top risks and attention points. Print it or save it as PDF.</li>' +
+        '<li><strong>CSV exports for Excel:</strong> Statement of Applicability (ISO 27001 and ISO 42001), gap report per framework, evidence register, actions, risk register and the full mapping table. Each export ends with a licensing notice row.</li>' +
+        '<li><strong>Import from Excel:</strong> save your sheet as CSV. First column: the ISO 27001 control number (A.5.1 or 5.1). Optional columns, recognised by their headers: <em>Status</em> (Implemented, In progress, Not started, Not applicable), <em>Applicable</em> (Yes/No), <em>Justification</em>, <em>Owner</em>, <em>Evidence</em>, <em>Last reviewed</em> (YYYY-MM-DD). Commas or semicolons both work. You see a preview before anything changes; empty cells keep the current value. The SoA exported by this tool can be imported back.</li></ul>'],
+      ["data", "Your data, projects and backups", '<ul>' +
+        '<li>Everything is stored in this browser on this device. Nothing is sent to a server; the page cannot make network calls.</li>' +
+        '<li>Another browser, another device or clearing browser data means an empty workbench. <strong>Download a backup</strong> (Reports &amp; data) regularly and restore it wherever you need it.</li>' +
+        '<li>Each project is a separate workspace with its own frameworks and data. Switch with the selector at the top.</li>' +
+        '<li>Licensed standard texts you load yourself stay in this browser and are never exported.</li></ul>'],
+      ["updates", "Keeping up to date", '<p>Every Monday a script checks EUR-Lex, iso.org and the Central Bank of Cyprus announcements for new amendments, versions, directives or circulars. Changes are reviewed by hand before the mappings are updated. When the reference data changes you see a short note on what changed; your own data is not touched. The status of each source is under About.</p>'],
+      ["copyright", "Copyright and licensing", '<ul>' +
+        '<li><strong>ISO/IEC standards are copyrighted</strong> by ISO and IEC. This tool shows only clause and control numbers with their official short titles, used to identify them. It contains no control text, guidance or other content of the standards. Buy the standards from ISO or your national standards body (in Cyprus: CYS).</li>' +
+        '<li>The one-line summaries under each control are <strong>our own plain-language descriptions</strong>, written from general practice. They are not the wording of the standards and do not replace them.</li>' +
+        '<li>EU acts are cited by article number and official heading from EUR-Lex; notes are our own words. CBC entries are English summaries, not an official translation.</li>' +
+        '<li>Please do not add copyrighted text to shared copies, exports or forks of this tool. If you hold a licence, load the texts locally (Reports &amp; data).</li>' +
+        '<li>Code: MIT licence. Mapping data and summaries: CC BY 4.0, credit "EU GRC Workbench by Iakovos Ellinas".</li>' +
+        '<li>Mappings are professional judgement at article level. A link means the control contributes evidence, not that it satisfies the requirement in full. This tool is not legal advice or an audit opinion.</li></ul>'],
+      ["keys", "Shortcuts", '<ul><li><kbd>/</kbd> search everything</li><li><kbd>Esc</kbd> close the side panel or search</li></ul>']
+    ];
+    $("#view-guide").innerHTML = '<div class="prose"><h1>Guide</h1><p>How to fill in the workbench, how the frameworks connect and what you may and may not do with the content.</p>' +
+      '<nav class="toc" aria-label="Guide contents">' + g.map(function (x) { return '<a href="#" data-sec="g-' + x[0] + '">' + esc(x[1]) + '</a>'; }).join("") + '</nav>' +
+      g.map(function (x) { return '<section id="g-' + x[0] + '"><h2>' + esc(x[1]) + '</h2>' + x[2] + '</section>'; }).join("") + '</div>';
+    $all("[data-sec]", $("#view-guide")).forEach(function (a) {
+      a.addEventListener("click", function (e) { e.preventDefault(); var t = document.getElementById(a.dataset.sec); if (t) t.scrollIntoView({ block: "start" }); });
+    });
   }
 
   /* ---------- Panel ---------- */
@@ -1332,10 +1389,10 @@
   showUpdates();
   try { history.scrollRestoration = "manual"; } catch (e) { /* ignore */ }
   var start = (location.hash || "").replace("#", "");
-  go(["dashboard", "controls", "frameworks", "evidence", "actions", "risks", "assets", "reports", "report", "about"].indexOf(start) >= 0 ? start : "dashboard");
+  go(["dashboard", "controls", "frameworks", "evidence", "actions", "risks", "assets", "reports", "report", "guide", "about"].indexOf(start) >= 0 ? start : "dashboard");
   window.addEventListener("load", function () { window.scrollTo(0, 0); });
   window.addEventListener("hashchange", function () {
     var v = (location.hash || "").replace("#", "");
-    if (v !== current && ["dashboard", "controls", "frameworks", "evidence", "actions", "risks", "assets", "reports", "report", "about"].indexOf(v) >= 0) go(v);
+    if (v !== current && ["dashboard", "controls", "frameworks", "evidence", "actions", "risks", "assets", "reports", "report", "guide", "about"].indexOf(v) >= 0) go(v);
   });
 })();
