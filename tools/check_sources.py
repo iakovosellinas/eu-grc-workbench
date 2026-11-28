@@ -102,9 +102,33 @@ def check_eu(item, get=http_get):
 
 # ---------- ISO standards ----------
 
+BROWSER_UA = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Safari/537.36"
+ISO_PAGES = {  # numeric ISO catalogue ids of the current editions
+    "27001": ["https://www.iso.org/standard/82875.html", "https://committee.iso.org/standard/82875.html"],
+    "42001": ["https://www.iso.org/standard/81230.html", "https://committee.iso.org/standard/81230.html"],
+}
+
+
+def browser_get(url, accept="text/html", timeout=40):
+    req = urllib.request.Request(url, headers={"User-Agent": BROWSER_UA, "Accept": "text/html,application/xhtml+xml", "Accept-Language": "en"})
+    with urllib.request.urlopen(req, timeout=timeout) as r:
+        return r.read().decode("utf-8", "replace")
+
+
 def check_iso(item, get=http_get):
     num = item["iso"]
-    html = get(item["url"])
+    errors, html = [], None
+    for url in [item["url"]] + ISO_PAGES.get(num, []):
+        for g in ((get,) if get is not http_get else (http_get, browser_get)):
+            try:
+                html = g(url)
+                break
+            except Exception as e:  # noqa: BLE001
+                errors.append("%s: %s" % (url, e))
+        if html:
+            break
+    if not html:
+        raise RuntimeError("; ".join(errors)[:400])
     refs = set(re.findall(r"ISO/IEC\s*%s:\d{4}(?:/(?:Amd|Cor)\s*\d+:\d{4})?" % re.escape(num), html))
     refs = {re.sub(r"\s+", " ", r).replace("ISO/IEC ", "ISO/IEC ") for r in refs}
     if not refs:
