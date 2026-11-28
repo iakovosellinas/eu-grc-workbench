@@ -24,7 +24,7 @@ Record each control once (status, owner, evidence, applicability) and see the co
 
 `.github/workflows/check-sources.yml` runs every Monday. `tools/check_sources.py` asks the EU Publications Office (Cellar SPARQL, with the EUR-Lex page as fallback) for amending acts, corrigenda and consolidated versions of each EU act, and checks iso.org for new editions or amendments of ISO 27001 and ISO 42001. Results go to `sources.js` (shown in the app under *About*). When something changes, the workflow opens an issue. Mappings are never changed automatically: an amendment has to be read before a mapping can be trusted. After review, update `data.js` (including `version` and `changelog`) and set the source's status back to `unchanged`. Users see a short "what changed" note the next time they open the tool; their own data is untouched.
 
-The CBC directive has no machine-readable source and is reviewed by hand.
+For the Central Bank of Cyprus, the script watches the announcements page and opens an issue for each new announcement about directives, circulars, governance, ICT, outsourcing or cyber topics (English and Greek keywords).
 
 ## Privacy
 
