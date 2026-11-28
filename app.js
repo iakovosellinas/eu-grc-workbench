@@ -742,7 +742,7 @@
       '<h2>Method and limits</h2><p>Mappings are made at article level by professional judgement. A link means that implementing the ISO item contributes evidence for the requirement, not that it satisfies it in full. ' +
       'DORA and the CBC directive contain obligations with no ISO equivalent (for example regulatory reporting timelines, register of information, notification before material outsourcing); treat them as such. This tool is not legal advice or an audit opinion.</p>' +
       '<div class="tablewrap"><table><thead><tr><th>Framework</th><th>Items</th><th>Links</th><th>Source</th></tr></thead><tbody>' + counts + '</tbody></table></div>' +
-      '<h2>Keeping up to date</h2><p>Every Monday a script checks EUR-Lex and iso.org for new amendments, corrigenda, consolidated versions or editions of each source. ' +
+      '<h2>Keeping up to date</h2><p>Every Monday a script checks EUR-Lex and iso.org for new amendments, corrigenda, consolidated versions or editions of each source, and the Central Bank of Cyprus announcements for new directives and circulars. ' +
       'When something changes, an issue is opened on GitHub for review and the mappings are updated by hand: a new amendment has to be read before a mapping can be trusted. Reference data updates reach you the next time you open the page; your own data is not touched.</p>' +
       '<div class="tablewrap"><table><thead><tr><th>Source</th><th>Status</th><th class="hide-sm">Last change seen</th><th class="hide-sm">Detail</th></tr></thead><tbody>' +
       (SRC.items || []).map(function (s) {
