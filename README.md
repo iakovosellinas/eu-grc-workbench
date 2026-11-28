@@ -14,11 +14,17 @@ Record each control once (status, owner, evidence, applicability) and see the co
 
 ## Features
 
-- **Projects:** separate workspaces (per organisation or certification scope), each with its own frameworks switched on or off. ISO 27001 only is fine.
-- **Controls:** status, applicability and justification, owner, evidence, review date, notes.
-- **Framework view:** coverage per requirement, calculated from the controls or assessed directly. Requirements with obligations that ISO 27001 does not cover are flagged.
+- **Setup wizard:** five questions switch on the frameworks that apply (e.g. DORA and CBC for a Cypriot bank, NIS2 and its Implementing Regulation for a cloud provider).
+- **Projects:** separate workspaces, each with only the frameworks it needs. ISO 27001 only is fine.
+- **Controls sheet:** status, applicability and justification, owner, evidence notes, review date. Bulk edit for many controls at once. Import an existing Statement of Applicability from CSV.
+- **Framework sheets:** every requirement of every framework with calculated coverage, your own assessment, owner, review and target dates. Requirements with obligations ISO 27001 does not cover are flagged. ISO 42001 has its own Statement of Applicability.
+- **Fill once, see everywhere:** control status flows to every framework it supports. Marking a requirement as covered offers to update the ISO controls behind it (never automatic).
+- **Evidence register:** a document recorded once shows on every linked control and requirement in all frameworks, with review reminders.
+- **Actions:** owners and due dates, created from any gap, control or requirement, or in bulk for all gaps of a framework.
 - **Risks and assets:** 5x5 risk register with heat map, asset inventory with CIA ratings and DORA critical-function flag.
-- **Dashboard and KPIs**, **exports** (SoA, gap reports, risk register, mapping table), JSON backup and restore, fictional demo company.
+- **Dashboard, KPIs and a one-page board report** (print or PDF).
+- **Search** across controls, articles, evidence, actions, risks and assets (press `/`).
+- **Exports** to Excel (CSV): SoA, ISO 42001 SoA, gap reports, evidence register, actions, risk register, mapping table. JSON backup and restore. Fictional demo company.
 
 ## Keeping up to date
 
