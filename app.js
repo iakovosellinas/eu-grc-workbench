@@ -10,6 +10,7 @@
   var META_KEY = "eugrc.meta.v1";
   var TEXT_KEY = "eugrc.texts.v1";
   var SRC = window.GRC_SOURCES || { lastRun: null, items: [] };
+  var AUTO = { handle: null, state: "off", last: "", name: "", t: null }, CAPTURE = false, OWN = "";
 
   /* ---------- Helpers ---------- */
   function $(sel, root) { return (root || document).querySelector(sel); }
@@ -32,8 +33,9 @@
   function save() {
     try { localStorage.setItem(pKey(META.active), JSON.stringify(S)); }
     catch (e) { toast("Could not save in this browser. Export a backup from Reports."); }
+    if (typeof autoWrite === "function") autoWrite();
   }
-  function saveMeta() { try { localStorage.setItem(META_KEY, JSON.stringify(META)); } catch (e) { /* storage unavailable */ } }
+  function saveMeta() { try { localStorage.setItem(META_KEY, JSON.stringify(META)); } catch (e) { /* storage unavailable */ } if (typeof autoWrite === "function") autoWrite(); }
   function saveTexts() {
     try { localStorage.setItem(TEXT_KEY, JSON.stringify(TX)); } catch (e) { toast("Could not store the texts in this browser."); }
   }
@@ -54,6 +56,8 @@
     D.frameworks.forEach(function (f) { if (typeof st.enabled[f.id] !== "boolean") st.enabled[f.id] = true; });
     st.enabled.iso27001 = true;
     st.org = String(st.org || ""); st.scope = String(st.scope || "");
+    if (!st.quest || typeof st.quest !== "object" || Array.isArray(st.quest)) st.quest = {};
+    if (!Array.isArray(st.snapshots)) st.snapshots = [];
     return st;
   }
   var META = load(META_KEY, null);
@@ -70,7 +74,7 @@
   function onList() { return D.frameworks.filter(function (f) { return on(f.id); }); }
   function projName() { var p = META.projects.filter(function (x) { return x.id === META.active; })[0]; return p ? p.name : ""; }
   function switchProject(id) {
-    META.active = id; saveMeta(); S = normalize(load(pKey(id), null)); render(current); renderProjects();
+    META.active = id; saveMeta(); S = normalize(load(pKey(id), null)); autoSnapshot(); render(current); renderProjects();
   }
   function addProject(name, state) {
     var id = uid(); META.projects.push({ id: id, name: name });
@@ -238,8 +242,9 @@
   }
   function render(view) {
     ({ dashboard: renderDashboard, controls: renderControls, frameworks: renderFrameworks, evidence: renderEvidence, actions: renderActions,
-       risks: renderRisks, assets: renderAssets, reports: renderReports, report: renderReport, assessment: renderAssessment, guide: renderGuide, about: renderAbout }[view] || renderDashboard)();
+       risks: renderRisks, assets: renderAssets, reports: renderReports, report: renderReport, assessment: renderAssessment, questionnaire: renderQuestionnaire, guide: renderGuide, about: renderAbout }[view] || renderDashboard)();
     $("#orgLabel").textContent = onList().map(function (f) { return f.short; }).join(" · ");
+    renderBackupBanner();
   }
   function setWidths(root) {
     $all("[data-w]", root).forEach(function (el) { el.style.width = el.getAttribute("data-w") + "%"; });
@@ -265,10 +270,10 @@
 
     var h = '<div class="view-head"><div><h1>' + (S.org ? esc(S.org) : "Dashboard") + '</h1>' +
       '<p>' + (S.scope ? esc(S.scope) : "Implementation status of ISO 27001 and coverage of each framework, based on what you record under Controls.") + '</p></div>' +
-      '<div class="toolbar"><button class="btn ghost" id="openWiz">Setup wizard</button><button class="btn ghost" id="editOrg">Organisation and scope</button></div></div>';
+      '<div class="toolbar"><button class="btn ghost" data-goto="questionnaire">Questionnaire</button><button class="btn ghost" id="openWiz">Setup wizard</button><button class="btn ghost" id="editOrg">Organisation and scope</button></div></div>';
     if (empty) {
       h += '<div class="card fwnote"><strong>Start here.</strong> Set each ISO 27001 control status under <a href="#" data-goto="controls">Controls</a>; every framework view updates from it. ' +
-        'New here? See the <a href="#" data-goto="guide">Guide</a>. Not sure which frameworks apply? Run the <button class="btn small" id="wizStart">setup wizard</button>. Already have a Statement of Applicability? Import it under <a href="#" data-goto="reports">Reports &amp; data</a>. ' +
+        'New here? See the <a href="#" data-goto="guide">Guide</a>. Prefer plain-language questions? Use the <a href="#" data-goto="questionnaire">questionnaire</a> (' + D.questions.length + ' questions). Not sure which frameworks apply? Run the <button class="btn small" id="wizStart">setup wizard</button>. Already have a Statement of Applicability? Import it under <a href="#" data-goto="reports">Reports &amp; data</a>. ' +
         'Or <button class="btn ghost small" id="loadDemo">load the demo company</button> to see a filled-in example.</div>';
     }
     h += '<div class="grid g4">' +
@@ -278,6 +283,7 @@
       stat(reviewList().filter(function (x) { return dueState(x.next) === "overdue"; }).length, "Evidence and control reviews overdue") +
       '</div>';
 
+    if (!empty) h += '<div class="grid g2">' + nextCard() + progressCard() + '</div>';
     h += '<div class="grid g2" style-free><div class="card"><h2>Coverage by framework</h2><div class="cov">';
     onList().forEach(function (f) {
       var s = fwSummary(f.id), t = s.total - s.na || 1;
@@ -338,6 +344,7 @@
     var d = $("#loadDemo", el); if (d) d.addEventListener("click", loadDemo);
     var w = $("#wizStart", el); if (w) w.addEventListener("click", openWizard);
     $("#openWiz", el).addEventListener("click", openWizard);
+    var sg = $("#snGo", el); if (sg) sg.addEventListener("click", function () { takeSnapshot($("#snLbl", el).value.trim(), false); toast("Snapshot saved"); renderDashboard(); });
     $("#editOrg", el).addEventListener("click", editOrg);
   }
   function stat(n, l) { return '<div class="card stat"><div class="num">' + esc(n) + '</div><div class="lbl">' + esc(l) + '</div></div>'; }
@@ -381,7 +388,7 @@
   }
 
   /* ---------- Controls ---------- */
-  var cf = { q: "", group: "", status: "", fw: "" }, SEL = {};
+  var cf = { q: "", group: "", status: "", fw: "", x: "" }, SEL = {};
   function bulkBar() {
     var n = Object.keys(SEL).length, b = $("#bulk"); if (!b) return;
     b.hidden = !n; $("#bulkN").textContent = n + " selected";
@@ -397,7 +404,9 @@
       '<select id="cG" aria-label="Filter by group"><option value="">All groups</option>' + groups.map(function (g) { return '<option' + (cf.group === g ? " selected" : "") + '>' + esc(g) + '</option>'; }).join("") + '</select>' +
       '<select id="cS" aria-label="Filter by status"><option value="">Any status</option>' + STATUS.map(function (s) { return '<option value="' + s.v + '"' + (cf.status === s.v ? " selected" : "") + '>' + s.t + '</option>'; }).join("") + '</select>' +
       '<select id="cF" aria-label="Filter by mapped framework"><option value="">Mapped to any framework</option>' + onList().filter(function (f) { return f.id !== "iso27001"; }).map(function (f) { return '<option value="' + f.id + '"' + (cf.fw === f.id ? " selected" : "") + '>Mapped to ' + esc(f.short) + '</option>'; }).join("") + '</select>' +
-      '</div><div class="bulkbar" id="bulk" hidden><strong id="bulkN"></strong>' +
+      '<select id="cX" aria-label="More filters"><option value="">No extra filter</option><option value="noowner"' + (cf.x === "noowner" ? " selected" : "") + '>Applicable, no owner</option><option value="noev"' + (cf.x === "noev" ? " selected" : "") + '>Implemented, no evidence</option></select>' +
+      ownerSelect("cO") + '<button class="btn ghost" data-goto="questionnaire">Questionnaire</button>' +
+      '</div>' + ownDatalist() + '<div class="bulkbar" id="bulk" hidden><strong id="bulkN"></strong>' +
       '<select id="bSt" aria-label="Set status"><option value="">Status: keep</option>' + STATUS.filter(function (s2) { return s2.v !== "na"; }).map(function (s2) { return '<option value="' + s2.v + '">' + s2.t + '</option>'; }).join("") + '</select>' +
       '<select id="bAp" aria-label="Set applicability"><option value="">Applicable: keep</option><option value="yes">Applicable</option><option value="no">Not applicable</option></select>' +
       '<input type="text" id="bOw" placeholder="Owner: keep" aria-label="Set owner">' +
@@ -422,10 +431,23 @@
       ids.forEach(function (id) { var c = ctl(id); if (st) c.status = st; if (ap) c.applicable = ap === "yes"; if (ow) c.owner = ow; if (ju) c.justification = ju; });
       save(); SEL = {}; toast(ids.length + " controls updated"); renderControls();
     });
-    ["cQ", "cG", "cS", "cF"].forEach(function (id) {
+    ["cQ", "cG", "cS", "cF", "cX"].forEach(function (id) {
       $("#" + id, el).addEventListener(id === "cQ" ? "input" : "change", function () {
-        cf.q = $("#cQ", el).value; cf.group = $("#cG", el).value; cf.status = $("#cS", el).value; cf.fw = $("#cF", el).value; fillControls();
+        cf.q = $("#cQ", el).value; cf.group = $("#cG", el).value; cf.status = $("#cS", el).value; cf.fw = $("#cF", el).value; cf.x = $("#cX", el).value; fillControls();
       });
+    });
+    bindOwner(el, "cO", fillControls);
+    $("#cBody", el).addEventListener("change", function (e) {
+      var t = e.target, id = t.dataset.id; if (!id || !ISO[id]) return;
+      var c = ctl(id);
+      if (t.classList.contains("inl-st")) {
+        if (t.value === "na") c.applicable = false; else { c.applicable = true; c.status = t.value; }
+        t.className = "inl inl-st s-" + t.value; save(); toast(label(ISO[id]) + ": " + statusText(t.value));
+      } else if (t.classList.contains("inl-ow")) {
+        c.owner = t.value.trim().slice(0, 120); save(); toast(label(ISO[id]) + " owner saved");
+        var os = $("#cO", el); if (os) { var w = document.createElement("div"); w.innerHTML = ownerSelect("cO"); os.innerHTML = w.firstChild.innerHTML; os.value = OWN; }
+        var dl = $("#ownList", el); if (dl) { var w2 = document.createElement("div"); w2.innerHTML = ownDatalist(); dl.innerHTML = w2.firstChild.innerHTML; }
+      }
     });
     fillControls();
   }
@@ -437,11 +459,15 @@
       if (cf.group && c.group !== cf.group) return;
       if (cf.status && st !== cf.status) return;
       if (cf.fw && !maps.some(function (r) { return REQ[r] && REQ[r].fw === cf.fw; })) return;
+      if (cf.x === "noowner" && (st === "na" || rec.owner)) return;
+      if (cf.x === "noev" && (st !== "impl" || hasEv(c.id))) return;
+      if (!ownerMatch(rec.owner)) return;
       if (q && (label(c) + " " + c.name + " " + (c.desc || "") + " " + (rec.owner || "")).toLowerCase().indexOf(q) < 0) return;
       if (c.group !== lastGroup) { rows += '<tr class="grouprow"><td colspan="6">' + esc(c.group) + '</td></tr>'; lastGroup = c.group; }
       var fws = {}; maps.forEach(function (r) { if (REQ[r] && on(REQ[r].fw)) fws[REQ[r].fw] = 1; });
       rows += '<tr class="click" tabindex="0" data-ctl="' + esc(c.id) + '"><td class="cb"><input type="checkbox" class="rowcb" value="' + esc(c.id) + '"' + (SEL[c.id] ? " checked" : "") + ' aria-label="Select ' + esc(label(c)) + '"></td><td class="id">' + esc(label(c)) + '</td><td>' + esc(c.name) + (c.desc ? '<div class="small muted">' + esc(c.desc) + '</div>' : "") + '</td>' +
-        '<td><span class="pill s-' + st + '">' + statusText(st) + '</span></td><td class="hide-sm">' + esc(rec.owner || "") + '</td>' +
+        '<td><select class="inl inl-st s-' + st + '" data-id="' + esc(c.id) + '" aria-label="Status of ' + esc(label(c)) + '">' + STATUS.map(function (s2) { return '<option value="' + s2.v + '"' + (st === s2.v ? " selected" : "") + '>' + s2.t + '</option>'; }).join("") + '</select></td>' +
+        '<td class="hide-sm"><input class="inl inl-ow" data-id="' + esc(c.id) + '" list="ownList" value="' + esc(rec.owner || "") + '" placeholder="Owner" aria-label="Owner of ' + esc(label(c)) + '"></td>' +
         '<td class="hide-sm"><div class="chips">' + Object.keys(fws).map(function (f) { return '<span class="chip fw-' + f + '">' + esc(FW[f].short) + '</span>'; }).join("") + '</div></td></tr>';
       n++;
     });
@@ -462,7 +488,7 @@
       '<div class="row2"><div class="field"><label for="pOwner">Owner</label><input type="text" id="pOwner" value="' + esc(r.owner) + '"></div>' +
       '<div class="field"><label for="pRev">Last reviewed</label><input type="date" id="pRev" value="' + esc(r.reviewed) + '">' +
       (ctlNext(id) ? '<div class="small muted">Next review: ' + duePill(ctlNext(id)) + '</div>' : "") + '</div></div>' +
-      '<div class="field"><label for="pEv">Evidence notes</label><textarea id="pEv" placeholder="e.g. Access Control Policy v3, Q3 access review, ticket ref.">' + esc(r.evidence) + '</textarea></div>' +
+      '<div class="field"><label for="pEv">Evidence notes</label>' + (c.ev ? '<div class="small muted evhint">Typical evidence: ' + esc(c.ev) + '</div>' : "") + '<textarea id="pEv" placeholder="Where the evidence is and what it is">' + esc(r.evidence) + '</textarea></div>' +
       '<div class="field"><label for="pGap">Gap / finding <span class="small muted">(for the assessment report; leave empty to generate it)</span></label><textarea id="pGap" placeholder="What is missing or not working">' + esc(r.gap || "") + '</textarea></div>' +
       '<div class="field"><label for="pRec">Recommendation</label><textarea id="pRec" placeholder="What should be done">' + esc(r.rec || "") + '</textarea></div>' +
       '<div class="field"><label for="pNotes">Notes</label><textarea id="pNotes">' + esc(r.notes) + '</textarea></div>' +
@@ -514,13 +540,15 @@
       '<div class="fwnote"><strong>' + esc(f.name) + '.</strong> ' + esc(f.note) + ' <a href="' + esc(f.source) + '" target="_blank" rel="noopener">Source</a></div>' +
       '<div class="grid g4">' + stat(sum.covered, "Covered") + stat(sum.partial, "Partial") + stat(sum.gap, "Gap") + stat(sum.na, "Not applicable") + '</div>' +
       '<div class="toolbar" style-free><select id="fCov" aria-label="Filter by coverage"><option value="">All requirements</option>' +
-      ["covered", "partial", "gap", "na"].map(function (v) { return '<option value="' + v + '"' + (ff.cov === v ? " selected" : "") + '>' + COVTXT[v] + '</option>'; }).join("") + '</select>' +
+      ["covered", "partial", "gap", "na"].map(function (v) { return '<option value="' + v + '"' + (ff.cov === v ? " selected" : "") + '>' + COVTXT[v] + '</option>'; }).join("") + '<option value="direct"' + (ff.cov === "direct" ? " selected" : "") + '>Needs a direct assessment</option></select>' + ownerSelect("fO") +
       '<button class="btn ghost" id="fExport">Export this gap report (CSV)</button><button class="btn ghost" id="fActs">Create actions for open gaps</button><button class="btn" id="fAssess">Gap assessment report</button></div>' +
       '<div class="tablewrap"><table><thead><tr><th>Ref.</th><th>Requirement</th><th>Coverage</th><th class="hide-sm">Owner</th><th class="hide-sm">Supported by ISO 27001</th></tr></thead><tbody>';
     var last = "";
     items.forEach(function (it) {
       var cov = reqCoverage(it.id);
-      if (ff.cov && cov.v !== ff.cov) return;
+      if (ff.cov === "direct") { if (!((it.beyond || !(REV[it.id] || []).length) && !cov.manual && cov.v !== "na")) return; }
+      else if (ff.cov && cov.v !== ff.cov) return;
+      if (OWN && !reqOwnerMatch(it.id)) return;
       if (it.group !== last) { h += '<tr class="grouprow"><td colspan="5">' + esc(it.group) + '</td></tr>'; last = it.group; }
       var sup = REV[it.id] || [];
       h += '<tr class="click" tabindex="0" data-req="' + esc(it.id) + '"><td class="id">' + esc(it.ref || it.id) + '</td><td>' + esc(it.name) +
@@ -534,6 +562,7 @@
     el.innerHTML = h.replace(/ style-free/g, "");
     $all(".fwtabs button", el).forEach(function (b) { b.addEventListener("click", function () { activeFw = b.dataset.fw; ff.cov = ""; renderFrameworks(); }); });
     $("#fCov", el).addEventListener("change", function () { ff.cov = this.value; renderFrameworks(); });
+    bindOwner(el, "fO", renderFrameworks);
     $("#fExport", el).addEventListener("click", function () { exportGap(activeFw); });
     $("#fActs", el).addEventListener("click", function () { actionsForGaps(activeFw); });
     $("#fAssess", el).addEventListener("click", function () { openAssessment(activeFw); });
@@ -707,6 +736,7 @@
   /* ---------- Reports and data ---------- */
   var NOTICE = "Notice: ISO/IEC control numbers and short titles are used for identification only; no text of the standards is included. Summaries are the author's own words. EU acts: EUR-Lex. EU GRC Workbench by Iakovos Ellinas (iakovosellinas.github.io); mapping data CC BY-NC-SA 4.0, commercial use needs permission. Not legal advice or an audit opinion.";
   function csv(rows) {
+    if (CAPTURE) csv.rows = rows;
     rows = rows.concat([[], [NOTICE]]);
     return "﻿" + rows.map(function (r) {
       return r.map(function (v) {
@@ -717,6 +747,7 @@
     }).join("\r\n");
   }
   function download(name, text, type) {
+    if (CAPTURE) return;
     var blob = new Blob([text], { type: type || "text/csv;charset=utf-8" });
     var a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = name;
     document.body.appendChild(a); a.click(); setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 500);
@@ -784,15 +815,18 @@
     var h = '<div class="view-head"><div><h1>Reports and data</h1><p>Exports open in Excel. Everything you enter lives only in this browser, so keep a backup.</p></div></div>' +
       '<div class="grid g2">' +
       '<div class="card"><h2>Reports</h2><p class="small muted">CSV files with a UTF-8 marker so Greek and accented text opens correctly in Excel.</p><div class="toolbar">' +
-      '<button class="btn" id="xBoard">Board report (print / PDF)</button><button class="btn ghost" id="xSoA">Statement of Applicability</button>' + (on("iso42001") ? '<button class="btn ghost" id="xSoA42">ISO 42001 SoA</button>' : "") +
+      '<button class="btn" id="xXlsx">Excel workbook (.xlsx), all in one</button><button class="btn" id="xBoard">Board report (print / PDF)</button><button class="btn ghost" id="xSoA">Statement of Applicability</button>' + (on("iso42001") ? '<button class="btn ghost" id="xSoA42">ISO 42001 SoA</button>' : "") +
       '<button class="btn ghost" id="xRisk">Risk register</button><button class="btn ghost" id="xEv">Evidence register</button><button class="btn ghost" id="xAct">Actions</button><button class="btn ghost" id="xMap">Full mapping table</button></div>' +
       '<p class="small">Gap assessment report per framework (print / PDF, for advisory or internal use):</p><div class="toolbar">' + onList().map(function (f) { return '<button class="btn small" data-assess="' + f.id + '">' + esc(f.short) + '</button>'; }).join("") + '</div>' +
       '<p class="small">Gap report per framework (CSV):</p><div class="toolbar">' + onList().filter(function (f) { return f.id !== "iso27001"; }).map(function (f) { return '<button class="btn ghost small" data-gap="' + f.id + '">' + esc(f.short) + '</button>'; }).join("") + '</div></div>' +
       '<div class="card"><h2>Import from Excel</h2><p class="small">Bring in an existing Statement of Applicability or gap analysis saved as CSV. The first column should hold the ISO 27001 control number (e.g. A.5.1 or 5.1); columns named Status, Applicable, Justification, Owner, Evidence and Last reviewed are picked up when present. The SoA export from this tool can be imported back.</p>' +
       '<div class="toolbar"><label class="btn ghost" for="iCsv">Choose CSV file</label><input type="file" id="iCsv" accept=".csv,text/csv" hidden></div></div>' +
-      '<div class="card"><h2>Backup and restore</h2><p class="small muted">The backup holds your statuses, notes, risks, assets and KPIs. It does not include imported standard texts.</p><div class="toolbar">' +
-      '<button class="btn" id="xBackup">Download backup (JSON)</button><label class="btn ghost" for="iBackup">Restore from backup</label><input type="file" id="iBackup" accept="application/json,.json" hidden></div>' +
-      '<p class="small muted">' + (S.savedAt ? "Last restore or demo load: " + esc(S.savedAt) : "") + '</p></div>' +
+      '<div class="card"><h2>Backup and restore</h2><p class="small">Your data lives only in this browser. The full backup holds every project: statuses, findings, questionnaire, evidence, actions, risks, assets, KPIs and progress snapshots. It does not include loaded standard texts.</p><div class="toolbar">' +
+      '<button class="btn" id="xFull">Download full backup (all projects)</button><button class="btn ghost" id="xBackup">This project only</button><label class="btn ghost" for="iBackup">Restore from backup</label><input type="file" id="iBackup" accept="application/json,.json" hidden></div>' +
+      '<p class="small muted">' + (META.lastBackup ? "Last backup: " + esc(META.lastBackup.slice(0, 10)) + ". " : "No backup yet. ") + (S.savedAt ? "Last restore or demo load: " + esc(S.savedAt) : "") + '</p>' +
+      '<h3>Auto-save to a file</h3><p class="small" id="autoStatus">' + esc(autoStatusText()) + '</p>' +
+      (autoSupported() ? '<div class="toolbar">' + (AUTO.state === "off" ? '<button class="btn ghost" id="xAutoOn">Turn on auto-save</button>' : "") + (AUTO.state === "paused" ? '<button class="btn" id="xAutoRes">Resume auto-save</button>' : "") + (AUTO.state !== "off" ? '<button class="btn ghost" id="xAutoOff">Turn off</button>' : "") + '</div>' +
+        '<p class="small muted">Choose a file, for example in a folder synced to OneDrive or similar. Every change is then written to it. After the browser restarts it asks once for permission again.</p>' : "") + '</div>' +
       '<div class="card"><h2>Your licensed standard texts (optional)</h2><p class="small">If you hold a licence for ISO 27001 or ISO 42001, you can load the control texts from your own JSON file to see them next to each control. ' +
       'They stay in this browser only and are never part of exports or the public tool. Format: <code>{"A.5.1": "text", "A.5.2": "text"}</code>. Keys can also be requirement ids such as <code>DORA-9</code>.</p>' +
       '<div class="toolbar"><label class="btn ghost" for="iTexts">Load texts file</label><input type="file" id="iTexts" accept="application/json,.json" hidden>' +
@@ -822,7 +856,14 @@
     $all("[data-gap]", el).forEach(function (b) { b.addEventListener("click", function () { exportGap(b.dataset.gap); }); });
     $("#xBackup", el).addEventListener("click", function () {
       download("eu-grc-workbench-backup-" + stamp() + ".json", JSON.stringify({ app: "eu-grc-workbench", dataVersion: D.version, exported: new Date().toISOString(), state: S }, null, 2), "application/json");
+      if (META.projects.length === 1) { markBackup(); renderBackupBanner(); }
     });
+    $("#xFull", el).addEventListener("click", function () { downloadFull(); renderReports(); });
+    var xa;
+    if ((xa = $("#xAutoOn", el))) xa.addEventListener("click", function () { autoEnable(); setTimeout(renderReports, 1500); });
+    if ((xa = $("#xAutoRes", el))) xa.addEventListener("click", function () { autoResume(); setTimeout(renderReports, 1500); });
+    if ((xa = $("#xAutoOff", el))) xa.addEventListener("click", autoStop);
+    $("#xXlsx", el).addEventListener("click", exportWorkbook);
     $("#iBackup", el).addEventListener("change", function () { readJson(this, restore); });
     $("#iTexts", el).addEventListener("change", function () {
       readJson(this, function (obj) {
@@ -873,9 +914,26 @@
     rd.readAsText(f);
   }
   function restore(obj) {
+    if (obj && obj.kind === "all-projects") { restoreAll(obj); return; }
     var st = obj && obj.state ? obj.state : obj;
     if (!st || typeof st !== "object" || !st.controls) { toast("Not a workbench backup"); return; }
-    if (!confirm("Replace your current data with this backup?")) return;
+    if (!confirm("Replace the data of the open project with this backup?")) return;
+    S = cleanState(st); save(); autoSnapshot(); render(current); toast("Backup restored");
+  }
+  function restoreAll(obj) {
+    var list = obj.meta && Array.isArray(obj.meta.projects) ? obj.meta.projects.filter(function (p) { return p && p.id && obj.projects && obj.projects[p.id] && obj.projects[p.id].controls; }) : [];
+    if (!list.length) { toast("Not a workbench backup"); return; }
+    if (!confirm("Restore " + list.length + " project" + (list.length === 1 ? "" : "s") + " from this backup? Projects with the same name in this browser are replaced; other projects are kept.")) return;
+    list.forEach(function (p) {
+      var name = String(p.name || "Project").slice(0, 120), mine = META.projects.filter(function (x) { return x.id === p.id || x.name === name; })[0];
+      var id = mine ? mine.id : uid();
+      if (!mine) META.projects.push({ id: id, name: name });
+      try { localStorage.setItem(pKey(id), JSON.stringify(cleanState(obj.projects[p.id]))); } catch (e) { toast("Could not save in this browser"); }
+      if (p.id === obj.meta.active) META.active = id;
+    });
+    saveMeta(); markBackup(); S = normalize(load(pKey(META.active), null)); renderProjects(); render(current); toast(list.length + " projects restored");
+  }
+  function cleanState(st) {
     var n = blank();
     n.org = String(st.org || ""); n.scope = String(st.scope || "");
     n.controls = st.controls && typeof st.controls === "object" ? st.controls : {};
@@ -887,8 +945,11 @@
     n.evidence = Array.isArray(st.evidence) ? st.evidence : [];
     n.actions = Array.isArray(st.actions) ? st.actions : [];
     n.settings = st.settings && typeof st.settings === "object" ? st.settings : { reviewMonths: 12 };
+    n.quest = st.quest && typeof st.quest === "object" ? st.quest : {};
+    n.snapshots = Array.isArray(st.snapshots) ? st.snapshots : [];
+    n.wizardDone = !!st.wizardDone;
     n.savedAt = new Date().toISOString().slice(0, 16).replace("T", " ");
-    S = normalize(n); save(); render(current); toast("Backup restored");
+    return normalize(n);
   }
 
   /* ---------- Demo data (fictional company) ---------- */
@@ -896,6 +957,10 @@
     if ((Object.keys(S.controls).length || S.risks.length || S.assets.length) && !confirm("Replace the data of this project with the demo company? Tip: create a separate project for the demo under Reports & data.")) return;
     var n = blank();
     n.org = "Demo: Aegean Pay Ltd (fictional)";
+    n.snapshots = [
+      { date: "2026-06-30", label: "Baseline (demo)", auto: false, scores: { iso27001: 41, dora: 37, rts: 44, nis2: 52, nis2ir: 35, gdpr: 58, cbc: 49, iso42001: 18 } },
+      { date: "2026-09-30", label: "After first workshop (demo)", auto: false, scores: { iso27001: 52, dora: 49, rts: 55, nis2: 63, nis2ir: 46, gdpr: 70, cbc: 62, iso42001: 30 } }
+    ];
     n.scope = "Payment platform, customer data and supporting ICT in Nicosia and AWS eu-central-1";
     var impl = ["4.1", "4.2", "4.3", "4.4", "5.1c", "5.2c", "5.3c", "6.1.2", "6.1.3", "7.1c", "7.2c", "7.3c", "7.5c", "8.1c", "8.2c", "9.2c",
       "A.5.1", "A.5.2", "A.5.3", "A.5.4", "A.5.5", "A.5.9", "A.5.10", "A.5.12", "A.5.15", "A.5.16", "A.5.17", "A.5.18", "A.5.24", "A.5.25", "A.5.26",
@@ -1051,13 +1116,14 @@
   function renderActions() {
     var el = $("#view-actions");
     var list = S.actions.filter(function (a) {
+      if (!ownerMatch(a.owner)) return false;
       if (af.show === "open") return a.status !== "Done";
       if (af.show === "overdue") return actionLate(a);
       if (af.show === "done") return a.status === "Done";
       return true;
     }).sort(function (a, b) { return (a.due || "9999") < (b.due || "9999") ? -1 : 1; });
     var h = '<div class="view-head"><div><h1>Actions</h1><p>Work to close gaps and treat risks, with owners and due dates. Create them from any control or requirement, or in bulk from the gaps of a framework.</p></div>' +
-      '<div class="toolbar"><button class="btn" id="acAdd">Add action</button></div></div>' +
+      '<div class="toolbar">' + ownerSelect("aO") + '<button class="btn" id="acAdd">Add action</button></div></div>' +
       '<div class="fwtabs" role="group" aria-label="Show actions">' + [["open", "Open"], ["overdue", "Overdue"], ["done", "Done"], ["all", "All"]].map(function (x) {
         var n = x[0] === "open" ? S.actions.filter(function (a) { return a.status !== "Done"; }).length : x[0] === "overdue" ? S.actions.filter(actionLate).length : x[0] === "done" ? S.actions.filter(function (a) { return a.status === "Done"; }).length : S.actions.length;
         return '<button data-af="' + x[0] + '" aria-pressed="' + (af.show === x[0]) + '">' + x[1] + ' (' + n + ')</button>';
@@ -1072,6 +1138,7 @@
     h += '</tbody></table></div>';
     el.innerHTML = h;
     $("#acAdd", el).addEventListener("click", function () { openAction(null, {}); });
+    bindOwner(el, "aO", renderActions);
     $all("[data-af]", el).forEach(function (b) { b.addEventListener("click", function () { af.show = b.dataset.af; renderActions(); }); });
   }
   function openAction(id, preset) {
@@ -1288,10 +1355,8 @@
   }
   function fwScore(s2) { var t = s2.total - s2.na || 1; return Math.round((s2.covered + s2.partial / 2) / t * 100); }
   function openAssessment(fw) { assessFw = fw; go("assessment"); }
-  function renderAssessment() {
-    var el = $("#view-assessment");
-    if (!on(assessFw)) assessFw = "iso27001";
-    var fw = assessFw, f = FW[fw], items = itemsOf(fw), sum = fwSummary(fw);
+  function assessData(fw) {
+    var items = itemsOf(fw), sum = fwSummary(fw);
     var rows = items.map(function (it) { return { it: it, cov: itemCov(fw, it), o: itemRec(fw, it) }; });
     var open = rows.filter(function (r) { return r.cov.v === "gap" || r.cov.v === "partial"; });
     var beyondOpen = fw === "iso27001" ? 0 : rows.filter(function (r) { return r.it.beyond && !r.cov.manual && r.cov.v !== "na"; }).length;
@@ -1307,22 +1372,38 @@
       if (REQ[a.link]) return REQ[a.link].fw === fw;
       return !!ISO[a.link] && (D.map[a.link] || []).some(function (r) { return REQ[r] && REQ[r].fw === fw; });
     }).sort(function (a, b) { return (a.due || "9") < (b.due || "9") ? -1 : 1; });
+    var summary = "Of " + (sum.total - sum.na) + " applicable " + (fw === "iso27001" ? "clauses and controls" : "requirements") + ", " + sum.covered + " are " + covWord(fw, "covered").toLowerCase() + ", " + sum.partial + " " + covWord(fw, "partial").toLowerCase() + " and " + sum.gap + " " + covWord(fw, "gap").toLowerCase() + "." +
+      (beyondOpen ? " " + beyondOpen + " requirements contain obligations beyond ISO 27001 that have not been assessed directly yet." : "") +
+      (groups.length > 1 ? " Weakest area: " + groups.slice().sort(function (a, b) { return fwScore(a) - fwScore(b); })[0].name + "." : "");
+    var method = function (anyAuto) {
+      return [fw === "iso27001" ? "Status is taken from each clause and control as recorded in the workbench."
+          : "Coverage is calculated from the status of the ISO 27001 controls mapped to each requirement, unless the requirement was assessed directly (\"assessed\"). Requirements with obligations beyond ISO 27001 need a direct assessment.",
+        "Score counts partial coverage as half; not applicable items are excluded."]
+        .concat(anyAuto ? ["Text marked auto was generated from the recorded data where no finding or recommendation was written; review it before sharing."] : [])
+        .concat(["This is a self-assessment based on the information recorded. It is not an audit opinion or legal advice, and evidence has not been verified unless stated.",
+          "ISO/IEC numbers and short titles are used for identification only; no text of the standards is included. EU acts: EUR-Lex. Prepared with EU GRC Workbench by Iakovos Ellinas."]);
+    };
+    return { sum: sum, rows: rows, open: open, beyondOpen: beyondOpen, groups: groups, key: key, acts: acts, summary: summary, method: method };
+  }
+  function renderAssessment() {
+    var el = $("#view-assessment");
+    if (!on(assessFw)) assessFw = "iso27001";
+    var fw = assessFw, f = FW[fw], AD = assessData(fw), sum = AD.sum, rows = AD.rows, groups = AD.groups, key = AD.key, acts = AD.acts, beyondOpen = AD.beyondOpen;
+    var prevS = prevSnapshot();
     var anyAuto = false;
     var cell = function (x) { if (!x.t) return '<span class="muted">-</span>'; if (x.auto) anyAuto = true; return esc(x.t) + (x.auto ? ' <span class="auto">auto</span>' : ""); };
     var opts = onList().map(function (x) { return '<option value="' + x.id + '"' + (x.id === fw ? " selected" : "") + '>' + esc(x.short) + '</option>'; }).join("");
     var h = '<div class="toolbar noprint"><label class="small" for="asFw">Framework</label><select id="asFw">' + opts + '</select>' +
       '<label class="small" for="asBy">Prepared by</label><input type="text" id="asBy" value="' + esc(S.settings.preparer || "") + '" placeholder="Name, role">' +
       '<label class="check small"><input type="checkbox" id="asAll"' + (S.settings.assessAll ? " checked" : "") + '> Show covered items in the detail</label>' +
-      '<button class="btn" id="asPrint">Print or save as PDF</button><button class="btn ghost" id="asCsv">Export (CSV)</button><button class="btn ghost" data-goto="reports">Back</button></div>' +
+      '<button class="btn" id="asPrint">Print or save as PDF</button><button class="btn ghost" id="asDocx">Word (.docx)</button><button class="btn ghost" id="asCsv">Excel (CSV)</button><button class="btn ghost" data-goto="reports">Back</button></div>' +
       '<article class="report"><header><p class="small muted">Gap assessment · ' + esc(today()) + (S.settings.preparer ? " · Prepared by " + esc(S.settings.preparer) : "") + '</p>' +
       '<h1>' + esc(S.org || projName() || "Organisation") + '</h1><p><strong>' + esc(f.name) + '</strong>' + (S.scope ? '<br>Scope: ' + esc(S.scope) : "") + '</p></header>' +
       '<h2>1. Executive summary</h2><div class="kpis">' +
       '<div><b>' + fwScore(sum) + '%</b><span>overall score</span></div><div><b>' + sum.covered + '</b><span>' + covWord(fw, "covered").toLowerCase() + '</span></div>' +
       '<div><b>' + sum.partial + '</b><span>' + covWord(fw, "partial").toLowerCase() + '</span></div><div><b>' + sum.gap + '</b><span>' + covWord(fw, "gap").toLowerCase() + '</span></div>' +
       '<div><b>' + acts.length + '</b><span>open actions</span></div></div>' +
-      '<p>Of ' + (sum.total - sum.na) + ' applicable ' + (fw === "iso27001" ? "clauses and controls" : "requirements") + ', ' + sum.covered + ' are ' + covWord(fw, "covered").toLowerCase() + ', ' + sum.partial + ' ' + covWord(fw, "partial").toLowerCase() + ' and ' + sum.gap + ' ' + covWord(fw, "gap").toLowerCase() + '.' +
-      (beyondOpen ? ' ' + beyondOpen + ' requirements contain obligations beyond ISO 27001 that have not been assessed directly yet.' : "") +
-      (groups.length > 1 ? ' Weakest area: ' + esc(groups.slice().sort(function (a, b) { return fwScore(a) - fwScore(b); })[0].name) + '.' : "") + '</p>' +
+      '<p>' + esc(AD.summary) + '</p>' + (prevS && prevS.scores[fw] != null ? '<p>Progress: ' + prevS.scores[fw] + '% on ' + esc(prevS.date) + ', ' + fwScore(sum) + '% now ' + delta(prevS.scores[fw], fwScore(sum)) + '.</p>' : "") +
       '<h2>2. Coverage by area</h2><table><thead><tr><th>Area</th><th>' + covWord(fw, "covered") + '</th><th>' + covWord(fw, "partial") + '</th><th>' + covWord(fw, "gap") + '</th><th>N/A</th><th>Score</th></tr></thead><tbody>' +
       groups.map(function (g) { return '<tr><td>' + esc(g.name) + '</td><td>' + g.covered + '</td><td>' + g.partial + '</td><td>' + g.gap + '</td><td>' + g.na + '</td><td>' + fwScore(g) + '%</td></tr>'; }).join("") + '</tbody></table>' +
       '<h2>3. Key findings</h2>' + (key.length ? '<ol class="findings">' + key.map(function (r) {
@@ -1356,6 +1437,7 @@
     $("#asBy", el).addEventListener("change", function () { S.settings.preparer = this.value.trim().slice(0, 120); save(); renderAssessment(); });
     $("#asAll", el).addEventListener("change", function () { S.settings.assessAll = this.checked; save(); renderAssessment(); });
     $("#asCsv", el).addEventListener("click", function () { exportAssessment(fw); });
+    $("#asDocx", el).addEventListener("click", function () { exportAssessmentDocx(fw); });
     $("#asPrint", el).addEventListener("click", function () {
       document.body.classList.add("printing"); window.print(); setTimeout(function () { document.body.classList.remove("printing"); }, 500);
     });
@@ -1385,12 +1467,13 @@
     var bal = [], more = true;
     for (var round = 0; more; round++) { more = false; order.forEach(function (k) { if (byF[k][round]) { bal.push(byF[k][round]); more = true; } }); }
     gaps = bal;
+    var prevB = prevSnapshot();
     var late = S.actions.filter(actionLate), reviewDue = reviewList().filter(function (x) { return dueState(x.next) === "overdue"; });
     var offKpi = D.kpis.filter(function (k) { var v = S.kpis[k.id]; if (!v || v.value === "" || v.value == null) return false; var n = Number(v.value); return k.unit === "count" ? n > k.target : n < k.target; });
     var h = '<div class="toolbar noprint"><button class="btn" id="rpPrint">Print or save as PDF</button><button class="btn ghost" data-goto="reports">Back</button></div>' +
       '<article class="report"><header><p class="small muted">Information security and compliance status · ' + esc(today()) + '</p><h1>' + esc(S.org || projName() || "Organisation") + '</h1>' + (S.scope ? '<p>' + esc(S.scope) + '</p>' : "") + '</header>' +
-      '<h2>Coverage by framework</h2><table><thead><tr><th>Framework</th><th>Covered</th><th>Partial</th><th>Gap</th><th>N/A</th><th>Score</th></tr></thead><tbody>' +
-      onList().map(function (f) { var s2 = fwSummary(f.id), t = s2.total - s2.na || 1; return '<tr><td>' + esc(f.short) + '</td><td>' + s2.covered + '</td><td>' + s2.partial + '</td><td>' + s2.gap + '</td><td>' + s2.na + '</td><td>' + Math.round((s2.covered + s2.partial / 2) / t * 100) + '%</td></tr>'; }).join("") +
+      '<h2>Coverage by framework</h2><table><thead><tr><th>Framework</th><th>Covered</th><th>Partial</th><th>Gap</th><th>N/A</th><th>Score</th>' + (prevB ? '<th>Change since ' + esc(prevB.date) + '</th>' : "") + '</tr></thead><tbody>' +
+      onList().map(function (f) { var s2 = fwSummary(f.id), sc = fwScore(s2); return '<tr><td>' + esc(f.short) + '</td><td>' + s2.covered + '</td><td>' + s2.partial + '</td><td>' + s2.gap + '</td><td>' + s2.na + '</td><td>' + sc + '%</td>' + (prevB ? '<td>' + (prevB.scores[f.id] == null ? "-" : delta(prevB.scores[f.id], sc)) + '</td>' : "") + '</tr>'; }).join("") +
       '</tbody></table><p class="small muted">Score counts partial coverage as half. Coverage is based on implemented ISO 27001 controls and direct assessments; requirements marked * also contain obligations beyond ISO 27001.</p>' +
       '<h2>Main gaps and partial items</h2>' + (gaps.length ? '<ol>' + gaps.slice(0, 10).map(function (g) { return '<li>' + esc(g.f.short + " " + (g.it.ref || g.it.id) + " " + g.it.name) + (g.it.beyond ? " *" : "") + ' <span class="pill s-' + g.v + '">' + COVTXT[g.v] + '</span></li>'; }).join("") + '</ol>' + (gaps.length > 10 ? '<p class="small muted">' + (gaps.length - 10) + ' more open items in the gap assessment reports.</p>' : "") : '<p>No open gaps.</p>') +
       '<h2>Top risks</h2>' + (open.length ? '<table><thead><tr><th>Risk</th><th>Score</th><th>Owner</th><th>Treatment due</th></tr></thead><tbody>' + open.slice(0, 8).map(function (r) { return '<tr><td>' + esc(r.title) + '</td><td>' + riskScore(r) + ' ' + riskLevel(riskScore(r)) + '</td><td>' + esc(r.owner || "") + '</td><td>' + esc(r.due || "") + '</td></tr>'; }).join("") + '</tbody></table>' : '<p>No open risks recorded.</p>') +
@@ -1438,7 +1521,7 @@
       ["start", "Getting started", '<ol>' +
         '<li><strong>Create a project</strong> for each organisation or certification scope: open the <em>Project</em> selector at the top right and choose <em>+ New project</em>. You can start empty or with the demo company. <em>Manage projects</em> in the same list renames, duplicates or deletes them.</li>' +
         '<li><strong>Run the setup wizard</strong> (Dashboard). It suggests the frameworks that apply; tick or untick any of them before you apply. You can change them later under Organisation and scope.</li>' +
-        '<li><strong>Fill in the ISO 27001 controls</strong> (Controls). This is where most of the work happens: status, applicability and justification, owner, evidence notes, last review. Already have a Statement of Applicability? Import it (see Reports, exports and import below).</li>' +
+        '<li><strong>Fill in the ISO 27001 controls.</strong> Either answer the <a href="#" data-goto="questionnaire">questionnaire</a> (' + D.questions.length + ' plain-language questions, good for workshops) and apply the answers, or set each control under Controls. Already have a Statement of Applicability? Import it from Reports &amp; data.</li>' +
         '<li><strong>Look at each framework</strong> (Frameworks). Coverage is calculated for you. Assess directly what ISO 27001 does not cover, such as the DORA register of information.</li>' +
         '<li><strong>Record evidence and actions</strong>, then add risks and assets.</li>' +
         '<li><strong>Report</strong>: gap assessment reports per framework, the board report, the Statement of Applicability and the registers. See <a href="#" data-sec="g-reports">What each report contains</a>.</li></ol>'],
@@ -1448,14 +1531,24 @@
         '<li><strong>Direct assessment:</strong> open a requirement to set your own assessment, owner, review and target dates. Your assessment overrides the calculation. If you mark it Covered or Partial, the tool offers to update the ISO controls behind it; nothing changes unless you tick them.</li>' +
         '<li><strong>+ regulatory specifics</strong> marks requirements with obligations that no ISO control covers (deadlines, registers, notifications). Covered there means the ISO side is in place; check the rest directly.</li>' +
         '<li><strong>Requirements with no ISO link</strong> (mostly AI-specific items in ISO 42001) are always assessed directly.</li>' +
-        '<li><strong>Bulk edit:</strong> tick several controls to set status, applicability, owner or justification in one go.</li></ul>'],
+        '<li><strong>Quick editing:</strong> change status and owner straight in the Controls table; click the number or name to open all details. Tick several controls to bulk edit status, applicability, owner or justification.</li>' +
+        '<li><strong>Typical evidence:</strong> each control shows examples of evidence auditors usually ask for, in our own words.</li>' +
+        '<li><strong>Owner filter:</strong> Controls, Frameworks and Actions can show only the items of one owner, so each person sees their own work.</li></ul>'],
+      ["quest", "Questionnaire", '<ul>' +
+        '<li>' + D.questions.length + ' questions in plain language, grouped by area. Together they cover every ISO 27001 clause and Annex A control, each exactly once. Each question shows what good looks like and which controls it covers.</li>' +
+        '<li>Answers: <em>Yes</em> sets the controls to Implemented, <em>Partly</em> to In progress, <em>No</em> to Not started, <em>Not applicable</em> excludes them (add the reason later), <em>Not sure</em> changes nothing. Add notes from the discussion.</li>' +
+        '<li>Answers are saved as you go, but controls change only when you press <em>Apply answers to controls</em>. You see how many will change first; statuses you already set are kept unless you choose to overwrite them. Notes are copied to empty Notes fields.</li>' +
+        '<li>Export the answers to CSV as a record of the workshop. They are also included in the Excel workbook and the backup.</li></ul>'],
+      ["next", "Next steps and progress", '<ul>' +
+        '<li><strong>Next steps</strong> on the Dashboard lists what to do now: controls not started or without owner, implemented controls without evidence, requirements that need a direct assessment, gaps without actions, overdue actions and reviews, high risks without owner, missing backup. Click a line to go straight to the filtered list.</li>' +
+        '<li><strong>Progress:</strong> a snapshot of every framework score is saved automatically once a month, and you can save one yourself (for example before and after a workshop). The Dashboard shows the change, the board report adds a change column and the gap assessment report states the progress.</li></ul>'],
       ["assess", "Running a gap assessment", '<p>Use the workbench for an internal readiness check, an advisory engagement or audit preparation. The same steps work for any framework in the project.</p><ol>' +
         '<li><strong>Create a project</strong> for the organisation or scope (one per client or entity), enter organisation and scope, and choose the frameworks.</li>' +
-        '<li><strong>Record the current state</strong> of the ISO 27001 controls: status, applicability, owner, evidence. Import an existing SoA if there is one. Every framework is calculated from this.</li>' +
+        '<li><strong>Record the current state</strong> of the ISO 27001 controls: run the questionnaire with the people involved, import an existing SoA, or fill in Controls directly. Every framework is calculated from this. Save a snapshot to mark the starting point.</li>' +
         '<li><strong>Assess what ISO 27001 does not cover.</strong> Open the requirements marked <em>+ regulatory specifics</em> or <em>no ISO 27001 link</em> and set your own assessment (for DORA, for example: register of information, incident reporting deadlines, TLPT).</li>' +
         '<li><strong>Write the findings.</strong> In each open control or requirement, fill in <em>Gap / finding</em> (what is missing or not working) and <em>Recommendation</em> (what should be done). Where you leave them empty the report generates them from your data and marks them <span class="auto">auto</span>.</li>' +
         '<li><strong>Plan the remediation.</strong> Use <em>Create actions for open gaps</em> in the framework view, then set owners and due dates.</li>' +
-        '<li><strong>Produce the report.</strong> Frameworks, <em>Gap assessment report</em> (or Reports &amp; data). Add <em>Prepared by</em>, decide whether covered items appear in the detail, then print or save as PDF. Export the same data to CSV for working in Excel.</li>' +
+        '<li><strong>Produce the report.</strong> Frameworks, <em>Gap assessment report</em> (or Reports &amp; data). Add <em>Prepared by</em>, decide whether covered items appear in the detail, then print or save as PDF, or download it as Word (.docx) to edit before sending. The Excel workbook holds everything in one file.</li>' +
         '<li><strong>Review before sharing.</strong> Read every <span class="auto">auto</span> text, check evidence, and remember that the report reflects what was recorded: it is a self-assessment, not an audit opinion.</li></ol>'],
       ["evidence", "Evidence and reviews", '<ul>' +
         '<li>Record each document or record once (Evidence) and link it to controls or requirements. It then shows on every linked item, and on the requirements of other frameworks that share the same ISO controls.</li>' +
@@ -1468,7 +1561,8 @@
         '<li>Assets carry confidentiality, integrity and availability ratings and a flag for supporting a critical or important function under DORA.</li></ul>'],
       ["reports", "What each report contains", '<p>All reports use the data of the open project and only its active frameworks. PDF reports open in the tool and print or save as PDF; CSV files open in Excel. Every export ends with a licensing notice row.</p>' +
         '<div class="tablewrap"><table><thead><tr><th>Report</th><th>Where</th><th>What it contains</th><th>Use it for</th></tr></thead><tbody>' +
-        '<tr><td><strong>Gap assessment report</strong><br><span class="small muted">PDF and CSV, per framework</span></td><td>Frameworks; Reports &amp; data</td><td>1. Executive summary: score, counts of covered, partial and gap, open actions, weakest area. 2. Coverage by area (chapter, theme or clause group). 3. Key findings: up to 8, gaps first, each with gap and recommendation. 4. Detailed assessment: reference, requirement, status, gap / finding, recommendation, evidence, owner and target date. 5. Remediation plan: open actions with owner, due date, status and overdue flag. 6. Method and limitations.<br>CSV columns: framework, reference, requirement, area, status, assessed directly, gap / finding, recommendation, written or auto, owner, target date, evidence, supporting ISO 27001 items with status, beyond ISO 27001.</td><td>Gap assessments, readiness reviews, advisory deliverables, audit preparation.</td></tr>' +
+        '<tr><td><strong>Excel workbook</strong><br><span class="small muted">.xlsx, all in one</span></td><td>Reports &amp; data</td><td>Sheets: summary with scores (and the previous snapshot), Statement of Applicability for ISO 27001 and ISO 42001, gap assessment for every active framework, actions, risks, evidence, questionnaire answers, notice. Header row frozen and filtered.</td><td>Working copy for consultants and compliance teams; sharing with people who use Excel.</td></tr>' +
+        '<tr><td><strong>Gap assessment report</strong><br><span class="small muted">PDF, Word (.docx) and CSV, per framework</span></td><td>Frameworks; Reports &amp; data</td><td>1. Executive summary: score, counts of covered, partial and gap, open actions, weakest area. 2. Coverage by area (chapter, theme or clause group). 3. Key findings: up to 8, gaps first, each with gap and recommendation. 4. Detailed assessment: reference, requirement, status, gap / finding, recommendation, evidence, owner and target date. 5. Remediation plan: open actions with owner, due date, status and overdue flag. 6. Method and limitations.<br>CSV columns: framework, reference, requirement, area, status, assessed directly, gap / finding, recommendation, written or auto, owner, target date, evidence, supporting ISO 27001 items with status, beyond ISO 27001.</td><td>Gap assessments, readiness reviews, advisory deliverables, audit preparation.</td></tr>' +
         '<tr><td><strong>Board report</strong><br><span class="small muted">PDF</span></td><td>Reports &amp; data</td><td>Coverage and score for every active framework; main gaps and partial items, balanced across frameworks; top open risks with score, owner and treatment date; attention points: overdue actions, overdue reviews, KPIs off target.</td><td>Management body, board or steering committee updates.</td></tr>' +
         '<tr><td><strong>Statement of Applicability (ISO 27001)</strong><br><span class="small muted">CSV</span></td><td>Reports &amp; data</td><td>Every clause and Annex A control: number, title, applicable, justification, implementation status, owner, evidence, last reviewed.</td><td>Certification, surveillance audits; can be imported back.</td></tr>' +
         '<tr><td><strong>ISO 42001 SoA</strong><br><span class="small muted">CSV</span></td><td>Reports &amp; data</td><td>Every Annex A control of ISO 42001 with the same columns as the ISO 27001 SoA.</td><td>AI management system certification.</td></tr>' +
@@ -1477,12 +1571,14 @@
         '<tr><td><strong>Actions</strong><br><span class="small muted">CSV</span></td><td>Reports &amp; data</td><td>Action, what it is for, owner, due date, status, created and closed dates, notes.</td><td>Remediation tracking.</td></tr>' +
         '<tr><td><strong>Risk register</strong><br><span class="small muted">CSV</span></td><td>Reports &amp; data</td><td>Risk, threat, asset, likelihood, impact, score and level, treatment, treating controls, owner, due date, status.</td><td>Risk committee; ISO 27001 clause 6 and 8 evidence.</td></tr>' +
         '<tr><td><strong>Full mapping table</strong><br><span class="small muted">CSV</span></td><td>Reports &amp; data</td><td>Every link between an ISO 27001 control and a requirement of the active frameworks.</td><td>Explaining or checking how frameworks connect.</td></tr>' +
-        '<tr><td><strong>Backup</strong><br><span class="small muted">JSON</span></td><td>Reports &amp; data</td><td>All data of the open project: statuses, findings, evidence, actions, risks, assets, KPIs. Not the licensed texts.</td><td>Moving to another device; keeping a copy.</td></tr>' +
+        '<tr><td><strong>Questionnaire answers</strong><br><span class="small muted">CSV</span></td><td>Questionnaire</td><td>Area, question, answer, notes, the ISO 27001 items covered, date answered.</td><td>Workshop record.</td></tr>' +
+        '<tr><td><strong>Backup</strong><br><span class="small muted">JSON</span></td><td>Reports &amp; data</td><td>Full backup: every project. Single backup: the open project. Statuses, findings, questionnaire, evidence, actions, risks, assets, KPIs, snapshots. Not the licensed texts.</td><td>Moving to another device; keeping a copy.</td></tr>' +
         '</tbody></table></div>' +
         '<h3>Import from Excel</h3><p>Save your sheet as CSV. First column: the ISO 27001 control number (A.5.1 or 5.1). Optional columns, recognised by their headers: <em>Status</em> (Implemented, In progress, Not started, Not applicable), <em>Applicable</em> (Yes/No), <em>Justification</em>, <em>Owner</em>, <em>Evidence</em>, <em>Last reviewed</em> (YYYY-MM-DD). Commas or semicolons both work. You see a preview before anything changes; empty cells keep the current value. The SoA exported by this tool can be imported back.</p>'],
       ["data", "Your data, projects and backups", '<ul>' +
         '<li>Everything is stored in this browser on this device. Nothing is sent to a server; the page cannot make network calls.</li>' +
-        '<li>Another browser, another device or clearing browser data means an empty workbench. <strong>Download a backup</strong> (Reports &amp; data) regularly and restore it wherever you need it.</li>' +
+        '<li>Another browser, another device or clearing browser data means an empty workbench. <strong>Download a full backup</strong> (all projects) from Reports &amp; data regularly and restore it wherever you need it. A reminder appears when the last backup is older than 14 days.</li>' +
+        '<li><strong>Auto-save to a file</strong> (Chrome and Edge on a computer): choose a file once, for example in a synced folder, and every change is written to it. After a browser restart, press <em>Resume auto-save</em> once.</li>' +
         '<li>Each project is a separate workspace with its own frameworks and data. Switch, create or manage projects with the <em>Project</em> selector at the top right.</li>' +
         '<li>Licensed standard texts you load yourself stay in this browser and are never exported.</li></ul>'],
       ["updates", "Keeping up to date", '<p>Every Monday a script checks EUR-Lex, iso.org and the Central Bank of Cyprus announcements for new amendments, versions, directives or circulars. Changes are reviewed by hand before the mappings are updated. When the reference data changes you see a short note on what changed; your own data is not touched. The status of each source is under About.</p>'],
@@ -1521,12 +1617,477 @@
     if (lastFocus && document.contains(lastFocus)) lastFocus.focus();
   }
 
+
+  /* ---------- Owners (shared filter) ---------- */
+  function ownersList() {
+    var m = {};
+    function add(o) { o = String(o || "").trim(); if (o) m[o] = 1; }
+    Object.keys(S.controls).forEach(function (k) { add(S.controls[k].owner); });
+    Object.keys(S.reqs).forEach(function (k) { add(S.reqs[k].owner); });
+    S.actions.forEach(function (a) { add(a.owner); }); S.evidence.forEach(function (e) { add(e.owner); }); S.risks.forEach(function (r) { add(r.owner); });
+    return Object.keys(m).sort(function (a, b) { return a.toLowerCase() < b.toLowerCase() ? -1 : 1; });
+  }
+  function ownerSelect(id) {
+    var list = ownersList();
+    if (OWN && OWN !== "__none" && list.indexOf(OWN) < 0) OWN = "";
+    return '<select id="' + id + '" class="ownsel" aria-label="Filter by owner"><option value="">All owners</option>' +
+      list.map(function (o) { return '<option' + (OWN === o ? " selected" : "") + '>' + esc(o) + '</option>'; }).join("") +
+      '<option value="__none"' + (OWN === "__none" ? " selected" : "") + '>No owner</option></select>';
+  }
+  /* A requirement belongs to an owner if it is theirs, or (when it has no owner) if one of its ISO controls is theirs. */
+  function reqOwnerMatch(rid) {
+    var o = (S.reqs[rid] || {}).owner;
+    if (OWN === "__none") return !o;
+    if (o) return ownerMatch(o);
+    return (REV[rid] || []).some(function (c) { return ownerMatch((S.controls[c] || {}).owner); });
+  }
+  function ownerMatch(o) { if (!OWN) return true; o = String(o || "").trim(); return OWN === "__none" ? !o : o === OWN; }
+  function bindOwner(el, id, rerender) { var s = $("#" + id, el); if (s) s.addEventListener("change", function () { OWN = this.value; rerender(); }); }
+  function ownDatalist() { return '<datalist id="ownList">' + ownersList().map(function (o) { return '<option value="' + esc(o) + '">'; }).join("") + '</datalist>'; }
+  function hasEv(id) { return !!((S.controls[id] || {}).evidence) || evShared(id).length > 0; }
+  function isSetCtl(id) { var c = S.controls[id]; return !!c && (c.applicable === false || (c.status && c.status !== "none")); }
+  function hasData() { return Object.keys(S.controls).length > 0 || Object.keys(S.reqs).length > 0 || S.risks.length > 0 || S.assets.length > 0 || S.evidence.length > 0 || S.actions.length > 0 || Object.keys(S.quest || {}).length > 0; }
+
+  /* ---------- Questionnaire ---------- */
+  var QANS = [["yes", "Yes"], ["partly", "Partly"], ["no", "No"], ["na", "Not applicable"], ["unsure", "Not sure"]];
+  var QMAP = { yes: "impl", partly: "prog", no: "none", na: "na" };
+  function renderQuestionnaire() {
+    var el = $("#view-questionnaire"), Q = D.questions, A = S.quest || {};
+    var done = Q.filter(function (q) { return A[q.id] && A[q.id].a; }).length;
+    var h = '<div class="view-head"><div><h1>Questionnaire</h1><p>' + Q.length + ' questions in plain language that cover every ISO 27001 clause and Annex A control. Use it on your own or in a workshop with people who do not know the standard. Then apply the answers to the controls in one step; nothing changes until you do.</p></div>' +
+      '<div class="toolbar"><button class="btn" id="qApply">Apply answers to controls</button><button class="btn ghost" id="qCsv">Export answers (CSV)</button><button class="btn ghost" id="qClear">Clear answers</button></div></div>' +
+      '<div class="card qprog"><strong id="qDone">' + done + ' of ' + Q.length + ' answered</strong>' + (A._applied ? ' <span class="small muted">Last applied ' + esc(A._applied) + '</span>' : "") +
+      '<div class="bar" role="img" aria-label="' + done + ' of ' + Q.length + ' answered"><span class="b-ok" data-w="' + Math.round(done / Q.length * 100) + '"></span></div>' +
+      '<p class="small muted">Yes = implemented, Partly = in progress, No = not started, Not applicable = excluded (add the reason later), Not sure = no change.</p></div>';
+    var area = "", n = 0;
+    Q.forEach(function (q) {
+      n++;
+      if (q.area !== area) { if (area) h += '</div>'; h += '<h2 class="qarea">' + esc(q.area) + '</h2><div class="qlist">'; area = q.area; }
+      var a = A[q.id] || {}, now = { impl: 0, prog: 0, none: 0, na: 0 };
+      q.controls.forEach(function (c) { now[ctlStatus(c)]++; });
+      h += '<div class="card q" id="q-' + esc(q.id) + '"><p class="qtext"><span class="qn">' + n + '</span>' + esc(q.text) + '</p>' +
+        '<p class="small muted">What good looks like: ' + esc(q.good) + '</p>' +
+        '<div class="qans" role="radiogroup" aria-label="Answer to question ' + n + '">' + QANS.map(function (x) {
+          return '<label class="qopt' + (a.a === x[0] ? " on" : "") + '"><input type="radio" name="qa-' + esc(q.id) + '" value="' + x[0] + '" data-q="' + esc(q.id) + '"' + (a.a === x[0] ? " checked" : "") + '> ' + x[1] + '</label>';
+        }).join("") + '</div>' +
+        '<textarea class="qnote" data-qn="' + esc(q.id) + '" rows="1" placeholder="Notes from the discussion (optional)" aria-label="Notes for question ' + n + '">' + esc(a.note || "") + '</textarea>' +
+        '<div class="small muted qcov">Covers ' + q.controls.length + ' item' + (q.controls.length === 1 ? "" : "s") + ': <span class="chips">' + q.controls.map(function (c) { return '<button class="chip" data-ctl="' + esc(c) + '">' + esc(label(ISO[c])) + '</button>'; }).join("") + '</span>' +
+        ' · now ' + ["impl", "prog", "none", "na"].filter(function (k) { return now[k]; }).map(function (k) { return now[k] + " " + statusText(k).toLowerCase(); }).join(", ") + '</div></div>';
+    });
+    h += '</div>';
+    el.innerHTML = h; setWidths(el);
+    el.addEventListener("change", qChange);
+    $("#qApply", el).addEventListener("click", qApplyPanel);
+    $("#qCsv", el).addEventListener("click", function () {
+      var rows = [["Area", "Question", "Answer", "Notes", "ISO 27001 items", "Answered on"]];
+      D.questions.forEach(function (q) { var a = (S.quest || {})[q.id] || {}; rows.push([q.area, q.text, a.a ? QANS.filter(function (x) { return x[0] === a.a; })[0][1] : "", a.note || "", q.controls.map(function (c) { return label(ISO[c]); }).join("; "), a.date || ""]); });
+      download("questionnaire-" + stamp() + ".csv", csv(rows));
+    });
+    $("#qClear", el).addEventListener("click", function () { if (!confirm("Clear all questionnaire answers and notes? Controls are not changed.")) return; S.quest = {}; save(); renderQuestionnaire(); });
+  }
+  function qChange(e) {
+    var t = e.target; S.quest = S.quest || {};
+    if (t.dataset.q) {
+      var o = S.quest[t.dataset.q] || {}; o.a = t.value; o.date = today(); S.quest[t.dataset.q] = o; save();
+      $all('input[name="qa-' + t.dataset.q + '"]').forEach(function (r) { r.parentNode.classList.toggle("on", r.checked); });
+      var done = D.questions.filter(function (q) { return S.quest[q.id] && S.quest[q.id].a; }).length;
+      $("#qDone").textContent = done + " of " + D.questions.length + " answered";
+      var b = $("#view-questionnaire .qprog .b-ok"); if (b) b.style.width = Math.round(done / D.questions.length * 100) + "%";
+    } else if (t.dataset.qn) {
+      var o2 = S.quest[t.dataset.qn] || {}; o2.note = t.value.trim().slice(0, 4000); S.quest[t.dataset.qn] = o2; save();
+    }
+  }
+  function qPlan() {
+    var plan = [];
+    D.questions.forEach(function (q) {
+      var a = (S.quest || {})[q.id]; if (!a || !QMAP[a.a]) return;
+      q.controls.forEach(function (c) { plan.push({ c: c, to: QMAP[a.a], cur: ctlStatus(c), set: isSetCtl(c), note: a.note || "" }); });
+    });
+    return plan;
+  }
+  function qApplyPanel() {
+    var plan = qPlan();
+    if (!plan.length) { toast("Answer at least one question with Yes, Partly, No or Not applicable"); return; }
+    var change = plan.filter(function (p) { return p.cur !== p.to; });
+    var clash = change.filter(function (p) { return p.set; });
+    var by = { impl: 0, prog: 0, none: 0, na: 0 }; change.forEach(function (p) { by[p.to]++; });
+    openPanel("Apply answers to controls", '<p>' + change.length + ' of ' + plan.length + ' answered items would change: ' +
+      ["impl", "prog", "none", "na"].filter(function (k) { return by[k]; }).map(function (k) { return by[k] + " to " + statusText(k).toLowerCase(); }).join(", ") + '.</p>' +
+      (clash.length ? '<div class="fwnote">' + clash.length + ' of them already have a status set under Controls (' + clash.slice(0, 8).map(function (p) { return label(ISO[p.c]) + " " + statusText(p.cur).toLowerCase(); }).join(", ") + (clash.length > 8 ? ", ..." : "") + ').</div>' +
+        '<label class="check"><input type="checkbox" id="qOver"> Overwrite statuses already set</label>' : "") +
+      '<p class="small muted">Notes are copied to a control only where its Notes field is empty. Items marked Not applicable get a placeholder justification that you should replace.</p>' +
+      '<div class="toolbar"><button class="btn" id="qGo"' + (change.length ? "" : " disabled") + '>Apply</button><button class="btn ghost" id="qNo">Cancel</button></div>', function (body) {
+      $("#qNo", body).addEventListener("click", closePanel);
+      $("#qGo", body).addEventListener("click", function () {
+        var over = $("#qOver", body) ? $("#qOver", body).checked : true, n = 0;
+        plan.forEach(function (p) {
+          var r = ctl(p.c);
+          if (p.note && !r.notes) r.notes = "Questionnaire: " + p.note;
+          if (p.cur === p.to || (p.set && !over)) return;
+          if (p.to === "na") { r.applicable = false; if (!r.justification) r.justification = "Not applicable (questionnaire answer); add the reason."; }
+          else { r.applicable = true; r.status = p.to; }
+          n++;
+        });
+        S.quest._applied = today(); save(); closePanel(); toast(n + " controls updated"); render(current);
+      });
+    });
+  }
+
+  /* ---------- Next steps ---------- */
+  function nextSteps() {
+    var out = [], items = D.iso27001;
+    var applicable = items.filter(function (c) { return ctlStatus(c.id) !== "na"; });
+    var answered = Object.keys(S.quest || {}).filter(function (k) { return k[0] !== "_"; }).length;
+    if (!items.some(function (c) { return isSetCtl(c.id); }) && !answered) out.push({ n: D.questions.length, t: "questions in the questionnaire fill in all controls quickly, also in a workshop", k: "quest" });
+    var ns = applicable.filter(function (c) { return ctlStatus(c.id) === "none"; }).length;
+    if (ns) out.push({ n: ns, t: "applicable controls not started yet", k: "c-none" });
+    var no = applicable.filter(function (c) { return !(S.controls[c.id] || {}).owner; }).length;
+    if (no) out.push({ n: no, t: "applicable controls without an owner", k: "c-noowner" });
+    var ne = items.filter(function (c) { return ctlStatus(c.id) === "impl" && !hasEv(c.id); }).length;
+    if (ne) out.push({ n: ne, t: "implemented controls without evidence", k: "c-noev" });
+    var direct = [], noAct = [];
+    onList().forEach(function (f) {
+      if (f.id === "iso27001") return;
+      D.requirements[f.id].forEach(function (it) {
+        var cv = reqCoverage(it.id);
+        if ((it.beyond || !(REV[it.id] || []).length) && !cv.manual && cv.v !== "na") direct.push(f.id);
+        if (cv.v === "gap" && !S.actions.some(function (a) { return a.link === it.id && a.status !== "Done"; })) noAct.push(f.id);
+      });
+    });
+    if (direct.length) out.push({ n: direct.length, t: "requirements need a direct assessment (obligations beyond ISO 27001)", k: "f-direct:" + direct[0] });
+    if (noAct.length) out.push({ n: noAct.length, t: "gaps have no action yet", k: "f-gap:" + noAct[0] });
+    var late = S.actions.filter(actionLate).length;
+    if (late) out.push({ n: late, t: "actions are overdue", k: "a-late" });
+    var rev = reviewList().filter(function (x) { return dueState(x.next) === "overdue"; }).length;
+    if (rev) out.push({ n: rev, t: "evidence or control reviews are overdue", k: "evid" });
+    var hr = S.risks.filter(function (r) { var l = riskLevel(riskScore(r)); return r.status !== "Closed" && (l === "high" || l === "critical") && (!r.owner || !r.due); }).length;
+    if (hr) out.push({ n: hr, t: "high or critical risks without owner or due date", k: "risks" });
+    if (backupDue()) out.push({ n: META.lastBackup ? daysSince(META.lastBackup) + " days" : "No", t: META.lastBackup ? "since the last backup" : "backup yet; your data lives only in this browser", k: "backup" });
+    return out;
+  }
+  function doNext(k) {
+    var p = k.split(":");
+    if (p[0] === "quest") go("questionnaire");
+    else if (p[0] === "c-none") { cf = { q: "", group: "", status: "none", fw: "", x: "" }; go("controls"); }
+    else if (p[0] === "c-noowner") { cf = { q: "", group: "", status: "", fw: "", x: "noowner" }; go("controls"); }
+    else if (p[0] === "c-noev") { cf = { q: "", group: "", status: "", fw: "", x: "noev" }; go("controls"); }
+    else if (p[0] === "f-direct") { activeFw = p[1]; ff.cov = "direct"; go("frameworks"); }
+    else if (p[0] === "f-gap") { activeFw = p[1]; ff.cov = "gap"; go("frameworks"); }
+    else if (p[0] === "a-late") { af.show = "overdue"; go("actions"); }
+    else if (p[0] === "evid") go("evidence");
+    else if (p[0] === "risks") go("risks");
+    else if (p[0] === "backup") downloadFull();
+  }
+  function nextCard() {
+    var ns = nextSteps();
+    if (!ns.length) return '<div class="card next"><h2>Next steps</h2><p class="muted">Nothing urgent. Keep evidence and reviews current.</p></div>';
+    return '<div class="card next"><h2>Next steps</h2><ul class="nextlist">' + ns.slice(0, 6).map(function (x) {
+      return '<li><button class="linkish" data-next="' + esc(x.k) + '"><b>' + esc(x.n) + '</b> ' + esc(x.t) + '</button></li>';
+    }).join("") + '</ul>' + (ns.length > 6 ? '<p class="small muted">' + (ns.length - 6) + ' more once these are done.</p>' : "") + '</div>';
+  }
+
+  /* ---------- Snapshots (progress over time) ---------- */
+  function scoreNow(fw) { return fwScore(fwSummary(fw)); }
+  function takeSnapshot(lbl, auto) {
+    S.snapshots = S.snapshots || [];
+    var sc = {}; onList().forEach(function (f) { sc[f.id] = scoreNow(f.id); });
+    S.snapshots.push({ date: today(), label: String(lbl || "").slice(0, 80), auto: !!auto, scores: sc });
+    if (S.snapshots.length > 60) S.snapshots = S.snapshots.slice(-60);
+    save();
+  }
+  function autoSnapshot() {
+    if (!hasData()) return;
+    var sn = S.snapshots || [], last = sn[sn.length - 1];
+    if (!last || last.date.slice(0, 7) !== today().slice(0, 7)) takeSnapshot("Monthly", true);
+  }
+  function prevSnapshot() {
+    var sn = (S.snapshots || []).filter(function (x) { return x.date < today(); });
+    return sn.length ? sn[sn.length - 1] : null;
+  }
+  function delta(a, b) { if (a == null || b == null) return ""; var d = b - a; return d === 0 ? '<span class="small muted">±0</span>' : '<span class="small ' + (d > 0 ? "up" : "down") + '">' + (d > 0 ? "+" : "") + d + '</span>'; }
+  function progressCard() {
+    var sn = S.snapshots || [], first = sn[0], prev = prevSnapshot();
+    var h = '<div class="card"><h2>Progress</h2>';
+    if (!first) h += '<p class="small muted">A snapshot of the scores is saved automatically once a month. Save one now to mark a starting point, for example before a workshop.</p>';
+    else {
+      h += '<div class="tablewrap"><table><thead><tr><th>Framework</th><th>' + esc(first.date) + '</th>' + (prev && prev !== first ? '<th>' + esc(prev.date) + '</th>' : "") + '<th>Now</th></tr></thead><tbody>' +
+        onList().map(function (f) {
+          var a = first.scores[f.id], b = prev && prev !== first ? prev.scores[f.id] : null, n = scoreNow(f.id);
+          return '<tr><td>' + esc(f.short) + '</td><td>' + (a == null ? "-" : a + "%") + '</td>' + (prev && prev !== first ? '<td>' + (b == null ? "-" : b + "%") + '</td>' : "") + '<td><strong>' + n + '%</strong> ' + delta(a, n) + '</td></tr>';
+        }).join("") + '</tbody></table></div><p class="small muted">' + sn.length + ' snapshot' + (sn.length === 1 ? "" : "s") + '. Change shown against the first one.</p>';
+    }
+    h += '<div class="toolbar"><input type="text" id="snLbl" placeholder="Label, e.g. After workshop" aria-label="Snapshot label"><button class="btn ghost small" id="snGo">Save snapshot</button></div></div>';
+    return h;
+  }
+
+  /* ---------- Backups: reminder, full backup, auto-save to a file ---------- */
+  function daysSince(iso) { return Math.max(0, Math.floor((Date.now() - new Date(iso).getTime()) / 86400000)); }
+  function backupDue() {
+    if (AUTO.state === "on") return false;
+    if (!hasData() && META.projects.length < 2) return false;
+    if (META.backupSnooze && META.backupSnooze > today()) return false;
+    return !META.lastBackup || daysSince(META.lastBackup) >= 14;
+  }
+  function markBackup() { META.lastBackup = new Date().toISOString(); try { localStorage.setItem(META_KEY, JSON.stringify(META)); } catch (e) { /* ignore */ } }
+  function fullBackup() {
+    var projects = {};
+    META.projects.forEach(function (p) { projects[p.id] = p.id === META.active ? S : load(pKey(p.id), null); });
+    return { app: "eu-grc-workbench", kind: "all-projects", dataVersion: D.version, exported: new Date().toISOString(), meta: { projects: META.projects, active: META.active }, projects: projects };
+  }
+  function downloadFull() {
+    download("eu-grc-workbench-full-backup-" + stamp() + ".json", JSON.stringify(fullBackup(), null, 2), "application/json");
+    markBackup(); renderBackupBanner(); toast("Full backup downloaded (" + META.projects.length + " project" + (META.projects.length === 1 ? "" : "s") + ")");
+  }
+  function idb(mode, fn) {
+    return new Promise(function (res, rej) {
+      var r = indexedDB.open("eugrc", 1);
+      r.onupgradeneeded = function () { r.result.createObjectStore("kv"); };
+      r.onerror = function () { rej(r.error); };
+      r.onsuccess = function () {
+        try {
+          var tx = r.result.transaction("kv", mode), st = tx.objectStore("kv"), q = fn(st);
+          tx.oncomplete = function () { res(q && q.result); r.result.close(); };
+          tx.onerror = function () { rej(tx.error); };
+        } catch (e) { r.result.close(); rej(e); }
+      };
+    });
+  }
+  function autoSupported() { return typeof window.showSaveFilePicker === "function"; }
+  function autoInit() {
+    if (!autoSupported() || !window.indexedDB) return;
+    idb("readonly", function (st) { return st.get("autosave"); }).then(function (h) {
+      if (!h || !h.queryPermission) return;
+      AUTO.handle = h; AUTO.name = h.name || "";
+      return h.queryPermission({ mode: "readwrite" }).then(function (p) { AUTO.state = p === "granted" ? "on" : "paused"; renderBackupBanner(); if (AUTO.state === "on") autoWrite(true); });
+    }).catch(function () { /* no stored handle */ });
+  }
+  function autoEnable() {
+    if (!autoSupported()) { toast("Auto-save to a file works in Chrome and Edge"); return; }
+    window.showSaveFilePicker({ suggestedName: "eu-grc-workbench-autosave.json", types: [{ description: "Workbench backup", accept: { "application/json": [".json"] } }] }).then(function (h) {
+      AUTO.handle = h; AUTO.name = h.name || ""; AUTO.state = "on";
+      if (window.indexedDB) idb("readwrite", function (st) { return st.put(h, "autosave"); }).catch(function () { /* handle not storable */ });
+      autoWrite(true); toast("Auto-save is on");
+    }).catch(function (e) { if (!e || e.name !== "AbortError") toast("Auto-save could not start"); });
+  }
+  function autoResume() {
+    if (!AUTO.handle) return;
+    AUTO.handle.requestPermission({ mode: "readwrite" }).then(function (p) { if (p === "granted") { AUTO.state = "on"; autoWrite(true); toast("Auto-save resumed"); } });
+  }
+  function autoStop() {
+    AUTO = { handle: null, state: "off", last: "", name: "", t: null };
+    if (window.indexedDB) idb("readwrite", function (st) { return st.delete("autosave"); }).catch(function () { /* ignore */ });
+    renderBackupBanner(); if (current === "reports") renderReports(); toast("Auto-save is off");
+  }
+  function autoWrite(now) {
+    if (AUTO.state !== "on" || !AUTO.handle) return;
+    clearTimeout(AUTO.t);
+    AUTO.t = setTimeout(function () {
+      var text = JSON.stringify(fullBackup());
+      AUTO.handle.createWritable().then(function (w) { return w.write(text).then(function () { return w.close(); }); }).then(function () {
+        AUTO.last = new Date().toTimeString().slice(0, 5); markBackup(); renderBackupBanner();
+        var s = $("#autoStatus"); if (s) s.textContent = autoStatusText();
+      }).catch(function () { AUTO.state = "paused"; renderBackupBanner(); });
+    }, now ? 0 : 2500);
+  }
+  function autoStatusText() {
+    if (!autoSupported()) return "Auto-save to a file works in Chrome and Edge on a computer.";
+    if (AUTO.state === "on") return "Auto-save is on" + (AUTO.name ? " to " + AUTO.name : "") + (AUTO.last ? ", last saved " + AUTO.last : "") + ". Every change is written to that file.";
+    if (AUTO.state === "paused") return "Auto-save is paused" + (AUTO.name ? " (" + AUTO.name + ")" : "") + ". The browser needs your permission again.";
+    return "Auto-save is off.";
+  }
+  function renderBackupBanner() {
+    var b = $("#bkBanner"); if (!b) return;
+    var h = "";
+    if (AUTO.state === "paused") h = '<span>Auto-save to your file is paused. The browser asks for permission again after a restart.</span><button class="btn small" id="bkResume">Resume auto-save</button>';
+    else if (backupDue()) h = '<span><strong>Your data is stored only in this browser.</strong> ' + (META.lastBackup ? "Last backup " + daysSince(META.lastBackup) + " days ago." : "No backup yet.") + '</span>' +
+      '<button class="btn small" id="bkNow">Download backup</button>' + (autoSupported() ? '<button class="btn ghost small" id="bkAuto">Turn on auto-save</button>' : "") + '<button class="btn ghost small" id="bkLater">Remind me in a week</button>';
+    b.innerHTML = h; b.hidden = !h;
+    if (!h) return;
+    var x;
+    if ((x = $("#bkResume", b))) x.addEventListener("click", autoResume);
+    if ((x = $("#bkNow", b))) x.addEventListener("click", downloadFull);
+    if ((x = $("#bkAuto", b))) x.addEventListener("click", autoEnable);
+    if ((x = $("#bkLater", b))) x.addEventListener("click", function () { var d = new Date(); d.setDate(d.getDate() + 7); META.backupSnooze = d.toISOString().slice(0, 10); saveMeta(); renderBackupBanner(); });
+  }
+
+  /* ---------- Office files: minimal ZIP, DOCX and XLSX writers (no libraries) ---------- */
+  var CRCT = (function () { var t = []; for (var n = 0; n < 256; n++) { var c = n; for (var k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
+  function crc32(u) { var c = 0xFFFFFFFF; for (var i = 0; i < u.length; i++) c = CRCT[(c ^ u[i]) & 255] ^ (c >>> 8); return (c ^ 0xFFFFFFFF) >>> 0; }
+  function zipBlob(files, type) {
+    var enc = new TextEncoder(), parts = [], cen = [], off = 0;
+    files.forEach(function (f) {
+      var nm = enc.encode(f.name), d = enc.encode(f.data), crc = crc32(d);
+      var h = new DataView(new ArrayBuffer(30));
+      h.setUint32(0, 0x04034b50, true); h.setUint16(4, 20, true); h.setUint16(6, 0x0800, true); h.setUint16(8, 0, true);
+      h.setUint16(10, 0, true); h.setUint16(12, 0x21, true); h.setUint32(14, crc, true); h.setUint32(18, d.length, true); h.setUint32(22, d.length, true);
+      h.setUint16(26, nm.length, true); h.setUint16(28, 0, true);
+      parts.push(new Uint8Array(h.buffer), nm, d);
+      var c = new DataView(new ArrayBuffer(46));
+      c.setUint32(0, 0x02014b50, true); c.setUint16(4, 20, true); c.setUint16(6, 20, true); c.setUint16(8, 0x0800, true); c.setUint16(10, 0, true);
+      c.setUint16(12, 0, true); c.setUint16(14, 0x21, true); c.setUint32(16, crc, true); c.setUint32(20, d.length, true); c.setUint32(24, d.length, true);
+      c.setUint16(28, nm.length, true); c.setUint32(42, off, true);
+      cen.push(new Uint8Array(c.buffer), nm);
+      off += 30 + nm.length + d.length;
+    });
+    var cs = 0; cen.forEach(function (x) { cs += x.length; });
+    var e = new DataView(new ArrayBuffer(22));
+    e.setUint32(0, 0x06054b50, true); e.setUint16(8, files.length, true); e.setUint16(10, files.length, true); e.setUint32(12, cs, true); e.setUint32(16, off, true);
+    return new Blob(parts.concat(cen, [new Uint8Array(e.buffer)]), { type: type });
+  }
+  function downloadBlob(name, blob) {
+    var a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = name;
+    document.body.appendChild(a); a.click(); setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 800);
+  }
+  function xe(s) { return String(s == null ? "" : s).replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;"); }
+  var XMLH = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n';
+
+  /* DOCX */
+  var WNS = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"';
+  function wRun(t, o) {
+    o = o || {};
+    var pr = (o.b ? "<w:b/>" : "") + (o.i ? "<w:i/>" : "") + (o.color ? '<w:color w:val="' + o.color + '"/>' : "") + (o.sz ? '<w:sz w:val="' + o.sz + '"/>' : "");
+    return "<w:r>" + (pr ? "<w:rPr>" + pr + "</w:rPr>" : "") + '<w:t xml:space="preserve">' + xe(t) + "</w:t></w:r>";
+  }
+  function wP(runs, style, o) {
+    o = o || {};
+    if (typeof runs === "string") runs = [[runs]];
+    var ppr = (style ? '<w:pStyle w:val="' + style + '"/>' : "") + (o.keep ? "<w:keepNext/>" : "") + (o.after != null ? '<w:spacing w:after="' + o.after + '"/>' : "");
+    return "<w:p>" + (ppr ? "<w:pPr>" + ppr + "</w:pPr>" : "") + runs.map(function (r) { return wRun(r[0], r[1]); }).join("") + "</w:p>";
+  }
+  function wTable(head, rows, widths) {
+    var b = '<w:tblBorders>' + ["top", "left", "bottom", "right", "insideH", "insideV"].map(function (k) { return '<w:' + k + ' w:val="single" w:sz="4" w:space="0" w:color="C9C2B2"/>'; }).join("") + '</w:tblBorders>';
+    var cell = function (t, w, hd) {
+      return '<w:tc><w:tcPr><w:tcW w:w="' + w + '" w:type="dxa"/>' + (hd ? '<w:shd w:val="clear" w:color="auto" w:fill="F2EDE0"/>' : "") + '</w:tcPr>' +
+        String(t == null ? "" : t).split("\n").map(function (line) { return wP([[line, { b: hd, sz: 17 }]], null, { after: 0 }); }).join("") + "</w:tc>";
+    };
+    return '<w:tbl><w:tblPr><w:tblW w:w="0" w:type="auto"/><w:tblLayout w:type="fixed"/>' + b + '<w:tblCellMar><w:left w:w="70" w:type="dxa"/><w:right w:w="70" w:type="dxa"/></w:tblCellMar></w:tblPr>' +
+      '<w:tblGrid>' + widths.map(function (w) { return '<w:gridCol w:w="' + w + '"/>'; }).join("") + '</w:tblGrid>' +
+      '<w:tr><w:trPr><w:tblHeader/><w:cantSplit/></w:trPr>' + head.map(function (t, i) { return cell(t, widths[i], true); }).join("") + '</w:tr>' +
+      rows.map(function (r) { return '<w:tr><w:trPr><w:cantSplit/></w:trPr>' + r.map(function (t, i) { return cell(t, widths[i], false); }).join("") + '</w:tr>'; }).join("") + '</w:tbl>' + wP("", null, { after: 80 });
+  }
+  function docxBlob(body) {
+    var styles = XMLH + '<w:styles ' + WNS + '><w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii="Calibri" w:hAnsi="Calibri" w:cs="Calibri" w:eastAsia="Calibri"/><w:sz w:val="20"/><w:szCs w:val="20"/><w:lang w:val="en-GB"/></w:rPr></w:rPrDefault>' +
+      '<w:pPrDefault><w:pPr><w:spacing w:after="100" w:line="264" w:lineRule="auto"/></w:pPr></w:pPrDefault></w:docDefaults>' +
+      '<w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/><w:qFormat/></w:style>' +
+      '<w:style w:type="paragraph" w:styleId="Title"><w:name w:val="Title"/><w:basedOn w:val="Normal"/><w:qFormat/><w:pPr><w:spacing w:after="60"/></w:pPr><w:rPr><w:b/><w:color w:val="0F2440"/><w:sz w:val="40"/></w:rPr></w:style>' +
+      '<w:style w:type="paragraph" w:styleId="Heading1"><w:name w:val="heading 1"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:qFormat/><w:pPr><w:keepNext/><w:spacing w:before="280" w:after="100"/><w:outlineLvl w:val="0"/></w:pPr><w:rPr><w:b/><w:color w:val="0F2440"/><w:sz w:val="26"/></w:rPr></w:style>' +
+      '<w:style w:type="paragraph" w:styleId="Subtle"><w:name w:val="Subtle"/><w:basedOn w:val="Normal"/><w:rPr><w:color w:val="5D6470"/><w:sz w:val="18"/></w:rPr></w:style>' +
+      '</w:styles>';
+    var doc = XMLH + '<w:document ' + WNS + '><w:body>' + body + '<w:sectPr><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1000" w:right="900" w:bottom="1000" w:left="900" w:header="500" w:footer="500" w:gutter="0"/></w:sectPr></w:body></w:document>';
+    return zipBlob([
+      { name: "[Content_Types].xml", data: XMLH + '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/><Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/></Types>' },
+      { name: "_rels/.rels", data: XMLH + '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>' },
+      { name: "word/_rels/document.xml.rels", data: XMLH + '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>' },
+      { name: "word/document.xml", data: doc },
+      { name: "word/styles.xml", data: styles }
+    ], "application/vnd.openxmlformats-officedocument.wordprocessingml.document");
+  }
+  function exportAssessmentDocx(fw) {
+    var A = assessData(fw), f = FW[fw], sum = A.sum, anyAuto = false;
+    var tx = function (x) { if (!x.t) return "-"; if (x.auto) anyAuto = true; return x.t + (x.auto ? " [auto]" : ""); };
+    var ref = function (it) { return fw === "iso27001" ? label(it) : (it.ref || it.id); };
+    var prev = prevSnapshot(), b = [];
+    b.push(wP([["Gap assessment · " + today() + (S.settings.preparer ? " · Prepared by " + S.settings.preparer : ""), { color: "5D6470", sz: 18 }]]));
+    b.push(wP(S.org || projName() || "Organisation", "Title"));
+    b.push(wP([[f.name, { b: 1 }]]));
+    if (S.scope) b.push(wP("Scope: " + S.scope));
+    b.push(wP("1. Executive summary", "Heading1"));
+    b.push(wP([["Overall score " + fwScore(sum) + "%", { b: 1 }], [" · " + sum.covered + " " + covWord(fw, "covered").toLowerCase() + " · " + sum.partial + " " + covWord(fw, "partial").toLowerCase() + " · " + sum.gap + " " + covWord(fw, "gap").toLowerCase() + " · " + sum.na + " not applicable · " + A.acts.length + " open actions"]]));
+    b.push(wP(A.summary));
+    if (prev && prev.scores[fw] != null) b.push(wP("Progress: " + prev.scores[fw] + "% on " + prev.date + ", " + fwScore(sum) + "% now."));
+    b.push(wP("2. Coverage by area", "Heading1"));
+    b.push(wTable(["Area", covWord(fw, "covered"), covWord(fw, "partial"), covWord(fw, "gap"), "N/A", "Score"], A.groups.map(function (g) { return [g.name, g.covered, g.partial, g.gap, g.na, fwScore(g) + "%"]; }), [4306, 1120, 1120, 1120, 1120, 1120]));
+    b.push(wP("3. Key findings", "Heading1"));
+    if (!A.key.length) b.push(wP("No open gaps."));
+    A.key.forEach(function (r, i) {
+      var g = gapText(fw, r.it), rc = recText(fw, r.it);
+      b.push(wP([[(i + 1) + ". " + ref(r.it) + " " + r.it.name, { b: 1 }], ["  (" + covWord(fw, r.cov.v) + ")", { color: "5D6470" }]], null, { keep: true, after: 20 }));
+      if (g.t) b.push(wP([["Gap: ", { b: 1 }], [tx(g)]], null, { after: 20 }));
+      if (rc.t) b.push(wP([["Recommendation: ", { b: 1 }], [tx(rc)]]));
+    });
+    b.push(wP("4. Detailed assessment", "Heading1"));
+    var det = A.rows.filter(function (r) { return S.settings.assessAll || (r.cov.v !== "covered" && r.cov.v !== "na"); });
+    b.push(wTable(["Ref.", "Requirement", "Status", "Gap / finding", "Recommendation", "Owner / target"], det.map(function (r) {
+      var ev = evShared(r.it.id).map(function (e) { return e.title; }).join("; ");
+      return [ref(r.it), r.it.name, covWord(fw, r.cov.v) + (r.cov.manual ? "\n(assessed)" : ""), tx(gapText(fw, r.it)) + (ev ? "\nEvidence: " + ev : ""), tx(recText(fw, r.it)), (r.o.owner || "") + (r.o.due ? "\n" + r.o.due : "")];
+    }), [800, 1700, 1000, 2800, 2500, 1306]));
+    if (!S.settings.assessAll) b.push(wP([["Only items with gaps are listed; " + (sum.covered + sum.na) + " covered or not applicable items are left out.", { color: "5D6470", sz: 18 }]]));
+    b.push(wP("5. Remediation plan", "Heading1"));
+    if (A.acts.length) b.push(wTable(["Action", "For", "Owner", "Due", "Status"], A.acts.map(function (a) { return [a.title, itemName(a.link), a.owner || "", (a.due || "") + (actionLate(a) ? " (overdue)" : ""), a.status]; }), [3306, 2800, 1500, 1300, 1200]));
+    else b.push(wP("No open actions yet."));
+    b.push(wP("6. Method and limitations", "Heading1"));
+    A.method(anyAuto).forEach(function (t) { b.push(wP("• " + t)); });
+    downloadBlob("gap-assessment-" + fw + "-" + stamp() + ".docx", docxBlob(b.join("")));
+    toast("Word file downloaded");
+  }
+
+  /* XLSX */
+  function colL(n) { var s = ""; n++; while (n > 0) { var m = (n - 1) % 26; s = String.fromCharCode(65 + m) + s; n = Math.floor((n - 1) / 26); } return s; }
+  function sheetXml(rows, widths) {
+    var maxC = 0; rows.forEach(function (r) { if (r.length > maxC) maxC = r.length; });
+    var sd = rows.map(function (r, i) {
+      return '<row r="' + (i + 1) + '">' + r.map(function (v, j) {
+        var ref = colL(j) + (i + 1), s = i === 0 ? 1 : 2;
+        if (typeof v === "number" && isFinite(v)) return '<c r="' + ref + '" s="' + s + '"><v>' + v + '</v></c>';
+        if (v == null || v === "") return "";
+        return '<c r="' + ref + '" s="' + s + '" t="inlineStr"><is><t xml:space="preserve">' + xe(String(v).slice(0, 32000)) + '</t></is></c>';
+      }).join("") + '</row>';
+    }).join("");
+    return XMLH + '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews>' +
+      '<cols>' + (widths || []).map(function (w, i) { return '<col min="' + (i + 1) + '" max="' + (i + 1) + '" width="' + w + '" customWidth="1"/>'; }).join("") + '</cols>' +
+      '<sheetData>' + sd + '</sheetData>' + (rows.length > 1 && maxC ? '<autoFilter ref="A1:' + colL(maxC - 1) + rows.length + '"/>' : "") + '</worksheet>';
+  }
+  function xlsxBlob(sheets) {
+    var files = [
+      { name: "[Content_Types].xml", data: XMLH + '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>' +
+        sheets.map(function (s, i) { return '<Override PartName="/xl/worksheets/sheet' + (i + 1) + '.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>'; }).join("") + '</Types>' },
+      { name: "_rels/.rels", data: XMLH + '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>' },
+      { name: "xl/workbook.xml", data: XMLH + '<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets>' +
+        sheets.map(function (s, i) { return '<sheet name="' + xe(s.name.replace(/[\\\/\?\*\[\]:]/g, " ").slice(0, 31)) + '" sheetId="' + (i + 1) + '" r:id="rId' + (i + 1) + '"/>'; }).join("") + '</sheets>' +
+        '<definedNames>' + sheets.map(function (s, i) { var mc = 0; s.rows.forEach(function (r) { if (r.length > mc) mc = r.length; }); return s.rows.length > 1 && mc ? '<definedName name="_xlnm._FilterDatabase" localSheetId="' + i + '" hidden="1">\'' + xe(s.name.replace(/[\\\/\?\*\[\]:]/g, " ").slice(0, 31)).replace(/'/g, "''") + '\'!$A$1:$' + colL(mc - 1) + '$' + s.rows.length + '</definedName>' : ""; }).join("") + '</definedNames></workbook>' },
+      { name: "xl/_rels/workbook.xml.rels", data: XMLH + '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' +
+        sheets.map(function (s, i) { return '<Relationship Id="rId' + (i + 1) + '" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet' + (i + 1) + '.xml"/>'; }).join("") +
+        '<Relationship Id="rId' + (sheets.length + 1) + '" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>' },
+      { name: "xl/styles.xml", data: XMLH + '<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><fonts count="2"><font><sz val="10"/><name val="Calibri"/></font><font><b/><sz val="10"/><name val="Calibri"/></font></fonts>' +
+        '<fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FFF2EDE0"/><bgColor indexed="64"/></patternFill></fill></fills>' +
+        '<borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>' +
+        '<cellXfs count="3"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="1" fillId="2" borderId="0" xfId="0" applyFont="1" applyFill="1"><alignment vertical="top" wrapText="1"/></xf><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0" applyAlignment="1"><alignment vertical="top" wrapText="1"/></xf></cellXfs>' +
+        '<cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>' }
+    ];
+    sheets.forEach(function (s, i) { files.push({ name: "xl/worksheets/sheet" + (i + 1) + ".xml", data: sheetXml(s.rows, s.widths) }); });
+    return zipBlob(files, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+  }
+  function rowsOf(fn, arg) { CAPTURE = true; try { fn(arg); } finally { CAPTURE = false; } return csv.rows || []; }
+  function exportWorkbook() {
+    var sum = [["Framework", "Covered", "Partial", "Gap", "Not applicable", "Total", "Score %"]], prev = prevSnapshot();
+    if (prev) sum[0].push("Score % on " + prev.date);
+    onList().forEach(function (f) { var s = fwSummary(f.id), r = [f.name, s.covered, s.partial, s.gap, s.na, s.total, fwScore(s)]; if (prev) r.push(prev.scores[f.id] == null ? "" : prev.scores[f.id]); sum.push(r); });
+    var sheets = [{ name: "Summary", rows: sum, widths: [52, 10, 10, 10, 14, 8, 9, 16] },
+      { name: "SoA ISO 27001", rows: rowsOf(exportSoA), widths: [9, 40, 11, 40, 16, 18, 40, 13] }];
+    if (on("iso42001")) sheets.push({ name: "SoA ISO 42001", rows: rowsOf(exportSoA42), widths: [9, 40, 11, 40, 16, 18, 40, 13] });
+    var gaps = []; onList().forEach(function (f) { var r = rowsOf(exportAssessment, f.id); if (!gaps.length) gaps.push(r[0]); gaps = gaps.concat(r.slice(1)); });
+    sheets.push({ name: "Gap assessment", rows: gaps, widths: [11, 12, 36, 24, 13, 9, 50, 45, 12, 16, 12, 30, 34, 30] });
+    sheets.push({ name: "Actions", rows: rowsOf(exportActions), widths: [44, 40, 18, 12, 12, 12, 12, 30] });
+    sheets.push({ name: "Risks", rows: rowsOf(exportRisks), widths: [36, 30, 24, 10, 10, 8, 10, 12, 24, 18, 12, 10] });
+    sheets.push({ name: "Evidence", rows: rowsOf(exportEvidence), widths: [40, 34, 18, 13, 13, 40] });
+    if (Object.keys(S.quest || {}).some(function (k) { return k[0] !== "_"; })) {
+      var q = [["Area", "Question", "Answer", "Notes", "ISO 27001 items", "Answered on"]];
+      D.questions.forEach(function (x) { var a = S.quest[x.id] || {}; q.push([x.area, x.text, a.a ? QANS.filter(function (y) { return y[0] === a.a; })[0][1] : "", a.note || "", x.controls.map(function (c) { return label(ISO[c]); }).join("; "), a.date || ""]); });
+      sheets.push({ name: "Questionnaire", rows: q, widths: [16, 70, 13, 40, 30, 12] });
+    }
+    sheets.push({ name: "Notice", rows: [["Notice"], [NOTICE.replace(/^Notice: /, "")], ["Organisation: " + (S.org || projName()) + ". Exported " + today() + " from EU GRC Workbench " + D.version + "."]], widths: [120] });
+    downloadBlob("eu-grc-workbench-" + stamp() + ".xlsx", xlsxBlob(sheets));
+    toast("Excel workbook downloaded");
+  }
+
   /* ---------- Global events ---------- */
   document.addEventListener("click", function (e) {
     var t = e.target;
     var nav = t.closest(".tabs button"); if (nav) { go(nav.dataset.view); return; }
     var gto = t.closest("[data-goto]"); if (gto) { e.preventDefault(); go(gto.dataset.goto); return; }
     if (t.closest("td.cb, th.cb")) return;
+    if (t.closest(".inl")) return;
+    var nx = t.closest("[data-next]"); if (nx) { doNext(nx.dataset.next); return; }
     if (!t.closest("#gSearchWrap")) { var gr = $("#gResults"); if (gr) gr.hidden = true; }
     if (t.closest(".gres")) { $("#gResults").hidden = true; }
     var chip = t.closest("[data-ctl]"); if (chip) { e.stopPropagation(); openControl(chip.dataset.ctl); return; }
@@ -1582,12 +2143,14 @@
     $("#updOk").addEventListener("click", function () { META.seen = D.version; saveMeta(); b.remove(); });
   }
   showUpdates();
+  autoSnapshot();
+  autoInit();
   try { history.scrollRestoration = "manual"; } catch (e) { /* ignore */ }
   var start = (location.hash || "").replace("#", "");
-  go(["dashboard", "controls", "frameworks", "evidence", "actions", "risks", "assets", "reports", "report", "assessment", "guide", "about"].indexOf(start) >= 0 ? start : "dashboard");
+  go(["dashboard", "controls", "frameworks", "evidence", "actions", "risks", "assets", "reports", "report", "assessment", "questionnaire", "guide", "about"].indexOf(start) >= 0 ? start : "dashboard");
   window.addEventListener("load", function () { window.scrollTo(0, 0); });
   window.addEventListener("hashchange", function () {
     var v = (location.hash || "").replace("#", "");
-    if (v !== current && ["dashboard", "controls", "frameworks", "evidence", "actions", "risks", "assets", "reports", "report", "assessment", "guide", "about"].indexOf(v) >= 0) go(v);
+    if (v !== current && ["dashboard", "controls", "frameworks", "evidence", "actions", "risks", "assets", "reports", "report", "assessment", "questionnaire", "guide", "about"].indexOf(v) >= 0) go(v);
   });
 })();
