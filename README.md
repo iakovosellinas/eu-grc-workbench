@@ -1,0 +1,59 @@
+# EU GRC Workbench
+
+A free, browser-only GRC tool for organisations in the EU. ISO/IEC 27001:2022 is the anchor, mapped to:
+
+- **DORA** (Regulation (EU) 2022/2554) and its **RTS on ICT risk management** (Delegated Regulation (EU) 2024/1774)
+- **NIS2** (Directive (EU) 2022/2555) and its **Implementing Regulation (EU) 2024/2690**
+- **GDPR** (Regulation (EU) 2016/679)
+- **Central Bank of Cyprus** Directive on the Internal Governance of Credit Institutions (ICT-relevant paragraphs)
+- **ISO/IEC 42001:2023** (AI management system)
+
+Record each control once (status, owner, evidence, applicability) and see the coverage of every framework, open gaps, risks, assets and KPIs. Export a Statement of Applicability, gap reports, the risk register and the full mapping table as CSV for Excel.
+
+**Live:** https://iakovosellinas.github.io/eu-grc-workbench/
+
+## Features
+
+- **Projects:** separate workspaces (per organisation or certification scope), each with its own frameworks switched on or off. ISO 27001 only is fine.
+- **Controls:** status, applicability and justification, owner, evidence, review date, notes.
+- **Framework view:** coverage per requirement, calculated from the controls or assessed directly. Requirements with obligations that ISO 27001 does not cover are flagged.
+- **Risks and assets:** 5x5 risk register with heat map, asset inventory with CIA ratings and DORA critical-function flag.
+- **Dashboard and KPIs**, **exports** (SoA, gap reports, risk register, mapping table), JSON backup and restore, fictional demo company.
+
+## Keeping up to date
+
+`.github/workflows/check-sources.yml` runs every Monday. `tools/check_sources.py` asks the EU Publications Office (Cellar SPARQL, with the EUR-Lex page as fallback) for amending acts, corrigenda and consolidated versions of each EU act, and checks iso.org for new editions or amendments of ISO 27001 and ISO 42001. Results go to `sources.js` (shown in the app under *About*). When something changes, the workflow opens an issue. Mappings are never changed automatically: an amendment has to be read before a mapping can be trusted. After review, update `data.js` (including `version` and `changelog`) and set the source's status back to `unchanged`. Users see a short "what changed" note the next time they open the tool; their own data is untouched.
+
+The CBC directive has no machine-readable source and is reviewed by hand.
+
+## Privacy
+
+No server, no account, no analytics, no network calls (enforced by the page's Content Security Policy). Data is stored in your browser's local storage. Use *Reports & data* to download a JSON backup.
+
+## Content and licensing
+
+- ISO/IEC standards are copyrighted. The tool contains only clause and control **numbers and short names**, never control text or guidance. If you hold a licence, you can load your own texts from a local JSON file; they never leave your browser and are not included in exports.
+- EU acts are referenced by article number and official heading from EUR-Lex; explanatory notes are our own words.
+- CBC entries are English summaries of the Greek text, not an official translation.
+- Mappings are article-level professional judgement. A link means the ISO item contributes evidence for the requirement, not that it satisfies it in full. Requirements marked **+ regulatory specifics** contain obligations with no ISO 27001 equivalent.
+
+Not legal advice or an audit opinion.
+
+## Files
+
+| File | Purpose |
+|---|---|
+| `index.html` | Page shell and Content Security Policy |
+| `app.js` | Application logic (vanilla JavaScript, no dependencies) |
+| `app.css` | Styles |
+| `data.js` | Frameworks, requirements, mappings, starter KPIs and changelog |
+| `sources.js` | Status of the weekly source check (written by the workflow) |
+| `tools/check_sources.py` | Source monitor (Python standard library only) |
+
+To change a mapping, edit the `map` object in `data.js`.
+
+## Licence
+
+Code: MIT. Mapping data: CC BY 4.0. © 2026 Iakovos Ellinas.
+
+Written from scratch. Ideas were drawn from open-source GRC projects including CtrlMap, Cycorgi and Gapps; no code from them is included.
