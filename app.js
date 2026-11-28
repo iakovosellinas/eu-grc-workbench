@@ -72,9 +72,15 @@
   function switchProject(id) {
     META.active = id; saveMeta(); S = normalize(load(pKey(id), null)); render(current); renderProjects();
   }
+  function addProject(name, state) {
+    var id = uid(); META.projects.push({ id: id, name: name });
+    try { localStorage.setItem(pKey(id), JSON.stringify(state)); } catch (e) { META.projects.pop(); toast("Could not save in this browser"); return; }
+    saveMeta(); switchProject(id); toast("Project created");
+  }
   function renderProjects() {
     var sel = $("#projSel"); if (!sel) return;
-    sel.innerHTML = META.projects.map(function (p) { return '<option value="' + esc(p.id) + '"' + (p.id === META.active ? " selected" : "") + '>' + esc(p.name) + '</option>'; }).join("");
+    sel.innerHTML = '<optgroup label="Open project">' + META.projects.map(function (p) { return '<option value="' + esc(p.id) + '"' + (p.id === META.active ? " selected" : "") + '>' + esc(p.name) + '</option>'; }).join("") + '</optgroup>' +
+      '<optgroup label="Projects"><option value="__new">+ New project...</option><option value="__manage">Manage projects...</option></optgroup>';
   }
 
   /* ---------- Indexes ---------- */
@@ -791,7 +797,7 @@
       'They stay in this browser only and are never part of exports or the public tool. Format: <code>{"A.5.1": "text", "A.5.2": "text"}</code>. Keys can also be requirement ids such as <code>DORA-9</code>.</p>' +
       '<div class="toolbar"><label class="btn ghost" for="iTexts">Load texts file</label><input type="file" id="iTexts" accept="application/json,.json" hidden>' +
       '<button class="btn danger" id="xTexts">Remove loaded texts</button></div><p class="small muted">' + Object.keys(TX).length + ' texts loaded.</p></div>' +
-      '<div class="card"><h2>Projects</h2><p class="small">Keep separate workspaces, for example one per organisation or per certification scope. Each has its own frameworks, controls, risks and assets. Switch with the selector at the top.</p>' +
+      '<div class="card" id="projCard"><h2>Projects</h2><p class="small">Keep separate workspaces, for example one per organisation or per certification scope. Each has its own frameworks, controls, risks and assets. Switch with the selector at the top.</p>' +
       '<ul class="maplist">' + META.projects.map(function (p) {
         return '<li><strong>' + esc(p.name) + '</strong>' + (p.id === META.active ? ' <span class="pill s-impl">open</span>' : ' <button class="btn ghost small" data-popen="' + esc(p.id) + '">Open</button>') +
           ' <button class="btn ghost small" data-pren="' + esc(p.id) + '">Rename</button>' + (META.projects.length > 1 ? ' <button class="btn danger small" data-pdel="' + esc(p.id) + '">Delete</button>' : "") + '</li>';
@@ -830,11 +836,6 @@
       TX = {}; saveTexts(); renderReports(); toast("Texts removed");
     });
     $("#xDemo", el).addEventListener("click", loadDemo);
-    function addProject(name, state) {
-      var id = uid(); META.projects.push({ id: id, name: name });
-      try { localStorage.setItem(pKey(id), JSON.stringify(state)); } catch (e) { toast("Could not save in this browser"); return; }
-      saveMeta(); switchProject(id); toast("Project created");
-    }
     $("#pAdd", el).addEventListener("click", function () {
       var n = $("#pNew", el).value.trim(); if (!n) { toast("Give the project a name"); return; }
       var st = blank(); st.org = n; addProject(n, st); openWizard();
@@ -1435,7 +1436,7 @@
   function renderGuide() {
     var g = [
       ["start", "Getting started", '<ol>' +
-        '<li><strong>Create a project</strong> for each organisation or certification scope (Reports &amp; data, Projects). The demo company can live in its own project.</li>' +
+        '<li><strong>Create a project</strong> for each organisation or certification scope: open the <em>Project</em> selector at the top right and choose <em>+ New project</em>. You can start empty or with the demo company. <em>Manage projects</em> in the same list renames, duplicates or deletes them.</li>' +
         '<li><strong>Run the setup wizard</strong> (Dashboard). It suggests the frameworks that apply; tick or untick any of them before you apply. You can change them later under Organisation and scope.</li>' +
         '<li><strong>Fill in the ISO 27001 controls</strong> (Controls). This is where most of the work happens: status, applicability and justification, owner, evidence notes, last review. Already have a Statement of Applicability? Import it (see Reports, exports and import below).</li>' +
         '<li><strong>Look at each framework</strong> (Frameworks). Coverage is calculated for you. Assess directly what ISO 27001 does not cover, such as the DORA register of information.</li>' +
@@ -1482,7 +1483,7 @@
       ["data", "Your data, projects and backups", '<ul>' +
         '<li>Everything is stored in this browser on this device. Nothing is sent to a server; the page cannot make network calls.</li>' +
         '<li>Another browser, another device or clearing browser data means an empty workbench. <strong>Download a backup</strong> (Reports &amp; data) regularly and restore it wherever you need it.</li>' +
-        '<li>Each project is a separate workspace with its own frameworks and data. Switch with the selector at the top.</li>' +
+        '<li>Each project is a separate workspace with its own frameworks and data. Switch, create or manage projects with the <em>Project</em> selector at the top right.</li>' +
         '<li>Licensed standard texts you load yourself stay in this browser and are never exported.</li></ul>'],
       ["updates", "Keeping up to date", '<p>Every Monday a script checks EUR-Lex, iso.org and the Central Bank of Cyprus announcements for new amendments, versions, directives or circulars. Changes are reviewed by hand before the mappings are updated. When the reference data changes you see a short note on what changed; your own data is not touched. The status of each source is under About.</p>'],
       ["copyright", "Copyright and licensing", '<ul>' +
@@ -1545,7 +1546,27 @@
   renderProjects();
   $("#gSearch").addEventListener("input", showSearch);
   $("#gSearch").addEventListener("focus", showSearch);
-  $("#projSel").addEventListener("change", function () { switchProject(this.value); toast("Opened " + projName()); });
+  $("#projSel").addEventListener("change", function () {
+    var v = this.value;
+    if (v === "__new") { this.value = META.active; newProjectPanel(); return; }
+    if (v === "__manage") { this.value = META.active; go("reports"); var pc = document.getElementById("projCard"); if (pc) pc.scrollIntoView({ block: "start" }); return; }
+    switchProject(v); toast("Opened " + projName());
+  });
+  function newProjectPanel() {
+    openPanel("New project", '<p class="small">A project is a separate workspace, for example one per organisation, client or certification scope. It has its own frameworks, controls, evidence, actions, risks and assets.</p>' +
+      '<div class="field"><label for="npName">Project name</label><input type="text" id="npName" placeholder="e.g. Acme Bank - DORA readiness"></div>' +
+      '<div class="toolbar"><button class="btn" id="npAdd">Create and choose frameworks</button><button class="btn ghost" id="npDemo">Create with demo data</button></div>', function (body) {
+      var nm = $("#npName", body); nm.focus();
+      function make(demo) {
+        var n = nm.value.trim().slice(0, 120); if (!n) { toast("Give the project a name"); nm.focus(); return; }
+        var st = blank(); st.org = n; closePanel(); addProject(n, st);
+        if (demo) loadDemo(true); else { go("dashboard"); openWizard(); }
+      }
+      $("#npAdd", body).addEventListener("click", function () { make(false); });
+      $("#npDemo", body).addEventListener("click", function () { make(true); });
+      nm.addEventListener("keydown", function (e) { if (e.key === "Enter") make(false); });
+    });
+  }
   function showUpdates() {
     if (!META.seen) { META.seen = D.version; saveMeta(); return; }
     if (META.seen === D.version) return;
