@@ -217,3 +217,8 @@ td.cb input, th.cb input { width: 1.05rem; height: 1.05rem; cursor: pointer; }
 }
 @media (max-width: 720px) { .report table { display: block; overflow-x: auto; } .report th, .report td { white-space: nowrap; } }
 label.check.wiz { padding: .35rem 0; border-bottom: 1px dashed var(--line); } .wdev { color: var(--accent); display: block; }
+p.desc { background: var(--tint); border-left: 3px solid var(--gold); padding: .5rem .7rem; border-radius: 0 6px 6px 0; }
+.toc { display: flex; flex-wrap: wrap; gap: .4rem; margin: .8rem 0 1.2rem; }
+.toc a { border: 1px solid var(--line); background: #fff; border-radius: 999px; padding: .2rem .7rem; font-size: .85rem; text-decoration: none; }
+#view-guide section { scroll-margin-top: 120px; border-top: 1px solid var(--line); padding-top: .6rem; margin-top: 1rem; }
+kbd { font-family: var(--mono); border: 1px solid #cfc8b8; border-bottom-width: 2px; border-radius: 4px; padding: 0 .35rem; background: #fff; font-size: .85em; }
