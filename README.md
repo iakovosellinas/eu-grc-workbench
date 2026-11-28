@@ -12,7 +12,12 @@ Record each control once (status, owner, evidence, applicability) and see the co
 
 **Live:** https://iakovosellinas.github.io/eu-grc-workbench/
 
+> **Copyright notice.** ISO/IEC 27001 and ISO/IEC 42001 are copyrighted by ISO and IEC. This tool shows only clause and control numbers with their official short titles, used for identification. It contains **no text of the standards**. The one-line summaries are the author's own plain-language descriptions, written from general practice. Buy the standards from ISO or your national standards body. Please do not add copyrighted text to forks or shared copies.
+
 ## Features
+
+A full user manual is in the **Guide** tab of the tool.
+
 
 - **Setup wizard:** five questions switch on the frameworks that apply (e.g. DORA and CBC for a Cypriot bank, NIS2 and its Implementing Regulation for a cloud provider).
 - **Projects:** separate workspaces, each with only the frameworks it needs. ISO 27001 only is fine.
@@ -38,7 +43,7 @@ No server, no account, no analytics, no network calls (enforced by the page's Co
 
 ## Content and licensing
 
-- ISO/IEC standards are copyrighted. The tool contains only clause and control **numbers and short names**, never control text or guidance. If you hold a licence, you can load your own texts from a local JSON file; they never leave your browser and are not included in exports.
+- ISO/IEC standards are copyrighted. The tool contains only clause and control **numbers and official short titles** for identification, never control text or guidance. The one-line summaries are the author's own words, not the standards' wording. Every CSV export ends with a notice row stating this. If you hold a licence, you can load your own texts from a local JSON file; they never leave your browser and are not included in exports.
 - EU acts are referenced by article number and official heading from EUR-Lex; explanatory notes are our own words.
 - CBC entries are English summaries of the Greek text, not an official translation.
 - Mappings are article-level professional judgement. A link means the ISO item contributes evidence for the requirement, not that it satisfies it in full. Requirements marked **+ regulatory specifics** contain obligations with no ISO 27001 equivalent.
