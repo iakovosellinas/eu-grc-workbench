@@ -39,10 +39,12 @@ p { margin: 0 0 .75rem; }
 
 /* Header */
 .top { background: var(--navy); color: #fff; display: flex; flex-wrap: wrap; align-items: center; gap: .75rem 2rem; padding: .7rem 1.25rem; position: sticky; top: 0; z-index: 20; }
-.brand { display: flex; align-items: center; gap: .7rem; }
+.brand { display: flex; align-items: center; gap: .7rem; color: inherit; text-decoration: none; border-radius: 6px; }
+.brand:hover strong { text-decoration: underline; text-decoration-color: var(--gold); text-underline-offset: 3px; }
+.brand:focus-visible { outline: 2px solid var(--gold); outline-offset: 3px; }
 .brand strong { display: block; font-size: 1.02rem; letter-spacing: .01em; }
 .brand .sub { display: block; font-size: .78rem; color: #c8cfdb; }
-.mark { width: 26px; height: 26px; border-radius: 6px; background: linear-gradient(var(--gold), var(--gold)) 6px 7px / 14px 2.5px no-repeat, linear-gradient(var(--gold), var(--gold)) 6px 12px / 14px 2.5px no-repeat, linear-gradient(var(--gold), var(--gold)) 6px 17px / 9px 2.5px no-repeat, #1d3a63; }
+.mark { display: inline-flex; align-items: center; justify-content: center; flex: none; width: 30px; height: 30px; border-radius: 6px; background: #1d3a63; border: 1.5px solid var(--gold); color: var(--gold); font-weight: 700; font-size: .72rem; letter-spacing: .04em; }
 .tabs { display: flex; gap: .15rem; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; max-width: 100%; }
 .tabs::-webkit-scrollbar { display: none; }
 .tabs button { background: none; border: 0; color: #d6dce6; padding: .45rem .7rem; border-radius: 6px; cursor: pointer; white-space: nowrap; }
@@ -180,7 +182,8 @@ input.kpi { width: 5.5em; }
 td.hide-sm.small { white-space: nowrap; }
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 .proj select { background: #1d3a63; color: #fff; border-color: #3a5781; max-width: 240px; }
-.proj { margin-left: auto; }
+.proj { margin-left: auto; display: flex; align-items: center; gap: .45rem; }
+.proj-l { font-size: .72rem; text-transform: uppercase; letter-spacing: .06em; color: #c8cfdb; }
 fieldset.fwpick { border: 1px solid var(--line); border-radius: 6px; padding: .5rem .8rem; }
 fieldset.fwpick legend { font-size: .85rem; color: var(--muted); padding: 0 .3rem; }
 label.check { display: block; color: var(--ink); font-size: .92rem; margin: .25rem 0; }
