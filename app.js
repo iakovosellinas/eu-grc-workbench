@@ -171,7 +171,10 @@
   function evShared(id) {
     var ids = [id];
     if (ISO[id]) ids = ids.concat(D.map[id] || []);
-    else if (REQ[id]) ids = ids.concat(REV[id] || []);
+    else if (REQ[id]) {
+      // the ISO controls behind the requirement, and every other requirement those controls support
+      (REV[id] || []).forEach(function (c) { ids.push(c); ids = ids.concat(D.map[c] || []); });
+    }
     return S.evidence.filter(function (e) { return e.items.some(function (x) { return ids.indexOf(x) >= 0; }); });
   }
   /* Resolve user-typed ids ("A.5.19", "5.1", "DORA-28", "Art. 28" is not accepted) to known ids. */
@@ -1095,7 +1098,7 @@
 
   /* ---------- Setup wizard ---------- */
   function openWizard() {
-    var h = '<p>Five questions to switch on the frameworks that apply. You can change the result any time under Organisation and scope.</p>' +
+    var h = '<p>Five questions suggest the frameworks that apply. You decide: adjust the ticks before applying, or later under Organisation and scope.</p>' +
       '<div class="field"><label for="wOrg">Organisation name</label><input type="text" id="wOrg" value="' + esc(S.org) + '"></div>' +
       '<div class="field"><label for="wType">What kind of organisation is it?</label><select id="wType">' +
       '<option value="credit">Credit institution (bank) in Cyprus</option><option value="payment">Payment or e-money institution</option>' +
@@ -1106,26 +1109,39 @@
       '<div class="field"><label for="wPii">Does it process personal data of people in the EU?</label><select id="wPii"><option value="yes" selected>Yes</option><option value="no">No</option></select></div>' +
       '<div class="field"><label for="wAi">Does it develop, provide or use AI systems that need governance?</label><select id="wAi"><option value="no" selected>No</option><option value="yes">Yes</option></select></div>' +
       '<div id="wOut" class="fwnote"></div><div class="toolbar"><button class="btn" id="wApply">Apply</button><button class="btn ghost" id="wCancel">Cancel</button></div>';
+    var rec = {}, reason = {};
     function decide(body) {
       var t = $("#wType", body).value, nis = $("#wNis", body).value, pii = $("#wPii", body).value === "yes", ai = $("#wAi", body).value === "yes";
       var fin = t === "credit" || t === "payment" || t === "fin";
-      var e = { iso27001: true, dora: fin, rts: fin, cbc: t === "credit", nis2: !fin && (t === "ict" || nis !== "no"), nis2ir: t === "ict", gdpr: pii, iso42001: ai };
-      var why = ["ISO 27001: always on, the anchor list."];
-      why.push(fin ? "DORA and its RTS: you are an EU financial entity." : "DORA: off (not a financial entity)." + (t === "ict" ? " If you serve banks or insurers, DORA reaches you through their contracts (Art. 30)." : ""));
-      if (fin) why.push("NIS2: off. For financial entities DORA applies instead (lex specialis).");
-      else why.push(e.nis2 ? "NIS2: on" + (nis === "unsure" ? " (check whether you are in scope)." : ".") : "NIS2: off (not in a NIS2 sector).");
-      if (t === "ict") why.push("NIS2 Implementing Regulation 2024/2690: on, it sets the detailed measures for digital providers.");
-      why.push(t === "credit" ? "CBC governance directive: on." : "CBC directive for credit institutions: off." + (t === "payment" ? " Note: the CBC 2026 governance directives for payment and e-money institutions are not in the tool yet." : ""));
-      why.push(pii ? "GDPR: on." : "GDPR: off.");
-      why.push(ai ? "ISO 42001: on." : "ISO 42001: off.");
-      $("#wOut", body).innerHTML = '<strong>Result</strong><ul>' + why.map(function (w) { return '<li>' + esc(w) + '</li>'; }).join("") + '</ul>';
-      return e;
+      rec = { iso27001: true, dora: fin, rts: fin, cbc: t === "credit", nis2: !fin && (t === "ict" || nis !== "no"), nis2ir: t === "ict", gdpr: pii, iso42001: ai };
+      reason = {
+        iso27001: "Always on: the anchor list every other framework maps to.",
+        dora: fin ? "You are an EU financial entity." : "Not a financial entity." + (t === "ict" ? " If you serve banks or insurers, DORA reaches you through their contracts (Art. 30)." : ""),
+        rts: fin ? "Detailed ICT risk management rules under DORA." : "Only for DORA financial entities.",
+        nis2: fin ? "For financial entities DORA applies instead (lex specialis)." : rec.nis2 ? (nis === "unsure" ? "Possibly in scope: check the sector and size thresholds." : "You are in a NIS2 sector.") : "Not in a NIS2 sector.",
+        nis2ir: t === "ict" ? "Sets the detailed NIS2 measures for digital and ICT providers." : "Only for digital infrastructure and digital providers; useful as good practice.",
+        cbc: t === "credit" ? "Applies to credit institutions in Cyprus." : "Applies to credit institutions only." + (t === "payment" ? " The CBC 2026 directives for payment and e-money institutions are not in the tool yet." : ""),
+        gdpr: pii ? "You process personal data of people in the EU." : "No personal data processed.",
+        iso42001: ai ? "You develop, provide or use AI systems." : "No AI systems to govern."
+      };
+      $("#wOut", body).innerHTML = '<strong>Frameworks for this project</strong><p class="small muted">Ticked as recommended. Change any of them before you apply.</p>' +
+        D.frameworks.map(function (f) {
+          return '<label class="check wiz"><input type="checkbox" value="' + f.id + '"' + (rec[f.id] ? " checked" : "") + (f.id === "iso27001" ? " disabled" : "") + '> <strong>' + esc(f.short) + '</strong>' +
+            ' <span class="small muted">' + esc(reason[f.id]) + '</span> <span class="small wdev" data-dev="' + f.id + '"></span></label>';
+        }).join("");
+      $all("#wOut input", body).forEach(function (cb) { cb.addEventListener("change", function () { flag(body, cb); }); });
+    }
+    function flag(body, cb) {
+      var d = $('[data-dev="' + cb.value + '"]', body), want = !!rec[cb.value];
+      d.textContent = cb.checked === want ? "" : cb.checked ? "Not usually required for this kind of organisation: kept as you chose." : "Usually required: make sure you mean to leave it out.";
     }
     openPanel("Setup wizard", h, function (body) {
-      $all("select", body).forEach(function (x) { x.addEventListener("change", function () { decide(body); }); });
+      $all(".field select", body).forEach(function (x) { x.addEventListener("change", function () { decide(body); }); });
       decide(body);
       $("#wApply", body).addEventListener("click", function () {
-        S.enabled = decide(body);
+        var e = { iso27001: true };
+        $all("#wOut input", body).forEach(function (cb) { e[cb.value] = cb.value === "iso27001" ? true : cb.checked; });
+        S.enabled = e;
         var n = $("#wOrg", body).value.trim();
         if (n) { S.org = n; var p = META.projects.filter(function (x) { return x.id === META.active; })[0]; if (p) { p.name = n; saveMeta(); renderProjects(); } }
         S.wizardDone = true; save(); closePanel(); render(current); toast("Frameworks set for this project");
