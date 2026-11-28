@@ -24,11 +24,14 @@
  */
 
 window.GRC_DATA = {
-  version: "1.4.2",
+  version: "1.4.3",
   updated: "2026-11-28",
 
   /* Newest first. Shown to returning users when the reference data changes. */
   changelog: [
+    { version: "1.4.3", date: "2026-11-28", items: [
+      "New project and Manage projects are now in the project selector at the top; the selector is labelled Project.",
+      "The logo at the top left now takes you to the dashboard." ] },
     { version: "1.4.2", date: "2026-11-28", items: [
       "New licences: code under GNU AGPL-3.0 with the author attribution kept; mapping data under CC BY-NC-SA 4.0. Use for your own organisation stays free; commercial use needs permission. See About." ] },
     { version: "1.4.1", date: "2026-11-28", items: [
