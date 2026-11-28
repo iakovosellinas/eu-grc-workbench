@@ -9,6 +9,6 @@ window.GRC_SOURCES = {
     { "id": "gdpr", "name": "GDPR - Regulation (EU) 2016/679", "celex": "32016R0679", "url": "https://eur-lex.europa.eu/eli/reg/2016/679/oj/eng", "status": "pending", "fingerprint": null, "lastChanged": null, "detail": "" },
     { "id": "iso27001", "name": "ISO/IEC 27001", "iso": "27001", "url": "https://www.iso.org/standard/27001", "status": "pending", "fingerprint": null, "lastChanged": null, "detail": "" },
     { "id": "iso42001", "name": "ISO/IEC 42001", "iso": "42001", "url": "https://www.iso.org/standard/42001", "status": "pending", "fingerprint": null, "lastChanged": null, "detail": "" },
-    { "id": "cbc", "name": "CBC Internal Governance Directive", "url": "https://www.centralbank.cy/", "status": "manual", "fingerprint": null, "lastChanged": null, "detail": "No machine-readable source. Reviewed by hand; last reviewed against the consolidation of 27 July 2026." }
+    { "id": "cbc", "name": "Central Bank of Cyprus - new directives and circulars", "watch": "cbc-announcements", "url": "https://www.centralbank.cy/en/announcements", "status": "pending", "fingerprint": null, "lastChanged": null, "detail": "Watches CBC announcements for directives, circulars, governance, ICT, outsourcing and cyber topics. The governance directive itself was last reviewed against its consolidation of 27 July 2026." }
   ]
 };
