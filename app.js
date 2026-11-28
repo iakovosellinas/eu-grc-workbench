@@ -1,3 +1,6 @@
+/* EU GRC Workbench by Iakovos Ellinas (https://iakovosellinas.github.io)
+ * © 2026 Iakovos Ellinas. SPDX-License-Identifier: AGPL-3.0-only
+ * Keep this attribution in copies and modified versions (AGPL-3.0 s.7(b)). See NOTICE.md. */
 /* EU GRC Workbench - application logic. No dependencies, no network calls. */
 (function () {
   "use strict";
@@ -696,7 +699,7 @@
   }
 
   /* ---------- Reports and data ---------- */
-  var NOTICE = "Notice: ISO/IEC control numbers and short titles are used for identification only; no text of the standards is included. Summaries are the author's own words. EU acts: EUR-Lex. Mapping data CC BY 4.0, EU GRC Workbench by Iakovos Ellinas. Not legal advice or an audit opinion.";
+  var NOTICE = "Notice: ISO/IEC control numbers and short titles are used for identification only; no text of the standards is included. Summaries are the author's own words. EU acts: EUR-Lex. EU GRC Workbench by Iakovos Ellinas (iakovosellinas.github.io); mapping data CC BY-NC-SA 4.0, commercial use needs permission. Not legal advice or an audit opinion.";
   function csv(rows) {
     rows = rows.concat([[], [NOTICE]]);
     return "﻿" + rows.map(function (r) {
@@ -976,7 +979,7 @@
       }).join("") + '</tbody></table></div><p class="small muted">Last check: ' + esc(SRC.lastRun || "not yet run") + '. Changelog: ' +
       D.changelog.map(function (c) { return esc(c.version) + " (" + esc(c.date) + ")"; }).join(", ") + '.</p>' +
       '<h2>Credits</h2><p>Built by <a href="https://iakovosellinas.github.io" target="_blank" rel="noopener">Iakovos Ellinas</a>. Written from scratch; ideas were drawn from open-source GRC projects including CtrlMap (cross-framework views), Cycorgi (risk and asset registers) and Gapps (control tracking). Data version ' + esc(D.version) + ', updated ' + esc(D.updated) + '.</p>' +
-      '<p class="small muted">Code: MIT licence. Mapping data: CC BY 4.0. Suggestions and corrections are welcome through the contact form on the website.</p></div>';
+      '<p class="small muted">© 2026 Iakovos Ellinas. Code: GNU AGPL-3.0, keeping the author attribution. Mapping data, summaries and descriptions: CC BY-NC-SA 4.0; commercial use, including paid services to third parties, needs written permission. Details in <a href="https://github.com/iakovosellinas/eu-grc-workbench/blob/main/NOTICE.md" target="_blank" rel="noopener">NOTICE.md</a>. Suggestions and corrections are welcome through the contact form on the website.</p></div>';
   }
 
 
@@ -1487,7 +1490,8 @@
         '<li>The one-line summaries under each control are <strong>our own plain-language descriptions</strong>, written from general practice. They are not the wording of the standards and do not replace them.</li>' +
         '<li>EU acts are cited by article number and official heading from EUR-Lex; notes are our own words. CBC entries are English summaries, not an official translation.</li>' +
         '<li>Please do not add copyrighted text to shared copies, exports or forks of this tool. If you hold a licence, load the texts locally (Reports &amp; data).</li>' +
-        '<li>Code: MIT licence. Mapping data and summaries: CC BY 4.0, credit "EU GRC Workbench by Iakovos Ellinas".</li>' +
+        '<li><strong>Code:</strong> GNU AGPL-3.0. Changed versions that are shared or offered online must publish their source under the same licence and keep the attribution "EU GRC Workbench by Iakovos Ellinas".</li>' +
+        '<li><strong>Mapping data, summaries and descriptions:</strong> CC BY-NC-SA 4.0. Free to use for your own organisation (also inside a company), study and research, with credit. Selling it, putting it in a paid product or using it for paid services to third parties, such as consulting or audit engagements, needs written permission from the author.</li>' +
         '<li>Mappings are professional judgement at article level. A link means the control contributes evidence, not that it satisfies the requirement in full. This tool is not legal advice or an audit opinion.</li></ul>'],
       ["keys", "Shortcuts", '<ul><li><kbd>/</kbd> search everything</li><li><kbd>Esc</kbd> close the side panel or search</li></ul>']
     ];
