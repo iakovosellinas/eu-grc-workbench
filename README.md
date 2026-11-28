@@ -28,6 +28,7 @@ A full user manual is in the **Guide** tab of the tool.
 - **Actions:** owners and due dates, created from any gap, control or requirement, or in bulk for all gaps of a framework.
 - **Risks and assets:** 5x5 risk register with heat map, asset inventory with CIA ratings and DORA critical-function flag.
 - **Dashboard, KPIs and a one-page board report** (print or PDF).
+- **Gap assessment report per framework** (print, PDF or CSV): executive summary, coverage by area, key findings, a detailed table with gap / finding, recommendation, owner and target date, remediation plan, and method. Findings you leave empty are generated from your data and marked auto.
 - **Search** across controls, articles, evidence, actions, risks and assets (press `/`).
 - **Exports** to Excel (CSV): SoA, ISO 42001 SoA, gap reports, evidence register, actions, risk register, mapping table. JSON backup and restore. Fictional demo company.
 
