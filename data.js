@@ -1,3 +1,6 @@
+/* EU GRC Workbench by Iakovos Ellinas (https://iakovosellinas.github.io)
+ * © 2026 Iakovos Ellinas. SPDX-License-Identifier: CC-BY-NC-SA-4.0
+ * Commercial use, including paid services to third parties, needs written permission. See NOTICE.md. */
 /*
  * EU GRC Workbench - reference data
  * ---------------------------------------------------------------
@@ -21,11 +24,13 @@
  */
 
 window.GRC_DATA = {
-  version: "1.4.1",
+  version: "1.4.2",
   updated: "2026-11-28",
 
   /* Newest first. Shown to returning users when the reference data changes. */
   changelog: [
+    { version: "1.4.2", date: "2026-11-28", items: [
+      "New licences: code under GNU AGPL-3.0 with the author attribution kept; mapping data under CC BY-NC-SA 4.0. Use for your own organisation stays free; commercial use needs permission. See About." ] },
     { version: "1.4.1", date: "2026-11-28", items: [
       "Guide: step-by-step gap assessment and a table of what every report and export contains." ] },
     { version: "1.4.0", date: "2026-11-28", items: [
