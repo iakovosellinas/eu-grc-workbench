@@ -229,7 +229,7 @@
   }
   function render(view) {
     ({ dashboard: renderDashboard, controls: renderControls, frameworks: renderFrameworks, evidence: renderEvidence, actions: renderActions,
-       risks: renderRisks, assets: renderAssets, reports: renderReports, report: renderReport, guide: renderGuide, about: renderAbout }[view] || renderDashboard)();
+       risks: renderRisks, assets: renderAssets, reports: renderReports, report: renderReport, assessment: renderAssessment, guide: renderGuide, about: renderAbout }[view] || renderDashboard)();
     $("#orgLabel").textContent = onList().map(function (f) { return f.short; }).join(" · ");
   }
   function setWidths(root) {
@@ -454,6 +454,8 @@
       '<div class="field"><label for="pRev">Last reviewed</label><input type="date" id="pRev" value="' + esc(r.reviewed) + '">' +
       (ctlNext(id) ? '<div class="small muted">Next review: ' + duePill(ctlNext(id)) + '</div>' : "") + '</div></div>' +
       '<div class="field"><label for="pEv">Evidence notes</label><textarea id="pEv" placeholder="e.g. Access Control Policy v3, Q3 access review, ticket ref.">' + esc(r.evidence) + '</textarea></div>' +
+      '<div class="field"><label for="pGap">Gap / finding <span class="small muted">(for the assessment report; leave empty to generate it)</span></label><textarea id="pGap" placeholder="What is missing or not working">' + esc(r.gap || "") + '</textarea></div>' +
+      '<div class="field"><label for="pRec">Recommendation</label><textarea id="pRec" placeholder="What should be done">' + esc(r.rec || "") + '</textarea></div>' +
       '<div class="field"><label for="pNotes">Notes</label><textarea id="pNotes">' + esc(r.notes) + '</textarea></div>' +
       '<button class="btn" id="pSave">Save</button>';
     h += evidenceBlock(id);
@@ -477,6 +479,7 @@
         r.reviewed = $("#pRev", body).value;
         r.evidence = $("#pEv", body).value.trim();
         r.notes = $("#pNotes", body).value.trim();
+        r.gap = $("#pGap", body).value.trim(); r.rec = $("#pRec", body).value.trim();
         save(); toast("Saved " + label(c)); closePanel(); render(current);
       });
     });
@@ -503,7 +506,7 @@
       '<div class="grid g4">' + stat(sum.covered, "Covered") + stat(sum.partial, "Partial") + stat(sum.gap, "Gap") + stat(sum.na, "Not applicable") + '</div>' +
       '<div class="toolbar" style-free><select id="fCov" aria-label="Filter by coverage"><option value="">All requirements</option>' +
       ["covered", "partial", "gap", "na"].map(function (v) { return '<option value="' + v + '"' + (ff.cov === v ? " selected" : "") + '>' + COVTXT[v] + '</option>'; }).join("") + '</select>' +
-      '<button class="btn ghost" id="fExport">Export this gap report (CSV)</button><button class="btn ghost" id="fActs">Create actions for open gaps</button></div>' +
+      '<button class="btn ghost" id="fExport">Export this gap report (CSV)</button><button class="btn ghost" id="fActs">Create actions for open gaps</button><button class="btn" id="fAssess">Gap assessment report</button></div>' +
       '<div class="tablewrap"><table><thead><tr><th>Ref.</th><th>Requirement</th><th>Coverage</th><th class="hide-sm">Owner</th><th class="hide-sm">Supported by ISO 27001</th></tr></thead><tbody>';
     var last = "";
     items.forEach(function (it) {
@@ -524,6 +527,7 @@
     $("#fCov", el).addEventListener("change", function () { ff.cov = this.value; renderFrameworks(); });
     $("#fExport", el).addEventListener("click", function () { exportGap(activeFw); });
     $("#fActs", el).addEventListener("click", function () { actionsForGaps(activeFw); });
+    $("#fAssess", el).addEventListener("click", function () { openAssessment(activeFw); });
   }
   function openReq(rid) {
     var R = REQ[rid]; if (!R) return;
@@ -538,6 +542,8 @@
       '<div class="row2"><div class="field"><label for="rRev">Last reviewed</label><input type="date" id="rRev" value="' + esc(o.reviewed || "") + '"></div>' +
       '<div class="field"><label for="rDue">Target date</label><input type="date" id="rDue" value="' + esc(o.due || "") + '"></div></div>' +
       (is42 ? '<div class="field"><label for="rJust">Justification (for the ISO 42001 Statement of Applicability)</label><textarea id="rJust">' + esc(o.justification || "") + '</textarea></div>' : "") +
+      '<div class="field"><label for="rGap">Gap / finding <span class="small muted">(for the assessment report; leave empty to generate it)</span></label><textarea id="rGap" placeholder="What is missing or not working">' + esc(o.gap || "") + '</textarea></div>' +
+      '<div class="field"><label for="rRec">Recommendation</label><textarea id="rRec" placeholder="What should be done">' + esc(o.rec || "") + '</textarea></div>' +
       '<div class="field"><label for="rNote">Notes</label><textarea id="rNote">' + esc(o.note || "") + '</textarea></div>' +
       '<button class="btn" id="rSave">Save</button>';
     h += evidenceBlock(rid);
@@ -554,9 +560,10 @@
         var n = {
           status: $("#rSt", body).value, note: $("#rNote", body).value.trim(), owner: $("#rOwner", body).value.trim(),
           reviewed: $("#rRev", body).value, due: $("#rDue", body).value,
-          justification: $("#rJust", body) ? $("#rJust", body).value.trim() : (o.justification || "")
+          justification: $("#rJust", body) ? $("#rJust", body).value.trim() : (o.justification || ""),
+          gap: $("#rGap", body).value.trim(), rec: $("#rRec", body).value.trim()
         };
-        var empty = !n.status && !n.note && !n.owner && !n.reviewed && !n.due && !n.justification;
+        var empty = !n.status && !n.note && !n.owner && !n.reviewed && !n.due && !n.justification && !n.gap && !n.rec;
         if (empty) delete S.reqs[rid]; else S.reqs[rid] = n;
         save(); toast("Saved");
         if ((n.status === "covered" || n.status === "partial") && sup.length) suggestIso(rid, n.status);
@@ -737,11 +744,11 @@
     download("actions-" + stamp() + ".csv", csv(rows));
   }
   function exportGap(fw) {
-    var rows = [["Framework", "Reference", "Requirement", "Coverage", "Assessed directly", "Supporting ISO 27001 items", "Their status", "Note", "Beyond ISO 27001"]];
+    var rows = [["Framework", "Reference", "Requirement", "Coverage", "Assessed directly", "Supporting ISO 27001 items", "Their status", "Gap / finding", "Recommendation", "Note", "Beyond ISO 27001"]];
     D.requirements[fw].forEach(function (it) {
       var cov = reqCoverage(it.id), sup = REV[it.id] || [], o = S.reqs[it.id] || {};
       rows.push([FW[fw].short, it.ref || it.id, it.name, COVTXT[cov.v], cov.manual ? "Yes" : "No",
-        sup.map(function (s) { return label(ISO[s]); }).join("; "), sup.map(function (s) { return label(ISO[s]) + " " + statusText(ctlStatus(s)); }).join("; "), o.note || "", it.beyond || ""]);
+        sup.map(function (s) { return label(ISO[s]); }).join("; "), sup.map(function (s) { return label(ISO[s]) + " " + statusText(ctlStatus(s)); }).join("; "), gapText(fw, it).t, recText(fw, it).t, o.note || "", it.beyond || ""]);
     });
     download("gap-report-" + fw + "-" + stamp() + ".csv", csv(rows));
   }
@@ -770,7 +777,8 @@
       '<div class="card"><h2>Reports</h2><p class="small muted">CSV files with a UTF-8 marker so Greek and accented text opens correctly in Excel.</p><div class="toolbar">' +
       '<button class="btn" id="xBoard">Board report (print / PDF)</button><button class="btn ghost" id="xSoA">Statement of Applicability</button>' + (on("iso42001") ? '<button class="btn ghost" id="xSoA42">ISO 42001 SoA</button>' : "") +
       '<button class="btn ghost" id="xRisk">Risk register</button><button class="btn ghost" id="xEv">Evidence register</button><button class="btn ghost" id="xAct">Actions</button><button class="btn ghost" id="xMap">Full mapping table</button></div>' +
-      '<p class="small">Gap report per framework:</p><div class="toolbar">' + onList().filter(function (f) { return f.id !== "iso27001"; }).map(function (f) { return '<button class="btn ghost small" data-gap="' + f.id + '">' + esc(f.short) + '</button>'; }).join("") + '</div></div>' +
+      '<p class="small">Gap assessment report per framework (print / PDF, for advisory or internal use):</p><div class="toolbar">' + onList().map(function (f) { return '<button class="btn small" data-assess="' + f.id + '">' + esc(f.short) + '</button>'; }).join("") + '</div>' +
+      '<p class="small">Gap report per framework (CSV):</p><div class="toolbar">' + onList().filter(function (f) { return f.id !== "iso27001"; }).map(function (f) { return '<button class="btn ghost small" data-gap="' + f.id + '">' + esc(f.short) + '</button>'; }).join("") + '</div></div>' +
       '<div class="card"><h2>Import from Excel</h2><p class="small">Bring in an existing Statement of Applicability or gap analysis saved as CSV. The first column should hold the ISO 27001 control number (e.g. A.5.1 or 5.1); columns named Status, Applicable, Justification, Owner, Evidence and Last reviewed are picked up when present. The SoA export from this tool can be imported back.</p>' +
       '<div class="toolbar"><label class="btn ghost" for="iCsv">Choose CSV file</label><input type="file" id="iCsv" accept=".csv,text/csv" hidden></div></div>' +
       '<div class="card"><h2>Backup and restore</h2><p class="small muted">The backup holds your statuses, notes, risks, assets and KPIs. It does not include imported standard texts.</p><div class="toolbar">' +
@@ -791,6 +799,7 @@
     el.innerHTML = h;
     $("#xSoA", el).addEventListener("click", exportSoA);
     $("#xBoard", el).addEventListener("click", function () { go("report"); });
+    $all("[data-assess]", el).forEach(function (b) { b.addEventListener("click", function () { openAssessment(b.dataset.assess); }); });
     var s42 = $("#xSoA42", el); if (s42) s42.addEventListener("click", exportSoA42);
     $("#xEv", el).addEventListener("click", exportEvidence);
     $("#xAct", el).addEventListener("click", exportActions);
@@ -911,7 +920,9 @@
     ];
     n.kpis = { K1: { value: 88, date: "2026-11-01" }, K2: { value: 97, date: "2026-11-01" }, K3: { value: 100, date: "2026-10-01" }, K4: { value: 75, date: "2026-10-01" }, K5: { value: 60, date: "2026-11-01" }, K6: { value: 100, date: "2026-11-01" }, K7: { value: 1, date: "2026-11-01" }, K8: { value: 92, date: "2026-11-01" } };
     n.reqs["DORA-26"] = { status: "na", note: "Not identified for TLPT by the competent authority (demo)." };
-    n.reqs["DORA-28"] = { status: "partial", owner: "Head of Procurement", note: "Register of information being completed for 60 providers (demo).", due: "2027-03-31" };
+    n.reqs["DORA-28"] = { status: "partial", owner: "Head of Procurement", note: "Register of information being completed for 60 providers (demo).", due: "2027-03-31",
+      gap: "Register of information covers 38 of 60 ICT providers; contractual arrangements for critical providers not yet checked against Art. 30 (demo).",
+      rec: "Complete the register for the remaining 22 providers, run an Art. 30 contract gap review for critical providers and agree an exit strategy for the cloud provider (demo)." };
     n.evidence = [
       { id: uid(), title: "Information Security Policy v2.1", location: "SharePoint > ISMS > Policies", owner: "CISO", reviewed: "2026-02-10", nextReview: "", items: ["A.5.1", "5.2c"], notes: "" },
       { id: uid(), title: "ICT Third-Party Risk Policy v1.3", location: "SharePoint > ISMS > Policies", owner: "Head of Procurement", reviewed: "2025-11-20", nextReview: "", items: ["A.5.19", "A.5.20", "DORA-28"], notes: "" },
@@ -1222,13 +1233,154 @@
     });
   }
 
+
+  /* ---------- Gap assessment report (per framework, printable) ---------- */
+  var assessFw = "dora";
+  function itemsOf(fw) { return fw === "iso27001" ? D.iso27001 : D.requirements[fw]; }
+  function itemCov(fw, it) {
+    if (fw !== "iso27001") return reqCoverage(it.id);
+    var s = ctlStatus(it.id);
+    return { v: s === "impl" ? "covered" : s === "prog" ? "partial" : s === "na" ? "na" : "gap" };
+  }
+  function itemRec(fw, it) { return fw === "iso27001" ? (S.controls[it.id] || {}) : (S.reqs[it.id] || {}); }
+  function covWord(fw, v) {
+    if (fw === "iso27001" || fw === "iso42001") return { covered: "Implemented", partial: "In progress", gap: "Not started", na: "Not applicable" }[v];
+    return COVTXT[v];
+  }
+  function openActionsFor(fw, it) {
+    var links = [it.id].concat(fw === "iso27001" ? [] : (REV[it.id] || []));
+    return S.actions.filter(function (a) { return a.status !== "Done" && links.indexOf(a.link) >= 0; });
+  }
+  /* What is missing: the user's own finding, else a statement built from the data. */
+  function gapText(fw, it) {
+    var o = itemRec(fw, it), cov = itemCov(fw, it);
+    if (o.gap) return { t: o.gap, auto: false };
+    if (cov.v === "covered" || cov.v === "na") return { t: "", auto: false };
+    var p = [];
+    if (fw === "iso27001") {
+      p.push("Control is " + statusText(ctlStatus(it.id)).toLowerCase() + ".");
+    } else if (cov.manual) {
+      p.push("Assessed directly as " + covWord(fw, cov.v).toLowerCase() + "; no finding recorded.");
+    } else {
+      var sup = (REV[it.id] || []).filter(function (s) { var st = ctlStatus(s); return st !== "impl" && st !== "na"; });
+      if (sup.length) p.push("Supporting ISO 27001 controls not in place: " + sup.map(function (s) { return label(ISO[s]) + " (" + statusText(ctlStatus(s)) + ")"; }).join(", ") + ".");
+      else if (!(REV[it.id] || []).length) p.push("Not assessed yet; no ISO 27001 control covers this requirement.");
+    }
+    if (fw !== "iso27001" && it.beyond && !cov.manual) p.push("Check directly: " + it.beyond);
+    if (!evShared(it.id).length) p.push("No evidence recorded.");
+    if (!o.owner) p.push("No owner assigned.");
+    return { t: p.join(" "), auto: true };
+  }
+  function recText(fw, it) {
+    var o = itemRec(fw, it), cov = itemCov(fw, it);
+    if (o.rec) return { t: o.rec, auto: false };
+    if (cov.v === "covered" || cov.v === "na") return { t: "", auto: false };
+    var acts = openActionsFor(fw, it);
+    if (acts.length) return { t: acts.map(function (a) { return a.title + (a.due ? " (due " + a.due + ")" : ""); }).join("; "), auto: true };
+    if (fw === "iso27001") return { t: "Implement and evidence " + label(it) + ", assign an owner and set a target date.", auto: true };
+    var sup = (REV[it.id] || []).filter(function (s) { var st = ctlStatus(s); return st !== "impl" && st !== "na"; });
+    if (sup.length && !cov.manual) return { t: "Complete " + sup.map(function (s) { return label(ISO[s]); }).join(", ") + (it.beyond ? " and address the regulatory specifics directly." : "."), auto: true };
+    return { t: "Assess " + (it.ref || it.id) + " directly, document how it is met and plan the missing measures.", auto: true };
+  }
+  function fwScore(s2) { var t = s2.total - s2.na || 1; return Math.round((s2.covered + s2.partial / 2) / t * 100); }
+  function openAssessment(fw) { assessFw = fw; go("assessment"); }
+  function renderAssessment() {
+    var el = $("#view-assessment");
+    if (!on(assessFw)) assessFw = "iso27001";
+    var fw = assessFw, f = FW[fw], items = itemsOf(fw), sum = fwSummary(fw);
+    var rows = items.map(function (it) { return { it: it, cov: itemCov(fw, it), o: itemRec(fw, it) }; });
+    var open = rows.filter(function (r) { return r.cov.v === "gap" || r.cov.v === "partial"; });
+    var beyondOpen = fw === "iso27001" ? 0 : rows.filter(function (r) { return r.it.beyond && !r.cov.manual && r.cov.v !== "na"; }).length;
+    var groups = [], gmap = {};
+    rows.forEach(function (r) { var g = r.it.group || "Other"; if (!gmap[g]) { gmap[g] = { name: g, covered: 0, partial: 0, gap: 0, na: 0, total: 0 }; groups.push(gmap[g]); } gmap[g][r.cov.v]++; gmap[g].total++; });
+    var key = open.slice().sort(function (a, b) {
+      var w = function (r) { return (r.cov.v === "gap" ? 2 : 0) + (r.it.beyond ? 1 : 0); };
+      return w(b) - w(a);
+    }).slice(0, 8);
+    var acts = S.actions.filter(function (a) {
+      if (a.status === "Done" || !a.link) return false;
+      if (fw === "iso27001") return !!ISO[a.link];
+      if (REQ[a.link]) return REQ[a.link].fw === fw;
+      return !!ISO[a.link] && (D.map[a.link] || []).some(function (r) { return REQ[r] && REQ[r].fw === fw; });
+    }).sort(function (a, b) { return (a.due || "9") < (b.due || "9") ? -1 : 1; });
+    var anyAuto = false;
+    var cell = function (x) { if (!x.t) return '<span class="muted">-</span>'; if (x.auto) anyAuto = true; return esc(x.t) + (x.auto ? ' <span class="auto">auto</span>' : ""); };
+    var opts = onList().map(function (x) { return '<option value="' + x.id + '"' + (x.id === fw ? " selected" : "") + '>' + esc(x.short) + '</option>'; }).join("");
+    var h = '<div class="toolbar noprint"><label class="small" for="asFw">Framework</label><select id="asFw">' + opts + '</select>' +
+      '<label class="small" for="asBy">Prepared by</label><input type="text" id="asBy" value="' + esc(S.settings.preparer || "") + '" placeholder="Name, role">' +
+      '<label class="check small"><input type="checkbox" id="asAll"' + (S.settings.assessAll ? " checked" : "") + '> Show covered items in the detail</label>' +
+      '<button class="btn" id="asPrint">Print or save as PDF</button><button class="btn ghost" id="asCsv">Export (CSV)</button><button class="btn ghost" data-goto="reports">Back</button></div>' +
+      '<article class="report"><header><p class="small muted">Gap assessment · ' + esc(today()) + (S.settings.preparer ? " · Prepared by " + esc(S.settings.preparer) : "") + '</p>' +
+      '<h1>' + esc(S.org || projName() || "Organisation") + '</h1><p><strong>' + esc(f.name) + '</strong>' + (S.scope ? '<br>Scope: ' + esc(S.scope) : "") + '</p></header>' +
+      '<h2>1. Executive summary</h2><div class="kpis">' +
+      '<div><b>' + fwScore(sum) + '%</b><span>overall score</span></div><div><b>' + sum.covered + '</b><span>' + covWord(fw, "covered").toLowerCase() + '</span></div>' +
+      '<div><b>' + sum.partial + '</b><span>' + covWord(fw, "partial").toLowerCase() + '</span></div><div><b>' + sum.gap + '</b><span>' + covWord(fw, "gap").toLowerCase() + '</span></div>' +
+      '<div><b>' + acts.length + '</b><span>open actions</span></div></div>' +
+      '<p>Of ' + (sum.total - sum.na) + ' applicable ' + (fw === "iso27001" ? "clauses and controls" : "requirements") + ', ' + sum.covered + ' are ' + covWord(fw, "covered").toLowerCase() + ', ' + sum.partial + ' ' + covWord(fw, "partial").toLowerCase() + ' and ' + sum.gap + ' ' + covWord(fw, "gap").toLowerCase() + '.' +
+      (beyondOpen ? ' ' + beyondOpen + ' requirements contain obligations beyond ISO 27001 that have not been assessed directly yet.' : "") +
+      (groups.length > 1 ? ' Weakest area: ' + esc(groups.slice().sort(function (a, b) { return fwScore(a) - fwScore(b); })[0].name) + '.' : "") + '</p>' +
+      '<h2>2. Coverage by area</h2><table><thead><tr><th>Area</th><th>' + covWord(fw, "covered") + '</th><th>' + covWord(fw, "partial") + '</th><th>' + covWord(fw, "gap") + '</th><th>N/A</th><th>Score</th></tr></thead><tbody>' +
+      groups.map(function (g) { return '<tr><td>' + esc(g.name) + '</td><td>' + g.covered + '</td><td>' + g.partial + '</td><td>' + g.gap + '</td><td>' + g.na + '</td><td>' + fwScore(g) + '%</td></tr>'; }).join("") + '</tbody></table>' +
+      '<h2>3. Key findings</h2>' + (key.length ? '<ol class="findings">' + key.map(function (r) {
+        var g = gapText(fw, r.it), rc = recText(fw, r.it);
+        return '<li><strong>' + esc((fw === "iso27001" ? label(r.it) : (r.it.ref || r.it.id)) + " " + r.it.name) + '</strong> <span class="pill s-' + r.cov.v + '">' + covWord(fw, r.cov.v) + '</span>' +
+          (g.t ? '<div><em>Gap:</em> ' + cell(g) + '</div>' : "") + (rc.t ? '<div><em>Recommendation:</em> ' + cell(rc) + '</div>' : "") + '</li>';
+      }).join("") + '</ol>' : '<p>No open gaps.</p>') +
+      '<h2>4. Detailed assessment</h2><table class="long detail"><thead><tr><th>Ref.</th><th>Requirement</th><th>Status</th><th>Gap / finding</th><th>Recommendation</th><th>Owner / target</th></tr></thead><tbody>';
+    var last = "";
+    rows.forEach(function (r) {
+      if (!S.settings.assessAll && (r.cov.v === "covered" || r.cov.v === "na")) return;
+      if ((r.it.group || "") !== last) { h += '<tr class="grouprow"><td colspan="6">' + esc(r.it.group || "") + '</td></tr>'; last = r.it.group || ""; }
+      var ev = evShared(r.it.id);
+      h += '<tr><td class="id">' + esc(fw === "iso27001" ? label(r.it) : (r.it.ref || r.it.id)) + '</td><td>' + esc(r.it.name) + '</td><td><span class="pill s-' + r.cov.v + '">' + covWord(fw, r.cov.v) + '</span>' + (r.cov.manual ? '<div class="small muted">assessed</div>' : "") + '</td>' +
+        '<td>' + cell(gapText(fw, r.it)) + (ev.length ? '<div class="small muted">Evidence: ' + esc(ev.map(function (e) { return e.title; }).join("; ")) + '</div>' : "") + '</td>' +
+        '<td>' + cell(recText(fw, r.it)) + '</td><td class="small">' + esc(r.o.owner || "") + (r.o.due ? '<br>' + esc(r.o.due) : "") + '</td></tr>';
+    });
+    h += '</tbody></table>' + (!S.settings.assessAll ? '<p class="small muted">Only items with gaps are listed; ' + (sum.covered + sum.na) + ' ' + covWord(fw, "covered").toLowerCase() + ' or not applicable items are left out.</p>' : "") +
+      '<h2>5. Remediation plan</h2>' + (acts.length ? '<table class="long"><thead><tr><th>Action</th><th>For</th><th>Owner</th><th>Due</th><th>Status</th></tr></thead><tbody>' +
+        acts.map(function (a) { return '<tr><td>' + esc(a.title) + '</td><td class="small">' + esc(itemName(a.link)) + '</td><td>' + esc(a.owner || "") + '</td><td>' + esc(a.due || "") + (actionLate(a) ? ' <span class="pill s-gap">overdue</span>' : "") + '</td><td>' + esc(a.status) + '</td></tr>'; }).join("") + '</tbody></table>'
+        : '<p>No open actions yet. Use <em>Create actions for open gaps</em> in the framework view, or add actions per item.</p>') +
+      '<h2>6. Method and limitations</h2><ul class="small">' +
+      (fw === "iso27001" ? '<li>Status is taken from each clause and control as recorded in the workbench.</li>'
+        : '<li>Coverage is calculated from the status of the ISO 27001 controls mapped to each requirement, unless the requirement was assessed directly ("assessed"). Requirements with obligations beyond ISO 27001 need a direct assessment.</li>') +
+      '<li>Score counts partial coverage as half; not applicable items are excluded.</li>' +
+      (anyAuto ? '<li>Text marked <span class="auto">auto</span> was generated from the recorded data where no finding or recommendation was written; review it before sharing.</li>' : "") +
+      '<li>This is a self-assessment based on the information recorded. It is not an audit opinion or legal advice, and evidence has not been verified unless stated.</li>' +
+      '<li>ISO/IEC numbers and short titles are used for identification only; no text of the standards is included. EU acts: EUR-Lex. Prepared with EU GRC Workbench.</li></ul></article>';
+    el.innerHTML = h;
+    $("#asFw", el).addEventListener("change", function () { assessFw = this.value; renderAssessment(); });
+    $("#asBy", el).addEventListener("change", function () { S.settings.preparer = this.value.trim().slice(0, 120); save(); renderAssessment(); });
+    $("#asAll", el).addEventListener("change", function () { S.settings.assessAll = this.checked; save(); renderAssessment(); });
+    $("#asCsv", el).addEventListener("click", function () { exportAssessment(fw); });
+    $("#asPrint", el).addEventListener("click", function () {
+      document.body.classList.add("printing"); window.print(); setTimeout(function () { document.body.classList.remove("printing"); }, 500);
+    });
+  }
+  function exportAssessment(fw) {
+    var rows = [["Framework", "Reference", "Requirement", "Area", "Status", "Assessed directly", "Gap / finding", "Recommendation", "Text generated", "Owner", "Target date", "Evidence", "Supporting ISO 27001 items", "Beyond ISO 27001"]];
+    itemsOf(fw).forEach(function (it) {
+      var cov = itemCov(fw, it), o = itemRec(fw, it), g = gapText(fw, it), rc = recText(fw, it);
+      rows.push([FW[fw].short, fw === "iso27001" ? label(it) : (it.ref || it.id), it.name, it.group || "", covWord(fw, cov.v), cov.manual ? "Yes" : "No", g.t, rc.t,
+        (g.auto || rc.auto) ? "Auto (review)" : (g.t || rc.t ? "Written" : ""), o.owner || "", o.due || "", evShared(it.id).map(function (e) { return e.title; }).join("; "),
+        fw === "iso27001" ? "" : (REV[it.id] || []).map(function (s) { return label(ISO[s]) + " " + statusText(ctlStatus(s)); }).join("; "), fw === "iso27001" ? "" : (it.beyond || "")]);
+    });
+    download("gap-assessment-" + fw + "-" + stamp() + ".csv", csv(rows));
+  }
+
   /* ---------- Board report (printable) ---------- */
   function renderReport() {
     var el = $("#view-report");
     var open = S.risks.filter(function (r) { return r.status !== "Closed"; }).sort(function (a, b) { return riskScore(b) - riskScore(a); });
     var gaps = [];
-    onList().forEach(function (f) { if (f.id === "iso27001") return; D.requirements[f.id].forEach(function (it) { var c = reqCoverage(it.id); if (c.v === "gap") gaps.push({ f: f, it: it }); }); });
-    gaps.sort(function (a, b) { return (b.it.beyond ? 1 : 0) - (a.it.beyond ? 1 : 0); });
+    onList().forEach(function (f) { if (f.id === "iso27001") return; D.requirements[f.id].forEach(function (it) { var c = reqCoverage(it.id); if (c.v === "gap" || c.v === "partial") gaps.push({ f: f, it: it, v: c.v }); }); });
+    var wt = function (g) { return (g.v === "gap" ? 2 : 0) + (g.it.beyond ? 1 : 0); };
+    gaps.sort(function (a, b) { return wt(b) - wt(a); });
+    // balance: take gaps round-robin across frameworks so one framework cannot fill the list
+    var byF = {}, order = [];
+    gaps.forEach(function (g) { if (!byF[g.f.id]) { byF[g.f.id] = []; order.push(g.f.id); } byF[g.f.id].push(g); });
+    var bal = [], more = true;
+    for (var round = 0; more; round++) { more = false; order.forEach(function (k) { if (byF[k][round]) { bal.push(byF[k][round]); more = true; } }); }
+    gaps = bal;
     var late = S.actions.filter(actionLate), reviewDue = reviewList().filter(function (x) { return dueState(x.next) === "overdue"; });
     var offKpi = D.kpis.filter(function (k) { var v = S.kpis[k.id]; if (!v || v.value === "" || v.value == null) return false; var n = Number(v.value); return k.unit === "count" ? n > k.target : n < k.target; });
     var h = '<div class="toolbar noprint"><button class="btn" id="rpPrint">Print or save as PDF</button><button class="btn ghost" data-goto="reports">Back</button></div>' +
@@ -1236,11 +1388,11 @@
       '<h2>Coverage by framework</h2><table><thead><tr><th>Framework</th><th>Covered</th><th>Partial</th><th>Gap</th><th>N/A</th><th>Score</th></tr></thead><tbody>' +
       onList().map(function (f) { var s2 = fwSummary(f.id), t = s2.total - s2.na || 1; return '<tr><td>' + esc(f.short) + '</td><td>' + s2.covered + '</td><td>' + s2.partial + '</td><td>' + s2.gap + '</td><td>' + s2.na + '</td><td>' + Math.round((s2.covered + s2.partial / 2) / t * 100) + '%</td></tr>'; }).join("") +
       '</tbody></table><p class="small muted">Score counts partial coverage as half. Coverage is based on implemented ISO 27001 controls and direct assessments; requirements marked * also contain obligations beyond ISO 27001.</p>' +
-      '<h2>Main gaps</h2>' + (gaps.length ? '<ol>' + gaps.slice(0, 10).map(function (g) { return '<li>' + esc(g.f.short + " " + (g.it.ref || g.it.id) + " " + g.it.name) + (g.it.beyond ? " *" : "") + '</li>'; }).join("") + '</ol>' + (gaps.length > 10 ? '<p class="small muted">' + (gaps.length - 10) + ' more gaps in the gap reports.</p>' : "") : '<p>No open gaps.</p>') +
+      '<h2>Main gaps and partial items</h2>' + (gaps.length ? '<ol>' + gaps.slice(0, 10).map(function (g) { return '<li>' + esc(g.f.short + " " + (g.it.ref || g.it.id) + " " + g.it.name) + (g.it.beyond ? " *" : "") + ' <span class="pill s-' + g.v + '">' + COVTXT[g.v] + '</span></li>'; }).join("") + '</ol>' + (gaps.length > 10 ? '<p class="small muted">' + (gaps.length - 10) + ' more open items in the gap assessment reports.</p>' : "") : '<p>No open gaps.</p>') +
       '<h2>Top risks</h2>' + (open.length ? '<table><thead><tr><th>Risk</th><th>Score</th><th>Owner</th><th>Treatment due</th></tr></thead><tbody>' + open.slice(0, 8).map(function (r) { return '<tr><td>' + esc(r.title) + '</td><td>' + riskScore(r) + ' ' + riskLevel(riskScore(r)) + '</td><td>' + esc(r.owner || "") + '</td><td>' + esc(r.due || "") + '</td></tr>'; }).join("") + '</tbody></table>' : '<p>No open risks recorded.</p>') +
       '<h2>Attention points</h2><ul><li>' + late.length + ' overdue action' + (late.length === 1 ? "" : "s") + '</li><li>' + reviewDue.length + ' evidence or control review' + (reviewDue.length === 1 ? "" : "s") + ' overdue</li><li>' +
       (offKpi.length ? offKpi.length + ' KPI' + (offKpi.length === 1 ? "" : "s") + ' off target: ' + esc(offKpi.map(function (k) { return k.name + " (" + S.kpis[k.id].value + (k.unit === "%" ? "%" : "") + " vs " + k.target + (k.unit === "%" ? "%" : "") + ")"; }).join("; ")) : "All recorded KPIs on target") + '</li></ul>' +
-      '<p class="small muted">Prepared with EU GRC Workbench. Mappings are professional judgement, not an audit opinion.</p></article>';
+      '<p class="small muted">Prepared with EU GRC Workbench. Mappings are professional judgement, not an audit opinion. ISO/IEC numbers and short titles are used for identification only; no text of the standards is included.</p></article>';
     el.innerHTML = h;
     $("#rpPrint", el).addEventListener("click", function () {
       document.body.classList.add("printing"); window.print(); setTimeout(function () { document.body.classList.remove("printing"); }, 500);
@@ -1293,6 +1445,12 @@
         '<li><strong>+ regulatory specifics</strong> marks requirements with obligations that no ISO control covers (deadlines, registers, notifications). Covered there means the ISO side is in place; check the rest directly.</li>' +
         '<li><strong>Requirements with no ISO link</strong> (mostly AI-specific items in ISO 42001) are always assessed directly.</li>' +
         '<li><strong>Bulk edit:</strong> tick several controls to set status, applicability, owner or justification in one go.</li></ul>'],
+      ["assess", "Gap assessment report", '<ul>' +
+        '<li>Open it from Frameworks (<em>Gap assessment report</em>) or from Reports &amp; data, for any framework in the project, ISO 27001 included. It prints or saves as PDF and exports to CSV.</li>' +
+        '<li>Contents: executive summary, coverage by area (for DORA: by chapter), key findings, a detailed table with status, <strong>Gap / finding</strong>, <strong>Recommendation</strong>, owner and target date, the remediation plan from your actions, and method and limitations.</li>' +
+        '<li>Write the finding and recommendation in the <em>Gap / finding</em> and <em>Recommendation</em> fields of each control or requirement. Where you leave them empty, the report builds them from your data (controls not in place, missing evidence or owner, regulatory specifics, open actions) and marks them <span class="auto">auto</span> so you can review them.</li>' +
+        '<li>Add <em>Prepared by</em> and choose whether covered items appear in the detail. Use a separate project per client or scope.</li>' +
+        '<li>The report is a self-assessment on the information recorded, not an audit opinion.</li></ul>'],
       ["evidence", "Evidence and reviews", '<ul>' +
         '<li>Record each document or record once (Evidence) and link it to controls or requirements. It then shows on every linked item, and on the requirements of other frameworks that share the same ISO controls.</li>' +
         '<li>Attach evidence straight from any control or requirement.</li>' +
@@ -1389,10 +1547,10 @@
   showUpdates();
   try { history.scrollRestoration = "manual"; } catch (e) { /* ignore */ }
   var start = (location.hash || "").replace("#", "");
-  go(["dashboard", "controls", "frameworks", "evidence", "actions", "risks", "assets", "reports", "report", "guide", "about"].indexOf(start) >= 0 ? start : "dashboard");
+  go(["dashboard", "controls", "frameworks", "evidence", "actions", "risks", "assets", "reports", "report", "assessment", "guide", "about"].indexOf(start) >= 0 ? start : "dashboard");
   window.addEventListener("load", function () { window.scrollTo(0, 0); });
   window.addEventListener("hashchange", function () {
     var v = (location.hash || "").replace("#", "");
-    if (v !== current && ["dashboard", "controls", "frameworks", "evidence", "actions", "risks", "assets", "reports", "report", "guide", "about"].indexOf(v) >= 0) go(v);
+    if (v !== current && ["dashboard", "controls", "frameworks", "evidence", "actions", "risks", "assets", "reports", "report", "assessment", "guide", "about"].indexOf(v) >= 0) go(v);
   });
 })();
