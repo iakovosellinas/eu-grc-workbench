@@ -66,6 +66,11 @@ To change a mapping, edit the `map` object in `data.js`.
 
 ## Licence
 
-Code: MIT. Mapping data: CC BY 4.0. © 2026 Iakovos Ellinas.
+© 2026 Iakovos Ellinas.
+
+- **Code:** GNU AGPL-3.0 ([LICENSE](LICENSE)), with an additional term that the author attribution must be kept.
+- **Mapping data, summaries and descriptions:** CC BY-NC-SA 4.0. Use for your own organisation, study and research is free; selling it, putting it in a paid product or using it for paid services to third parties needs written permission.
+
+Details in [NOTICE.md](NOTICE.md).
 
 Written from scratch. Ideas were drawn from open-source GRC projects including CtrlMap, Cycorgi and Gapps; no code from them is included.
