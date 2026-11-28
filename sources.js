@@ -7,7 +7,7 @@ window.GRC_SOURCES = {
       "name": "DORA - Regulation (EU) 2022/2554",
       "celex": "32022R2554",
       "url": "https://eur-lex.europa.eu/eli/reg/2022/2554/oj/eng",
-      "status": "baseline",
+      "status": "unchanged",
       "fingerprint": [
         "corrected-by:32022R2554R(01)",
         "corrected-by:32022R2554R(02)",
@@ -20,7 +20,7 @@ window.GRC_SOURCES = {
         "corrected-by:32022R2554R(09)"
       ],
       "lastChanged": null,
-      "detail": "Baseline recorded via eu_sparql (9 entries).",
+      "detail": "No change via eu_sparql.",
       "fails": 0
     },
     {
@@ -28,13 +28,13 @@ window.GRC_SOURCES = {
       "name": "DORA RTS - Delegated Regulation (EU) 2024/1774",
       "celex": "32024R1774",
       "url": "https://eur-lex.europa.eu/eli/reg_del/2024/1774/oj/eng",
-      "status": "baseline",
+      "status": "unchanged",
       "fingerprint": [
         "corrected-by:32024R1774R(01)",
         "corrected-by:32024R1774R(02)"
       ],
       "lastChanged": null,
-      "detail": "Baseline recorded via eu_sparql (2 entries).",
+      "detail": "No change via eu_sparql.",
       "fails": 0
     },
     {
@@ -42,7 +42,7 @@ window.GRC_SOURCES = {
       "name": "NIS2 - Directive (EU) 2022/2555",
       "celex": "32022L2555",
       "url": "https://eur-lex.europa.eu/eli/dir/2022/2555/oj/eng",
-      "status": "baseline",
+      "status": "unchanged",
       "fingerprint": [
         "corrected-by:32022L2555R(01)",
         "corrected-by:32022L2555R(02)",
@@ -55,7 +55,7 @@ window.GRC_SOURCES = {
         "corrected-by:32022L2555R(09)"
       ],
       "lastChanged": null,
-      "detail": "Baseline recorded via eu_sparql (9 entries).",
+      "detail": "No change via eu_sparql.",
       "fails": 0
     },
     {
@@ -63,7 +63,7 @@ window.GRC_SOURCES = {
       "name": "NIS2 Implementing Regulation (EU) 2024/2690",
       "celex": "32024R2690",
       "url": "https://eur-lex.europa.eu/eli/reg_impl/2024/2690/oj/eng",
-      "status": "baseline",
+      "status": "unchanged",
       "fingerprint": [
         "corrected-by:32024R2690R(01)",
         "corrected-by:32024R2690R(02)",
@@ -71,7 +71,7 @@ window.GRC_SOURCES = {
         "corrected-by:32024R2690R(04)"
       ],
       "lastChanged": null,
-      "detail": "Baseline recorded via eu_sparql (4 entries).",
+      "detail": "No change via eu_sparql.",
       "fails": 0
     },
     {
@@ -79,14 +79,14 @@ window.GRC_SOURCES = {
       "name": "GDPR - Regulation (EU) 2016/679",
       "celex": "32016R0679",
       "url": "https://eur-lex.europa.eu/eli/reg/2016/679/oj/eng",
-      "status": "baseline",
+      "status": "unchanged",
       "fingerprint": [
         "corrected-by:32016R0679R(01)",
         "corrected-by:32016R0679R(02)",
         "corrected-by:32016R0679R(03)"
       ],
       "lastChanged": null,
-      "detail": "Baseline recorded via eu_sparql (3 entries).",
+      "detail": "No change via eu_sparql.",
       "fails": 0
     },
     {
@@ -94,29 +94,38 @@ window.GRC_SOURCES = {
       "name": "ISO/IEC 27001",
       "iso": "27001",
       "url": "https://www.iso.org/standard/27001",
-      "status": "pending",
-      "fingerprint": null,
+      "status": "baseline",
+      "fingerprint": [
+        "ISO/IEC 27001:2013",
+        "ISO/IEC 27001:2013/Cor 1:2014",
+        "ISO/IEC 27001:2013/Cor 2:2015",
+        "ISO/IEC 27001:2022",
+        "ISO/IEC 27001:2022/Amd 1:2024",
+        "flag:withdrawn-mentioned"
+      ],
       "lastChanged": null,
-      "detail": "Could not check: HTTP Error 403: Forbidden",
-      "fails": 1
+      "detail": "Baseline recorded via iso.org (6 entries).",
+      "fails": 0
     },
     {
       "id": "iso42001",
       "name": "ISO/IEC 42001",
       "iso": "42001",
       "url": "https://www.iso.org/standard/42001",
-      "status": "pending",
-      "fingerprint": null,
+      "status": "baseline",
+      "fingerprint": [
+        "ISO/IEC 42001:2023"
+      ],
       "lastChanged": null,
-      "detail": "Could not check: HTTP Error 403: Forbidden",
-      "fails": 1
+      "detail": "Baseline recorded via iso.org (1 entries).",
+      "fails": 0
     },
     {
       "id": "cbc",
       "name": "Central Bank of Cyprus - new directives and circulars",
       "watch": "cbc-announcements",
       "url": "https://www.centralbank.cy/en/announcements",
-      "status": "baseline",
+      "status": "unchanged",
       "fingerprint": [
         "15 June 2026 | Governance Framework",
         "17 October 2025 | Προκήρυξη Διαγωνισμού 10/2025 - Επιδιόρθωση της εξωτερικής μαρμάρινης επένδυσης του κτιρίου της Κεντρικής Τράπεζας ...",
@@ -131,7 +140,7 @@ window.GRC_SOURCES = {
         "7 July 2026 | ESRB warning on cyber risks from frontier artificial intelligence models"
       ],
       "lastChanged": null,
-      "detail": "Baseline recorded via centralbank.cy announcements (11 entries).",
+      "detail": "No new relevant announcement via centralbank.cy announcements.",
       "fails": 0
     }
   ]
