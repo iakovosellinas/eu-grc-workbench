@@ -38,12 +38,15 @@
   /* ---------- State ---------- */
   function allOn() { var e = {}; D.frameworks.forEach(function (f) { e[f.id] = true; }); return e; }
   function blank() {
-    return { org: "", scope: "", enabled: allOn(), controls: {}, reqs: {}, risks: [], assets: [], kpis: {}, savedAt: null };
+    return { org: "", scope: "", enabled: allOn(), settings: { reviewMonths: 12 }, controls: {}, reqs: {}, risks: [], assets: [], evidence: [], actions: [], kpis: {}, savedAt: null };
   }
   function normalize(st) {
     st = st && typeof st === "object" ? st : blank();
     ["controls", "reqs", "kpis"].forEach(function (k) { if (!st[k] || typeof st[k] !== "object" || Array.isArray(st[k])) st[k] = {}; });
-    ["risks", "assets"].forEach(function (k) { if (!Array.isArray(st[k])) st[k] = []; });
+    ["risks", "assets", "evidence", "actions"].forEach(function (k) { if (!Array.isArray(st[k])) st[k] = []; });
+    if (!st.settings || typeof st.settings !== "object") st.settings = {};
+    if (!(Number(st.settings.reviewMonths) > 0)) st.settings.reviewMonths = 12;
+    st.evidence.forEach(function (e) { if (!Array.isArray(e.items)) e.items = []; });
     if (!st.enabled || typeof st.enabled !== "object") st.enabled = allOn();
     D.frameworks.forEach(function (f) { if (typeof st.enabled[f.id] !== "boolean") st.enabled[f.id] = true; });
     st.enabled.iso27001 = true;
@@ -139,6 +142,74 @@
     return "low";
   }
 
+  /* ---------- Dates, evidence and review helpers ---------- */
+  function addMonths(d, m) {
+    if (!d) return "";
+    var x = new Date(d + "T00:00:00"); if (isNaN(x)) return "";
+    x.setMonth(x.getMonth() + Number(m || 12)); return x.toISOString().slice(0, 10);
+  }
+  function inDays(n) { var x = new Date(); x.setDate(x.getDate() + n); return x.toISOString().slice(0, 10); }
+  function dueState(d) { if (!d) return ""; if (d < today()) return "overdue"; return d <= inDays(30) ? "soon" : ""; }
+  function duePill(d) {
+    var st = dueState(d); if (!d) return '<span class="muted small">-</span>';
+    return '<span class="pill ' + (st === "overdue" ? "s-none" : st === "soon" ? "s-prog" : "s-na") + '">' + esc(d) + (st === "overdue" ? " overdue" : st === "soon" ? " soon" : "") + '</span>';
+  }
+  function evNext(e) { return e.nextReview || addMonths(e.reviewed, S.settings.reviewMonths); }
+  function ctlNext(id) { var c = S.controls[id]; return c && c.reviewed && c.applicable !== false ? addMonths(c.reviewed, S.settings.reviewMonths) : ""; }
+  function itemName(id) {
+    if (ISO[id]) return "ISO 27001 " + label(ISO[id]) + " " + ISO[id].name;
+    if (REQ[id]) return FW[REQ[id].fw].short + " " + (REQ[id].item.ref || id) + " " + REQ[id].item.name;
+    return id;
+  }
+  function itemChip(id) {
+    if (ISO[id]) return '<button class="chip" data-ctl="' + esc(id) + '">' + esc(label(ISO[id])) + '</button>';
+    if (REQ[id]) return '<button class="chip fw-' + REQ[id].fw + '" data-req="' + esc(id) + '">' + esc(FW[REQ[id].fw].short + " " + (REQ[id].item.ref || id)) + '</button>';
+    if (/^risk:/.test(id)) { var r = S.risks.filter(function (x) { return "risk:" + x.id === id; })[0]; return r ? '<button class="chip" data-risk="' + esc(r.id) + '">Risk: ' + esc(r.title.slice(0, 30)) + '</button>' : ""; }
+    return '<span class="chip">' + esc(id) + '</span>';
+  }
+  /* Evidence linked directly to an item, or shared through the mapping (ISO control <-> requirement). */
+  function evShared(id) {
+    var ids = [id];
+    if (ISO[id]) ids = ids.concat(D.map[id] || []);
+    else if (REQ[id]) ids = ids.concat(REV[id] || []);
+    return S.evidence.filter(function (e) { return e.items.some(function (x) { return ids.indexOf(x) >= 0; }); });
+  }
+  /* Resolve user-typed ids ("A.5.19", "5.1", "DORA-28", "Art. 28" is not accepted) to known ids. */
+  var LABELMAP = {};
+  D.iso27001.forEach(function (c) { LABELMAP[c.id.toLowerCase()] = c.id; if (c.type !== "clause") LABELMAP[c.id.slice(2).toLowerCase()] = c.id; else LABELMAP[label(c).toLowerCase()] = LABELMAP[label(c).toLowerCase()] || c.id; });
+  function resolveId(t) {
+    t = String(t || "").trim(); if (!t) return null;
+    if (REQ[t]) return t;
+    var k = t.toLowerCase().replace(/^annex\s*a\s*/, "a.").replace(/^a\s+/, "a.");
+    if (ISO[t]) return t;
+    if (LABELMAP[k]) return LABELMAP[k];
+    for (var id in REQ) if (id.toLowerCase() === k) return id;
+    return null;
+  }
+  function evidenceBlock(id) {
+    var list = evShared(id);
+    var h = '<p class="maphead">Evidence (' + list.length + ')</p>';
+    if (!list.length) h += '<p class="small muted">No evidence linked yet. Evidence added here is shared with every linked control and requirement in all frameworks.</p>';
+    else h += '<ul class="maplist">' + list.map(function (e) {
+      var direct = e.items.indexOf(id) >= 0;
+      return '<li><button class="linkish" data-ev="' + esc(e.id) + '">' + esc(e.title) + '</button>' + (e.location ? ' <span class="small muted">' + esc(e.location) + '</span>' : "") +
+        ' ' + duePill(evNext(e)) + (direct ? "" : ' <span class="small muted">shared via ' + e.items.filter(function (x) { return x !== id; }).slice(0, 3).map(function (x) { return esc(ISO[x] ? label(ISO[x]) : REQ[x] ? FW[REQ[x].fw].short + " " + REQ[x].item.ref : x); }).join(", ") + '</span>') + '</li>';
+    }).join("") + '</ul>';
+    var others = S.evidence.filter(function (e) { return e.items.indexOf(id) < 0; });
+    h += '<div class="toolbar">' + (others.length ? '<select id="evPick" aria-label="Attach existing evidence"><option value="">Attach existing evidence...</option>' + others.map(function (e) { return '<option value="' + esc(e.id) + '">' + esc(e.title) + '</option>'; }).join("") + '</select>' : "") +
+      '<button class="btn ghost small" id="evNew">New evidence</button><button class="btn ghost small" id="acNew">Add action</button></div>';
+    return h;
+  }
+  function bindEvidence(body, id, reopen) {
+    var pick = $("#evPick", body);
+    if (pick) pick.addEventListener("change", function () {
+      var e = S.evidence.filter(function (x) { return x.id === pick.value; })[0]; if (!e) return;
+      e.items.push(id); save(); toast("Evidence attached"); reopen();
+    });
+    $("#evNew", body).addEventListener("click", function () { openEvidence(null, [id], reopen); });
+    $("#acNew", body).addEventListener("click", function () { openAction(null, { link: id, title: "Close gap: " + itemName(id).replace(/^ISO 27001 /, "") }); });
+  }
+
   /* ---------- Navigation ---------- */
   var current = "dashboard";
   function go(view) {
@@ -154,8 +225,8 @@
     window.scrollTo(0, 0);
   }
   function render(view) {
-    ({ dashboard: renderDashboard, controls: renderControls, frameworks: renderFrameworks,
-       risks: renderRisks, assets: renderAssets, reports: renderReports, about: renderAbout }[view] || renderDashboard)();
+    ({ dashboard: renderDashboard, controls: renderControls, frameworks: renderFrameworks, evidence: renderEvidence, actions: renderActions,
+       risks: renderRisks, assets: renderAssets, reports: renderReports, report: renderReport, about: renderAbout }[view] || renderDashboard)();
     $("#orgLabel").textContent = onList().map(function (f) { return f.short; }).join(" · ");
   }
   function setWidths(root) {
@@ -182,16 +253,17 @@
 
     var h = '<div class="view-head"><div><h1>' + (S.org ? esc(S.org) : "Dashboard") + '</h1>' +
       '<p>' + (S.scope ? esc(S.scope) : "Implementation status of ISO 27001 and coverage of each framework, based on what you record under Controls.") + '</p></div>' +
-      '<div class="toolbar"><button class="btn ghost" id="editOrg">Organisation and scope</button></div></div>';
+      '<div class="toolbar"><button class="btn ghost" id="openWiz">Setup wizard</button><button class="btn ghost" id="editOrg">Organisation and scope</button></div></div>';
     if (empty) {
       h += '<div class="card fwnote"><strong>Start here.</strong> Set each ISO 27001 control status under <a href="#" data-goto="controls">Controls</a>; every framework view updates from it. ' +
-        'Or <button class="btn small" id="loadDemo">load the demo company</button> to see a filled-in example. You can clear it any time under Reports &amp; data.</div>';
+        'Not sure which frameworks apply? Run the <button class="btn small" id="wizStart">setup wizard</button>. Already have a Statement of Applicability? Import it under <a href="#" data-goto="reports">Reports &amp; data</a>. ' +
+        'Or <button class="btn ghost small" id="loadDemo">load the demo company</button> to see a filled-in example.</div>';
     }
     h += '<div class="grid g4">' +
       stat(Math.round(impl / (applicable || 1) * 100) + "%", "Annex A controls implemented (" + impl + " of " + applicable + " applicable)") +
-      stat(annex.length - applicable, "Annex A controls marked not applicable") +
-      stat(openRisks.length, "Open risks") +
-      stat(highRisks, "Open high or critical risks") +
+      stat(highRisks + " / " + openRisks.length, "Open risks that are high or critical") +
+      stat(S.actions.filter(actionLate).length + " / " + S.actions.filter(function (a) { return a.status !== "Done"; }).length, "Overdue / open actions") +
+      stat(reviewList().filter(function (x) { return dueState(x.next) === "overdue"; }).length, "Evidence and control reviews overdue") +
       '</div>';
 
     h += '<div class="grid g2" style-free><div class="card"><h2>Coverage by framework</h2><div class="cov">';
@@ -235,6 +307,14 @@
     });
     h += '</tbody></table></div></div>';
     h += '<div class="card"><h2>Open risks by likelihood and impact</h2>' + heatMap() + '<p class="small muted">Count of open risks in each cell. Score = likelihood × impact (1-25).</p></div></div>';
+    var due = reviewList().filter(function (x) { return dueState(x.next); });
+    var lateActs = S.actions.filter(function (a) { return a.status !== "Done" && dueState(a.due); }).sort(function (a, b) { return a.due < b.due ? -1 : 1; });
+    h += '<div class="grid g2"><div class="card"><h2>Due for review (' + due.length + ')</h2>' + (due.length ? '<ul class="maplist">' + due.slice(0, 10).map(function (x) {
+      return '<li>' + duePill(x.next) + ' <span class="small muted">' + esc(x.kind) + '</span> ' + (x.ref.indexOf("ev:") === 0 ? '<button class="linkish" data-ev="' + esc(x.ref.slice(3)) + '">' + esc(x.name) + '</button>' : '<button class="linkish" data-ctl="' + esc(x.ref.slice(4)) + '">' + esc(x.name) + '</button>') + '</li>';
+    }).join("") + '</ul>' : '<p class="small muted">Nothing overdue or due in the next 30 days. Review dates come from the evidence register and from each control\'s last review (every ' + S.settings.reviewMonths + ' months).</p>') + '</div>' +
+      '<div class="card"><h2>Actions due soon or overdue (' + lateActs.length + ')</h2>' + (lateActs.length ? '<ul class="maplist">' + lateActs.slice(0, 10).map(function (a) {
+        return '<li>' + duePill(a.due) + ' <button class="linkish" data-act="' + esc(a.id) + '">' + esc(a.title) + '</button>' + (a.owner ? ' <span class="small muted">' + esc(a.owner) + '</span>' : "") + '</li>';
+      }).join("") + '</ul>' : '<p class="small muted">No action is overdue or due in the next 30 days.</p>') + '</div></div>';
 
     el.innerHTML = h.replace(/ style-free/g, "");
     setWidths(el);
@@ -244,6 +324,8 @@
       });
     });
     var d = $("#loadDemo", el); if (d) d.addEventListener("click", loadDemo);
+    var w = $("#wizStart", el); if (w) w.addEventListener("click", openWizard);
+    $("#openWiz", el).addEventListener("click", openWizard);
     $("#editOrg", el).addEventListener("click", editOrg);
   }
   function stat(n, l) { return '<div class="card stat"><div class="num">' + esc(n) + '</div><div class="lbl">' + esc(l) + '</div></div>'; }
@@ -272,11 +354,13 @@
       D.frameworks.map(function (f) {
         return '<label class="check"><input type="checkbox" value="' + f.id + '"' + (on(f.id) ? " checked" : "") + (f.id === "iso27001" ? " disabled" : "") + '> ' + esc(f.short) +
           (f.id === "iso27001" ? ' <span class="small muted">(always on: the anchor list)</span>' : "") + '</label>';
-      }).join("") + '<p class="small muted">Only ISO 27001? Leave the others unticked. Only ISO 42001 or GDPR? Keep that one ticked and assess its requirements directly under Frameworks.</p></fieldset>' +
+      }).join("") + '<p class="small muted">Not sure? Use the setup wizard on the Dashboard. Only ISO 27001? Leave the others unticked. Only ISO 42001 or GDPR? Keep that one ticked and assess its requirements directly under Frameworks.</p></fieldset>' +
+      '<div class="field"><label for="fRm">Review cycle for evidence and controls (months)</label><input type="number" id="fRm" min="1" max="60" value="' + esc(S.settings.reviewMonths) + '"></div>' +
       '<button class="btn" id="saveOrg">Save</button>', function (body) {
         $("#saveOrg", body).addEventListener("click", function () {
           S.org = $("#fOrg", body).value.trim(); S.scope = $("#fScope", body).value.trim();
           $all(".fwpick input", body).forEach(function (cb) { S.enabled[cb.value] = cb.value === "iso27001" ? true : cb.checked; });
+          var rm = Number($("#fRm", body).value); if (rm > 0 && rm <= 60) S.settings.reviewMonths = Math.round(rm);
           var p = META.projects.filter(function (x) { return x.id === META.active; })[0];
           if (p && S.org) { p.name = S.org; saveMeta(); renderProjects(); }
           save(); closePanel(); render(current); toast("Saved");
@@ -285,7 +369,11 @@
   }
 
   /* ---------- Controls ---------- */
-  var cf = { q: "", group: "", status: "", fw: "" };
+  var cf = { q: "", group: "", status: "", fw: "" }, SEL = {};
+  function bulkBar() {
+    var n = Object.keys(SEL).length, b = $("#bulk"); if (!b) return;
+    b.hidden = !n; $("#bulkN").textContent = n + " selected";
+  }
   function renderControls() {
     var el = $("#view-controls");
     var groups = [];
@@ -297,8 +385,31 @@
       '<select id="cG" aria-label="Filter by group"><option value="">All groups</option>' + groups.map(function (g) { return '<option' + (cf.group === g ? " selected" : "") + '>' + esc(g) + '</option>'; }).join("") + '</select>' +
       '<select id="cS" aria-label="Filter by status"><option value="">Any status</option>' + STATUS.map(function (s) { return '<option value="' + s.v + '"' + (cf.status === s.v ? " selected" : "") + '>' + s.t + '</option>'; }).join("") + '</select>' +
       '<select id="cF" aria-label="Filter by mapped framework"><option value="">Mapped to any framework</option>' + onList().filter(function (f) { return f.id !== "iso27001"; }).map(function (f) { return '<option value="' + f.id + '"' + (cf.fw === f.id ? " selected" : "") + '>Mapped to ' + esc(f.short) + '</option>'; }).join("") + '</select>' +
-      '</div><div class="tablewrap"><table><thead><tr><th>No.</th><th>Name</th><th>Status</th><th class="hide-sm">Owner</th><th class="hide-sm">Maps to</th></tr></thead><tbody id="cBody"></tbody></table></div>';
+      '</div><div class="bulkbar" id="bulk" hidden><strong id="bulkN"></strong>' +
+      '<select id="bSt" aria-label="Set status"><option value="">Status: keep</option>' + STATUS.filter(function (s2) { return s2.v !== "na"; }).map(function (s2) { return '<option value="' + s2.v + '">' + s2.t + '</option>'; }).join("") + '</select>' +
+      '<select id="bAp" aria-label="Set applicability"><option value="">Applicable: keep</option><option value="yes">Applicable</option><option value="no">Not applicable</option></select>' +
+      '<input type="text" id="bOw" placeholder="Owner: keep" aria-label="Set owner">' +
+      '<input type="text" id="bJu" placeholder="Justification: keep" aria-label="Set justification">' +
+      '<button class="btn small" id="bGo">Apply</button><button class="btn ghost small" id="bClr">Clear selection</button></div>' +
+      '<div class="tablewrap"><table><thead><tr><th class="cb"><input type="checkbox" id="cAll" aria-label="Select all shown controls"></th><th>No.</th><th>Name</th><th>Status</th><th class="hide-sm">Owner</th><th class="hide-sm">Maps to</th></tr></thead><tbody id="cBody"></tbody></table></div>';
     el.innerHTML = h;
+    $("#cAll", el).addEventListener("change", function () {
+      var on2 = this.checked;
+      $all("#cBody input.rowcb").forEach(function (cb) { cb.checked = on2; if (on2) SEL[cb.value] = 1; else delete SEL[cb.value]; });
+      bulkBar();
+    });
+    $("#cBody", el).addEventListener("change", function (e) {
+      if (!e.target.classList.contains("rowcb")) return;
+      if (e.target.checked) SEL[e.target.value] = 1; else delete SEL[e.target.value];
+      bulkBar();
+    });
+    $("#bClr", el).addEventListener("click", function () { SEL = {}; fillControls(); bulkBar(); });
+    $("#bGo", el).addEventListener("click", function () {
+      var ids = Object.keys(SEL), st = $("#bSt", el).value, ap = $("#bAp", el).value, ow = $("#bOw", el).value.trim(), ju = $("#bJu", el).value.trim();
+      if (!st && !ap && !ow && !ju) { toast("Choose something to change"); return; }
+      ids.forEach(function (id) { var c = ctl(id); if (st) c.status = st; if (ap) c.applicable = ap === "yes"; if (ow) c.owner = ow; if (ju) c.justification = ju; });
+      save(); SEL = {}; toast(ids.length + " controls updated"); renderControls();
+    });
     ["cQ", "cG", "cS", "cF"].forEach(function (id) {
       $("#" + id, el).addEventListener(id === "cQ" ? "input" : "change", function () {
         cf.q = $("#cQ", el).value; cf.group = $("#cG", el).value; cf.status = $("#cS", el).value; cf.fw = $("#cF", el).value; fillControls();
@@ -315,14 +426,15 @@
       if (cf.status && st !== cf.status) return;
       if (cf.fw && !maps.some(function (r) { return REQ[r] && REQ[r].fw === cf.fw; })) return;
       if (q && (label(c) + " " + c.name + " " + (rec.owner || "")).toLowerCase().indexOf(q) < 0) return;
-      if (c.group !== lastGroup) { rows += '<tr class="grouprow"><td colspan="5">' + esc(c.group) + '</td></tr>'; lastGroup = c.group; }
+      if (c.group !== lastGroup) { rows += '<tr class="grouprow"><td colspan="6">' + esc(c.group) + '</td></tr>'; lastGroup = c.group; }
       var fws = {}; maps.forEach(function (r) { if (REQ[r] && on(REQ[r].fw)) fws[REQ[r].fw] = 1; });
-      rows += '<tr class="click" tabindex="0" data-ctl="' + esc(c.id) + '"><td class="id">' + esc(label(c)) + '</td><td>' + esc(c.name) + '</td>' +
+      rows += '<tr class="click" tabindex="0" data-ctl="' + esc(c.id) + '"><td class="cb"><input type="checkbox" class="rowcb" value="' + esc(c.id) + '"' + (SEL[c.id] ? " checked" : "") + ' aria-label="Select ' + esc(label(c)) + '"></td><td class="id">' + esc(label(c)) + '</td><td>' + esc(c.name) + '</td>' +
         '<td><span class="pill s-' + st + '">' + statusText(st) + '</span></td><td class="hide-sm">' + esc(rec.owner || "") + '</td>' +
         '<td class="hide-sm"><div class="chips">' + Object.keys(fws).map(function (f) { return '<span class="chip fw-' + f + '">' + esc(FW[f].short) + '</span>'; }).join("") + '</div></td></tr>';
       n++;
     });
-    $("#cBody").innerHTML = rows || '<tr><td colspan="5" class="empty">No controls match the filters.</td></tr>';
+    $("#cBody").innerHTML = rows || '<tr><td colspan="6" class="empty">No controls match the filters.</td></tr>';
+    bulkBar();
   }
 
   function openControl(id) {
@@ -336,20 +448,24 @@
       '<div class="field"><label for="pApp">Applicable</label><select id="pApp"><option value="yes"' + (r.applicable !== false ? " selected" : "") + '>Yes</option><option value="no"' + (r.applicable === false ? " selected" : "") + '>No (excluded)</option></select></div></div>' +
       '<div class="field"><label for="pJust">Justification (for the Statement of Applicability)</label><textarea id="pJust" placeholder="Why it is included or excluded">' + esc(r.justification) + '</textarea></div>' +
       '<div class="row2"><div class="field"><label for="pOwner">Owner</label><input type="text" id="pOwner" value="' + esc(r.owner) + '"></div>' +
-      '<div class="field"><label for="pRev">Last reviewed</label><input type="date" id="pRev" value="' + esc(r.reviewed) + '"></div></div>' +
-      '<div class="field"><label for="pEv">Evidence (documents, records, links)</label><textarea id="pEv" placeholder="e.g. Access Control Policy v3, Q3 access review, ticket ref.">' + esc(r.evidence) + '</textarea></div>' +
+      '<div class="field"><label for="pRev">Last reviewed</label><input type="date" id="pRev" value="' + esc(r.reviewed) + '">' +
+      (ctlNext(id) ? '<div class="small muted">Next review: ' + duePill(ctlNext(id)) + '</div>' : "") + '</div></div>' +
+      '<div class="field"><label for="pEv">Evidence notes</label><textarea id="pEv" placeholder="e.g. Access Control Policy v3, Q3 access review, ticket ref.">' + esc(r.evidence) + '</textarea></div>' +
       '<div class="field"><label for="pNotes">Notes</label><textarea id="pNotes">' + esc(r.notes) + '</textarea></div>' +
       '<button class="btn" id="pSave">Save</button>';
+    h += evidenceBlock(id);
     if (TX[id]) h += '<p class="maphead">Your licensed text</p><div class="licensed">' + esc(TX[id]) + '</div>';
     h += '<p class="maphead">Mapped requirements</p>';
     if (!maps.length) h += '<p class="small muted">No direct mapping in v1.</p>';
     D.frameworks.forEach(function (f) {
       if (!byFw[f.id]) return;
       h += '<h3 class="small">' + esc(f.short) + '</h3><ul class="maplist">' + byFw[f.id].map(function (it) {
-        return '<li><span class="ref">' + esc(it.ref || it.id) + '</span>' + esc(it.name) + (it.hint ? '<div class="small muted">' + esc(it.hint) + '</div>' : "") + '</li>';
+        var cv = reqCoverage(it.id);
+        return '<li><button class="linkish ref" data-req="' + esc(it.id) + '">' + esc(it.ref || it.id) + '</button>' + esc(it.name) + ' <span class="pill s-' + cv.v + '">' + COVTXT[cv.v] + '</span>' + (it.hint ? '<div class="small muted">' + esc(it.hint) + '</div>' : "") + '</li>';
       }).join("") + '</ul>';
     });
     openPanel(label(c) + " " + c.name, h, function (body) {
+      bindEvidence(body, id, function () { openControl(id); });
       $("#pSave", body).addEventListener("click", function () {
         r.status = $("#pStatus", body).value;
         r.applicable = $("#pApp", body).value === "yes";
@@ -384,18 +500,19 @@
       '<div class="grid g4">' + stat(sum.covered, "Covered") + stat(sum.partial, "Partial") + stat(sum.gap, "Gap") + stat(sum.na, "Not applicable") + '</div>' +
       '<div class="toolbar" style-free><select id="fCov" aria-label="Filter by coverage"><option value="">All requirements</option>' +
       ["covered", "partial", "gap", "na"].map(function (v) { return '<option value="' + v + '"' + (ff.cov === v ? " selected" : "") + '>' + COVTXT[v] + '</option>'; }).join("") + '</select>' +
-      '<button class="btn ghost" id="fExport">Export this gap report (CSV)</button></div>' +
-      '<div class="tablewrap"><table><thead><tr><th>Ref.</th><th>Requirement</th><th>Coverage</th><th class="hide-sm">Supported by ISO 27001</th></tr></thead><tbody>';
+      '<button class="btn ghost" id="fExport">Export this gap report (CSV)</button><button class="btn ghost" id="fActs">Create actions for open gaps</button></div>' +
+      '<div class="tablewrap"><table><thead><tr><th>Ref.</th><th>Requirement</th><th>Coverage</th><th class="hide-sm">Owner</th><th class="hide-sm">Supported by ISO 27001</th></tr></thead><tbody>';
     var last = "";
     items.forEach(function (it) {
       var cov = reqCoverage(it.id);
       if (ff.cov && cov.v !== ff.cov) return;
-      if (it.group !== last) { h += '<tr class="grouprow"><td colspan="4">' + esc(it.group) + '</td></tr>'; last = it.group; }
+      if (it.group !== last) { h += '<tr class="grouprow"><td colspan="5">' + esc(it.group) + '</td></tr>'; last = it.group; }
       var sup = REV[it.id] || [];
       h += '<tr class="click" tabindex="0" data-req="' + esc(it.id) + '"><td class="id">' + esc(it.ref || it.id) + '</td><td>' + esc(it.name) +
         (it.hint ? '<div class="small muted">' + esc(it.hint) + '</div>' : "") + '</td>' +
         '<td><span class="pill s-' + cov.v + '">' + COVTXT[cov.v] + '</span>' + (cov.manual ? ' <span class="small muted">assessed</span>' : "") + (cov.none ? ' <span class="small muted">no ISO 27001 link</span>' : "") +
         (it.beyond && !cov.manual ? '<div class="beyond" title="' + esc(it.beyond) + '">+ regulatory specifics</div>' : "") + '</td>' +
+        '<td class="hide-sm small">' + esc((S.reqs[it.id] || {}).owner || "") + '</td>' +
         '<td class="hide-sm"><div class="chips">' + sup.map(function (s) { return '<button class="chip" data-ctl="' + esc(s) + '">' + esc(label(ISO[s])) + '</button>'; }).join("") + '</div></td></tr>';
     });
     h += '</tbody></table></div>';
@@ -403,30 +520,69 @@
     $all(".fwtabs button", el).forEach(function (b) { b.addEventListener("click", function () { activeFw = b.dataset.fw; ff.cov = ""; renderFrameworks(); }); });
     $("#fCov", el).addEventListener("change", function () { ff.cov = this.value; renderFrameworks(); });
     $("#fExport", el).addEventListener("click", function () { exportGap(activeFw); });
+    $("#fActs", el).addEventListener("click", function () { actionsForGaps(activeFw); });
   }
   function openReq(rid) {
     var R = REQ[rid]; if (!R) return;
     var it = R.item, o = S.reqs[rid] || {}, cov = reqCoverage(rid), sup = REV[rid] || [];
+    var is42 = R.fw === "iso42001";
     var h = '<p class="small muted">' + esc(FW[R.fw].name) + '</p>' + (it.hint ? '<p>' + esc(it.hint) + '</p>' : "") +
-      '<p>Calculated coverage: <span class="pill s-' + cov.v + '">' + COVTXT[cov.v] + '</span></p>' +
+      '<p>Coverage now: <span class="pill s-' + cov.v + '">' + COVTXT[cov.v] + '</span>' + (cov.manual ? ' <span class="small muted">(your assessment)</span>' : sup.length ? ' <span class="small muted">(calculated from ISO 27001)</span>' : "") + '</p>' +
       (it.beyond ? '<div class="fwnote"><strong>Beyond ISO 27001:</strong> ' + esc(it.beyond) + ' ISO controls give evidence but do not cover this. Assess it directly.</div>' : "") +
-      '<div class="field"><label for="rSt">Assess directly (overrides the calculation)</label><select id="rSt"><option value="">Use the calculation</option>' +
-      ["covered", "partial", "gap", "na"].map(function (v) { return '<option value="' + v + '"' + (o.status === v ? " selected" : "") + '>' + COVTXT[v] + '</option>'; }).join("") + '</select></div>' +
-      '<div class="field"><label for="rNote">Assessment note or evidence</label><textarea id="rNote">' + esc(o.note || "") + '</textarea></div>' +
+      '<div class="row2"><div class="field"><label for="rSt">Your assessment</label><select id="rSt"><option value="">' + (sup.length ? "Use the calculation" : "Not assessed") + '</option>' +
+      ["covered", "partial", "gap", "na"].map(function (v) { return '<option value="' + v + '"' + (o.status === v ? " selected" : "") + '>' + (is42 && v === "covered" ? "Implemented" : is42 && v === "partial" ? "In progress" : is42 && v === "gap" ? "Not started" : COVTXT[v]) + '</option>'; }).join("") + '</select></div>' +
+      '<div class="field"><label for="rOwner">Owner</label><input type="text" id="rOwner" value="' + esc(o.owner || "") + '"></div></div>' +
+      '<div class="row2"><div class="field"><label for="rRev">Last reviewed</label><input type="date" id="rRev" value="' + esc(o.reviewed || "") + '"></div>' +
+      '<div class="field"><label for="rDue">Target date</label><input type="date" id="rDue" value="' + esc(o.due || "") + '"></div></div>' +
+      (is42 ? '<div class="field"><label for="rJust">Justification (for the ISO 42001 Statement of Applicability)</label><textarea id="rJust">' + esc(o.justification || "") + '</textarea></div>' : "") +
+      '<div class="field"><label for="rNote">Notes</label><textarea id="rNote">' + esc(o.note || "") + '</textarea></div>' +
       '<button class="btn" id="rSave">Save</button>';
+    h += evidenceBlock(rid);
     if (TX[rid]) h += '<p class="maphead">Your text</p><div class="licensed">' + esc(TX[rid]) + '</div>';
     h += '<p class="maphead">Supported by ISO 27001</p>';
     if (!sup.length) h += '<p class="small muted">No ISO 27001 item maps to this requirement. Assess it directly.</p>';
-    else h += '<ul class="maplist">' + sup.map(function (s) {
-      var st = ctlStatus(s);
-      return '<li><button class="chip" data-ctl="' + esc(s) + '">' + esc(label(ISO[s])) + '</button> ' + esc(ISO[s].name) + ' <span class="pill s-' + st + '">' + statusText(st) + '</span></li>';
+    else h += '<ul class="maplist">' + sup.map(function (s2) {
+      var st = ctlStatus(s2);
+      return '<li><button class="chip" data-ctl="' + esc(s2) + '">' + esc(label(ISO[s2])) + '</button> ' + esc(ISO[s2].name) + ' <span class="pill s-' + st + '">' + statusText(st) + '</span></li>';
     }).join("") + '</ul>';
     openPanel((it.ref || it.id) + " " + it.name, h, function (body) {
+      bindEvidence(body, rid, function () { openReq(rid); });
       $("#rSave", body).addEventListener("click", function () {
-        var v = $("#rSt", body).value, n = $("#rNote", body).value.trim();
-        if (!v && !n) delete S.reqs[rid]; else S.reqs[rid] = { status: v, note: n };
-        save(); toast("Saved"); closePanel(); render(current);
+        var n = {
+          status: $("#rSt", body).value, note: $("#rNote", body).value.trim(), owner: $("#rOwner", body).value.trim(),
+          reviewed: $("#rRev", body).value, due: $("#rDue", body).value,
+          justification: $("#rJust", body) ? $("#rJust", body).value.trim() : (o.justification || "")
+        };
+        var empty = !n.status && !n.note && !n.owner && !n.reviewed && !n.due && !n.justification;
+        if (empty) delete S.reqs[rid]; else S.reqs[rid] = n;
+        save(); toast("Saved");
+        if ((n.status === "covered" || n.status === "partial") && sup.length) suggestIso(rid, n.status);
+        else { closePanel(); render(current); }
       });
+    });
+  }
+
+  /* After a direct assessment: offer to update the supporting ISO controls (never automatic). */
+  function suggestIso(rid, how) {
+    var target = how === "covered" ? "impl" : "prog";
+    var cands = (REV[rid] || []).filter(function (c) { var st = ctlStatus(c); return st !== "na" && st !== "impl" && st !== target; });
+    if (!cands.length) { closePanel(); render(current); return; }
+    var R = REQ[rid];
+    var h = '<p>You marked <strong>' + esc(FW[R.fw].short + " " + (R.item.ref || rid)) + '</strong> as ' + esc(COVTXT[how].toLowerCase()) + '. ' +
+      'Do you want to update the ISO 27001 controls behind it? Their status flows to every other framework they support.</p>' +
+      '<p class="small muted">Tick only the controls that are really in place. One requirement can rely on several controls, so nothing changes unless you confirm.</p>' +
+      '<ul class="maplist">' + cands.map(function (c) {
+        var others = (D.map[c] || []).filter(function (x) { return x !== rid && REQ[x] && on(REQ[x].fw); }).length;
+        return '<li><label class="check"><input type="checkbox" value="' + esc(c) + '"> <strong>' + esc(label(ISO[c])) + '</strong> ' + esc(ISO[c].name) +
+          ' <span class="pill s-' + ctlStatus(c) + '">' + statusText(ctlStatus(c)) + '</span> <span class="small muted">also supports ' + others + ' other requirement' + (others === 1 ? "" : "s") + '</span></label></li>';
+      }).join("") + '</ul><div class="toolbar"><button class="btn" id="sgApply">Mark selected as ' + statusText(target) + '</button><button class="btn ghost" id="sgSkip">Skip</button></div>';
+    openPanel("Update ISO 27001 controls?", h, function (body) {
+      $("#sgApply", body).addEventListener("click", function () {
+        var picked = $all("input:checked", body).map(function (x) { return x.value; });
+        picked.forEach(function (c) { ctl(c).status = target; });
+        save(); closePanel(); render(current); toast(picked.length + " control" + (picked.length === 1 ? "" : "s") + " updated");
+      });
+      $("#sgSkip", body).addEventListener("click", function () { closePanel(); render(current); });
     });
   }
 
@@ -550,9 +706,30 @@
     D.iso27001.forEach(function (c) {
       if (c.type === "clause") return;
       var r = S.controls[c.id] || {};
-      rows.push([c.id, c.name, r.applicable === false ? "No" : "Yes", r.justification || "", statusText(ctlStatus(c.id)), r.owner || "", r.evidence || "", r.reviewed || ""]);
+      var evs = evShared(c.id).map(function (e) { return e.title; });
+      rows.push([c.id, c.name, r.applicable === false ? "No" : "Yes", r.justification || "", statusText(ctlStatus(c.id)), r.owner || "", [r.evidence || ""].concat(evs).filter(Boolean).join("; "), r.reviewed || ""]);
     });
     download("statement-of-applicability-" + stamp() + ".csv", csv(rows));
+  }
+  function exportSoA42() {
+    var rows = [["Control", "Name", "Applicable", "Justification", "Implementation status", "Owner", "Evidence", "Last reviewed"]];
+    D.requirements.iso42001.forEach(function (it) {
+      if (it.type === "clause") return;
+      var o = S.reqs[it.id] || {}, cov = reqCoverage(it.id);
+      var st = { covered: "Implemented", partial: "In progress", gap: "Not started", na: "Not applicable" }[cov.v];
+      rows.push([it.ref, it.name, cov.v === "na" ? "No" : "Yes", o.justification || "", st, o.owner || "", evShared(it.id).map(function (e) { return e.title; }).join("; "), o.reviewed || ""]);
+    });
+    download("iso42001-statement-of-applicability-" + stamp() + ".csv", csv(rows));
+  }
+  function exportEvidence() {
+    var rows = [["Evidence", "Location", "Owner", "Last reviewed", "Next review", "Supports"]];
+    S.evidence.forEach(function (e) { rows.push([e.title, e.location, e.owner, e.reviewed, evNext(e), e.items.map(function (x) { return ISO[x] ? label(ISO[x]) : REQ[x] ? FW[REQ[x].fw].short + " " + REQ[x].item.ref : x; }).join("; ")]); });
+    download("evidence-register-" + stamp() + ".csv", csv(rows));
+  }
+  function exportActions() {
+    var rows = [["Action", "For", "Owner", "Due", "Status", "Created", "Closed", "Notes"]];
+    S.actions.forEach(function (a) { rows.push([a.title, a.link ? itemName(a.link) : "", a.owner, a.due, a.status, a.created || "", a.closed || "", a.notes]); });
+    download("actions-" + stamp() + ".csv", csv(rows));
   }
   function exportGap(fw) {
     var rows = [["Framework", "Reference", "Requirement", "Coverage", "Assessed directly", "Supporting ISO 27001 items", "Their status", "Note", "Beyond ISO 27001"]];
@@ -586,8 +763,11 @@
     var h = '<div class="view-head"><div><h1>Reports and data</h1><p>Exports open in Excel. Everything you enter lives only in this browser, so keep a backup.</p></div></div>' +
       '<div class="grid g2">' +
       '<div class="card"><h2>Reports</h2><p class="small muted">CSV files with a UTF-8 marker so Greek and accented text opens correctly in Excel.</p><div class="toolbar">' +
-      '<button class="btn" id="xSoA">Statement of Applicability</button><button class="btn ghost" id="xRisk">Risk register</button><button class="btn ghost" id="xMap">Full mapping table</button></div>' +
+      '<button class="btn" id="xBoard">Board report (print / PDF)</button><button class="btn ghost" id="xSoA">Statement of Applicability</button>' + (on("iso42001") ? '<button class="btn ghost" id="xSoA42">ISO 42001 SoA</button>' : "") +
+      '<button class="btn ghost" id="xRisk">Risk register</button><button class="btn ghost" id="xEv">Evidence register</button><button class="btn ghost" id="xAct">Actions</button><button class="btn ghost" id="xMap">Full mapping table</button></div>' +
       '<p class="small">Gap report per framework:</p><div class="toolbar">' + onList().filter(function (f) { return f.id !== "iso27001"; }).map(function (f) { return '<button class="btn ghost small" data-gap="' + f.id + '">' + esc(f.short) + '</button>'; }).join("") + '</div></div>' +
+      '<div class="card"><h2>Import from Excel</h2><p class="small">Bring in an existing Statement of Applicability or gap analysis saved as CSV. The first column should hold the ISO 27001 control number (e.g. A.5.1 or 5.1); columns named Status, Applicable, Justification, Owner, Evidence and Last reviewed are picked up when present. The SoA export from this tool can be imported back.</p>' +
+      '<div class="toolbar"><label class="btn ghost" for="iCsv">Choose CSV file</label><input type="file" id="iCsv" accept=".csv,text/csv" hidden></div></div>' +
       '<div class="card"><h2>Backup and restore</h2><p class="small muted">The backup holds your statuses, notes, risks, assets and KPIs. It does not include imported standard texts.</p><div class="toolbar">' +
       '<button class="btn" id="xBackup">Download backup (JSON)</button><label class="btn ghost" for="iBackup">Restore from backup</label><input type="file" id="iBackup" accept="application/json,.json" hidden></div>' +
       '<p class="small muted">' + (S.savedAt ? "Last restore or demo load: " + esc(S.savedAt) : "") + '</p></div>' +
@@ -605,6 +785,15 @@
       '</div>';
     el.innerHTML = h;
     $("#xSoA", el).addEventListener("click", exportSoA);
+    $("#xBoard", el).addEventListener("click", function () { go("report"); });
+    var s42 = $("#xSoA42", el); if (s42) s42.addEventListener("click", exportSoA42);
+    $("#xEv", el).addEventListener("click", exportEvidence);
+    $("#xAct", el).addEventListener("click", exportActions);
+    $("#iCsv", el).addEventListener("change", function () {
+      var f = this.files && this.files[0], inp = this; if (!f) return;
+      if (f.size > 5 * 1024 * 1024) { toast("File is too large"); inp.value = ""; return; }
+      var rd = new FileReader(); rd.onload = function () { importCsv(String(rd.result)); inp.value = ""; }; rd.readAsText(f);
+    });
     $("#xRisk", el).addEventListener("click", exportRisks);
     $("#xMap", el).addEventListener("click", exportMapping);
     $all("[data-gap]", el).forEach(function (b) { b.addEventListener("click", function () { exportGap(b.dataset.gap); }); });
@@ -631,7 +820,7 @@
     }
     $("#pAdd", el).addEventListener("click", function () {
       var n = $("#pNew", el).value.trim(); if (!n) { toast("Give the project a name"); return; }
-      var st = blank(); st.org = n; addProject(n, st);
+      var st = blank(); st.org = n; addProject(n, st); openWizard();
     });
     $("#pDup", el).addEventListener("click", function () {
       var copy = JSON.parse(JSON.stringify(S)); var n = projName() + " (copy)"; copy.org = n; addProject(n, copy);
@@ -677,6 +866,9 @@
     n.risks = Array.isArray(st.risks) ? st.risks : [];
     n.assets = Array.isArray(st.assets) ? st.assets : [];
     n.enabled = st.enabled && typeof st.enabled === "object" ? st.enabled : allOn();
+    n.evidence = Array.isArray(st.evidence) ? st.evidence : [];
+    n.actions = Array.isArray(st.actions) ? st.actions : [];
+    n.settings = st.settings && typeof st.settings === "object" ? st.settings : { reviewMonths: 12 };
     n.savedAt = new Date().toISOString().slice(0, 16).replace("T", " ");
     S = normalize(n); save(); render(current); toast("Backup restored");
   }
@@ -714,6 +906,20 @@
     ];
     n.kpis = { K1: { value: 88, date: "2026-11-01" }, K2: { value: 97, date: "2026-11-01" }, K3: { value: 100, date: "2026-10-01" }, K4: { value: 75, date: "2026-10-01" }, K5: { value: 60, date: "2026-11-01" }, K6: { value: 100, date: "2026-11-01" }, K7: { value: 1, date: "2026-11-01" }, K8: { value: 92, date: "2026-11-01" } };
     n.reqs["DORA-26"] = { status: "na", note: "Not identified for TLPT by the competent authority (demo)." };
+    n.reqs["DORA-28"] = { status: "partial", owner: "Head of Procurement", note: "Register of information being completed for 60 providers (demo).", due: "2027-03-31" };
+    n.evidence = [
+      { id: uid(), title: "Information Security Policy v2.1", location: "SharePoint > ISMS > Policies", owner: "CISO", reviewed: "2026-02-10", nextReview: "", items: ["A.5.1", "5.2c"], notes: "" },
+      { id: uid(), title: "ICT Third-Party Risk Policy v1.3", location: "SharePoint > ISMS > Policies", owner: "Head of Procurement", reviewed: "2025-11-20", nextReview: "", items: ["A.5.19", "A.5.20", "DORA-28"], notes: "" },
+      { id: uid(), title: "Register of information (DORA)", location: "GRC drive > DORA > ROI.xlsx", owner: "Head of Procurement", reviewed: "2026-10-01", nextReview: "2026-12-31", items: ["DORA-28"], notes: "" },
+      { id: uid(), title: "Quarterly access review Q3 2026", location: "Ticket ITSM-4471", owner: "IT Operations", reviewed: "2026-10-05", nextReview: "2027-01-05", items: ["A.5.18", "A.8.2"], notes: "" },
+      { id: uid(), title: "Backup restore test report", location: "GRC drive > Evidence > BCM", owner: "Head of IT", reviewed: "2026-06-14", nextReview: "2026-12-14", items: ["A.8.13", "A.5.30"], notes: "" }
+    ];
+    n.actions = [
+      { id: uid(), title: "Complete DORA register of information for all ICT providers", link: "DORA-28", owner: "Head of Procurement", due: "2027-03-31", status: "In progress", notes: "", created: "2026-10-01" },
+      { id: uid(), title: "Add DORA Art. 30 clauses to cloud contract addendum", link: "A.5.20", owner: "Legal", due: "2026-11-15", status: "Open", notes: "", created: "2026-09-01" },
+      { id: uid(), title: "Test failover to second AWS region", link: "A.5.30", owner: "Head of IT", due: "2027-06-30", status: "Open", notes: "", created: "2026-10-15" },
+      { id: uid(), title: "Approve information security policy update", link: "A.5.1", owner: "CISO", due: "2026-03-01", status: "Done", notes: "", created: "2026-01-15", closed: "2026-02-10" }
+    ];
     n.savedAt = "demo data";
     S = normalize(n); save(); render(current); toast("Demo company loaded");
   }
@@ -733,7 +939,8 @@
       '<li><strong>One anchor.</strong> ISO 27001 clauses 4-10 and the 93 Annex A controls. Each links to the requirements it supports in the other frameworks.</li>' +
       '<li><strong>Calculated coverage.</strong> A requirement is covered when all linked, applicable ISO items are implemented, partial when some are started, a gap when none are. Requirements with no ISO 27001 equivalent (for example AI impact assessment in ISO 42001) need a direct assessment.</li>' +
       '<li><strong>Your data stays here.</strong> No server, no account, no tracking. Data is stored in this browser; use Reports &amp; data to back it up or move it.</li>' +
-      '<li><strong>Exports.</strong> Statement of Applicability, gap report per framework, risk register and the full mapping table as CSV files for Excel.</li></ul>' +
+      '<li><strong>Shared evidence and actions.</strong> Evidence recorded once appears on every linked control and requirement; actions carry owners and due dates; reviews come due on a set cycle.</li>' +
+      '<li><strong>Exports.</strong> Statements of Applicability (ISO 27001 and ISO 42001), gap reports, evidence register, actions, risk register, the full mapping table and a one-page board report.</li></ul>' +
       '<h2>Content and licensing</h2><ul>' +
       '<li>ISO/IEC standards are copyrighted. This tool shows only clause and control numbers with their short names, never the control text or guidance. You can load texts from your own licensed copy; they stay in your browser.</li>' +
       '<li>EU legal acts are referenced with article numbers and official headings from EUR-Lex. Short explanatory notes are our own words.</li>' +
@@ -753,6 +960,300 @@
       D.changelog.map(function (c) { return esc(c.version) + " (" + esc(c.date) + ")"; }).join(", ") + '.</p>' +
       '<h2>Credits</h2><p>Built by <a href="https://iakovosellinas.github.io" target="_blank" rel="noopener">Iakovos Ellinas</a>. Written from scratch; ideas were drawn from open-source GRC projects including CtrlMap (cross-framework views), Cycorgi (risk and asset registers) and Gapps (control tracking). Data version ' + esc(D.version) + ', updated ' + esc(D.updated) + '.</p>' +
       '<p class="small muted">Code: MIT licence. Mapping data: CC BY 4.0. Suggestions and corrections are welcome through the contact form on the website.</p></div>';
+  }
+
+
+  /* ---------- Evidence register ---------- */
+  var evf = { q: "", due: "" };
+  function renderEvidence() {
+    var el = $("#view-evidence");
+    var h = '<div class="view-head"><div><h1>Evidence register</h1><p>Documents, records and links, each recorded once and shared with every control and requirement it supports, in all frameworks. Next review defaults to ' + S.settings.reviewMonths + ' months after the last review.</p></div>' +
+      '<div class="toolbar"><button class="btn" id="evAdd">Add evidence</button></div></div>' +
+      '<div class="toolbar"><input type="search" id="evQ" placeholder="Search title, location or owner" value="' + esc(evf.q) + '" aria-label="Search evidence">' +
+      '<select id="evDue" aria-label="Filter by review"><option value="">Any review date</option><option value="overdue"' + (evf.due === "overdue" ? " selected" : "") + '>Review overdue</option><option value="soon"' + (evf.due === "soon" ? " selected" : "") + '>Review in the next 30 days</option></select></div>' +
+      '<div class="tablewrap"><table><thead><tr><th>Evidence</th><th class="hide-sm">Owner</th><th>Next review</th><th class="hide-sm">Supports</th></tr></thead><tbody>';
+    var q = evf.q.toLowerCase(), rows = 0;
+    S.evidence.slice().sort(function (a, b) { return (evNext(a) || "9") < (evNext(b) || "9") ? -1 : 1; }).forEach(function (e) {
+      if (q && (e.title + " " + (e.location || "") + " " + (e.owner || "")).toLowerCase().indexOf(q) < 0) return;
+      if (evf.due && dueState(evNext(e)) !== evf.due) return;
+      rows++;
+      h += '<tr class="click" tabindex="0" data-ev="' + esc(e.id) + '"><td>' + esc(e.title) + (e.location ? '<div class="small muted">' + esc(e.location) + '</div>' : "") + '</td>' +
+        '<td class="hide-sm">' + esc(e.owner || "") + '</td><td>' + duePill(evNext(e)) + '</td>' +
+        '<td class="hide-sm"><div class="chips">' + e.items.slice(0, 8).map(itemChip).join("") + (e.items.length > 8 ? '<span class="chip">+' + (e.items.length - 8) + '</span>' : "") + '</div></td></tr>';
+    });
+    if (!rows) h += '<tr><td colspan="4" class="empty">' + (S.evidence.length ? "No evidence matches the filters." : "No evidence yet. Add it here or from any control or requirement.") + '</td></tr>';
+    h += '</tbody></table></div>';
+    el.innerHTML = h;
+    $("#evAdd", el).addEventListener("click", function () { openEvidence(null, []); });
+    $("#evQ", el).addEventListener("input", function () { evf.q = this.value; renderEvidence(); $("#evQ").focus(); $("#evQ").setSelectionRange(evf.q.length, evf.q.length); });
+    $("#evDue", el).addEventListener("change", function () { evf.due = this.value; renderEvidence(); });
+  }
+  function idOptions() {
+    return D.iso27001.map(function (c) { return '<option value="' + esc(c.id) + '">' + esc(label(c) + " " + c.name) + '</option>'; }).join("") +
+      Object.keys(REQ).filter(function (r) { return on(REQ[r].fw); }).map(function (r) { return '<option value="' + esc(r) + '">' + esc(FW[REQ[r].fw].short + " " + (REQ[r].item.ref || r) + " " + REQ[r].item.name) + '</option>'; }).join("");
+  }
+  function openEvidence(id, preset, back) {
+    var e = id ? S.evidence.filter(function (x) { return x.id === id; })[0] : { id: uid(), title: "", location: "", owner: "", reviewed: "", nextReview: "", items: (preset || []).slice(), notes: "" };
+    if (!e) return;
+    var h = '<div class="field"><label for="eT">Title</label><input type="text" id="eT" value="' + esc(e.title) + '" placeholder="e.g. Supplier Security Policy v2"></div>' +
+      '<div class="field"><label for="eL">Location or link</label><input type="text" id="eL" value="' + esc(e.location) + '" placeholder="e.g. SharePoint > ISMS > Policies"></div>' +
+      '<div class="row2"><div class="field"><label for="eO">Owner</label><input type="text" id="eO" value="' + esc(e.owner) + '"></div>' +
+      '<div class="field"><label for="eR">Last reviewed</label><input type="date" id="eR" value="' + esc(e.reviewed) + '"></div></div>' +
+      '<div class="field"><label for="eN">Next review (leave empty for ' + S.settings.reviewMonths + ' months after last review)</label><input type="date" id="eN" value="' + esc(e.nextReview) + '"></div>' +
+      '<div class="field"><label for="eI">Supports (ISO 27001 numbers or requirement ids, comma separated)</label><input type="text" id="eI" list="idlist" value="' + esc(e.items.join(", ")) + '" placeholder="A.5.19, DORA-28, CBC-37"><datalist id="idlist">' + idOptions() + '</datalist>' +
+      '<div class="small muted">Linking it to one ISO control is enough to show it on every requirement that control supports.</div></div>' +
+      '<div class="field"><label for="eNo">Notes</label><textarea id="eNo">' + esc(e.notes) + '</textarea></div>' +
+      '<div class="toolbar"><button class="btn" id="eSave">Save</button>' + (id ? '<button class="btn danger" id="eDel">Delete</button>' : "") + '</div>';
+    openPanel(id ? "Edit evidence" : "New evidence", h, function (body) {
+      $("#eSave", body).addEventListener("click", function () {
+        var t = $("#eT", body).value.trim(); if (!t) { toast("Give the evidence a title"); return; }
+        var raw = $("#eI", body).value.split(/[,;\n]+/), items = [], bad = [];
+        raw.forEach(function (x) { if (!x.trim()) return; var r = resolveId(x); if (r) { if (items.indexOf(r) < 0) items.push(r); } else bad.push(x.trim()); });
+        if (bad.length) { toast("Unknown: " + bad.join(", ")); return; }
+        e.title = t; e.location = $("#eL", body).value.trim(); e.owner = $("#eO", body).value.trim();
+        e.reviewed = $("#eR", body).value; e.nextReview = $("#eN", body).value; e.items = items; e.notes = $("#eNo", body).value.trim();
+        if (!id) S.evidence.push(e);
+        save(); toast("Evidence saved");
+        if (back) back(); else { closePanel(); render(current); }
+      });
+      var del = $("#eDel", body);
+      if (del) del.addEventListener("click", function () {
+        if (!confirm("Delete this evidence record? Controls keep their own notes.")) return;
+        S.evidence = S.evidence.filter(function (x) { return x.id !== id; }); save(); closePanel(); render(current); toast("Evidence deleted");
+      });
+    });
+  }
+
+  /* ---------- Actions ---------- */
+  var af = { show: "open" };
+  function actionLate(a) { return a.status !== "Done" && a.due && a.due < today(); }
+  function renderActions() {
+    var el = $("#view-actions");
+    var list = S.actions.filter(function (a) {
+      if (af.show === "open") return a.status !== "Done";
+      if (af.show === "overdue") return actionLate(a);
+      if (af.show === "done") return a.status === "Done";
+      return true;
+    }).sort(function (a, b) { return (a.due || "9999") < (b.due || "9999") ? -1 : 1; });
+    var h = '<div class="view-head"><div><h1>Actions</h1><p>Work to close gaps and treat risks, with owners and due dates. Create them from any control or requirement, or in bulk from the gaps of a framework.</p></div>' +
+      '<div class="toolbar"><button class="btn" id="acAdd">Add action</button></div></div>' +
+      '<div class="fwtabs" role="group" aria-label="Show actions">' + [["open", "Open"], ["overdue", "Overdue"], ["done", "Done"], ["all", "All"]].map(function (x) {
+        var n = x[0] === "open" ? S.actions.filter(function (a) { return a.status !== "Done"; }).length : x[0] === "overdue" ? S.actions.filter(actionLate).length : x[0] === "done" ? S.actions.filter(function (a) { return a.status === "Done"; }).length : S.actions.length;
+        return '<button data-af="' + x[0] + '" aria-pressed="' + (af.show === x[0]) + '">' + x[1] + ' (' + n + ')</button>';
+      }).join("") + '</div>' +
+      '<div class="tablewrap"><table><thead><tr><th>Action</th><th class="hide-sm">For</th><th class="hide-sm">Owner</th><th>Due</th><th>Status</th></tr></thead><tbody>';
+    if (!list.length) h += '<tr><td colspan="5" class="empty">No actions here.</td></tr>';
+    list.forEach(function (a) {
+      h += '<tr class="click" tabindex="0" data-act="' + esc(a.id) + '"><td>' + esc(a.title) + '</td><td class="hide-sm">' + (a.link ? itemChip(a.link) : "") + '</td>' +
+        '<td class="hide-sm">' + esc(a.owner || "") + '</td><td>' + (a.status === "Done" ? esc(a.due || "") : duePill(a.due)) + '</td>' +
+        '<td><span class="pill ' + (a.status === "Done" ? "s-impl" : actionLate(a) ? "s-none" : "s-prog") + '">' + esc(a.status) + '</span></td></tr>';
+    });
+    h += '</tbody></table></div>';
+    el.innerHTML = h;
+    $("#acAdd", el).addEventListener("click", function () { openAction(null, {}); });
+    $all("[data-af]", el).forEach(function (b) { b.addEventListener("click", function () { af.show = b.dataset.af; renderActions(); }); });
+  }
+  function openAction(id, preset) {
+    var a = id ? S.actions.filter(function (x) { return x.id === id; })[0] : { id: uid(), title: preset.title || "", link: preset.link || "", owner: preset.owner || "", due: preset.due || inDays(90), status: "Open", notes: "", created: today() };
+    if (!a) return;
+    var h = '<div class="field"><label for="xT">Action</label><input type="text" id="xT" value="' + esc(a.title) + '"></div>' +
+      '<div class="field"><label for="xL">For (ISO 27001 number or requirement id, optional)</label><input type="text" id="xL" list="idlist2" value="' + esc(/^risk:/.test(a.link) ? "" : a.link) + '"><datalist id="idlist2">' + idOptions() + '</datalist>' +
+      (/^risk:/.test(a.link) ? '<div class="small muted">Linked to a risk: ' + itemChip(a.link) + '</div>' : "") + '</div>' +
+      '<div class="row2"><div class="field"><label for="xO">Owner</label><input type="text" id="xO" value="' + esc(a.owner) + '"></div>' +
+      '<div class="field"><label for="xD">Due</label><input type="date" id="xD" value="' + esc(a.due) + '"></div></div>' +
+      '<div class="field"><label for="xS">Status</label><select id="xS">' + opts(["Open", "In progress", "Done"], a.status) + '</select></div>' +
+      '<div class="field"><label for="xN">Notes</label><textarea id="xN">' + esc(a.notes) + '</textarea></div>' +
+      '<div class="toolbar"><button class="btn" id="xSave">Save</button>' + (id ? '<button class="btn danger" id="xDel">Delete</button>' : "") + '</div>';
+    openPanel(id ? "Edit action" : "New action", h, function (body) {
+      $("#xSave", body).addEventListener("click", function () {
+        var t = $("#xT", body).value.trim(); if (!t) { toast("Describe the action"); return; }
+        var lk = $("#xL", body).value.trim(), r = lk ? resolveId(lk) : (/^risk:/.test(a.link) ? a.link : "");
+        if (lk && !r) { toast("Unknown control or requirement: " + lk); return; }
+        a.title = t; a.link = r || ""; a.owner = $("#xO", body).value.trim(); a.due = $("#xD", body).value; a.status = $("#xS", body).value; a.notes = $("#xN", body).value.trim();
+        if (a.status === "Done" && !a.closed) a.closed = today();
+        if (!id) S.actions.push(a);
+        save(); closePanel(); render(current); toast("Action saved");
+      });
+      var del = $("#xDel", body);
+      if (del) del.addEventListener("click", function () {
+        if (!confirm("Delete this action?")) return;
+        S.actions = S.actions.filter(function (x) { return x.id !== id; }); save(); closePanel(); render(current); toast("Action deleted");
+      });
+    });
+  }
+  function actionsForGaps(fw) {
+    var made = 0;
+    D.requirements[fw].forEach(function (it) {
+      if (reqCoverage(it.id).v !== "gap") return;
+      if (S.actions.some(function (a) { return a.link === it.id && a.status !== "Done"; })) return;
+      S.actions.push({ id: uid(), title: "Close gap: " + FW[fw].short + " " + (it.ref || it.id) + " " + it.name, link: it.id, owner: (S.reqs[it.id] || {}).owner || "", due: inDays(90), status: "Open", notes: "", created: today() });
+      made++;
+    });
+    save(); toast(made ? made + " actions created" : "Every gap already has an open action");
+    if (made) go("actions");
+  }
+
+  /* ---------- Setup wizard ---------- */
+  function openWizard() {
+    var h = '<p>Five questions to switch on the frameworks that apply. You can change the result any time under Organisation and scope.</p>' +
+      '<div class="field"><label for="wOrg">Organisation name</label><input type="text" id="wOrg" value="' + esc(S.org) + '"></div>' +
+      '<div class="field"><label for="wType">What kind of organisation is it?</label><select id="wType">' +
+      '<option value="credit">Credit institution (bank) in Cyprus</option><option value="payment">Payment or e-money institution</option>' +
+      '<option value="fin">Other EU financial entity (investment firm, insurer, fund manager, crypto-asset provider...)</option>' +
+      '<option value="ict">ICT, cloud, data centre, managed (security) service or other digital provider</option><option value="other" selected>Other organisation</option></select></div>' +
+      '<div class="field"><label for="wNis">Is it in a NIS2 sector (energy, transport, health, water, digital infrastructure, ICT services, public administration, space, postal, waste, chemicals, food, manufacturing, digital providers, research) and medium-sized or larger?</label>' +
+      '<select id="wNis"><option value="yes">Yes</option><option value="unsure" selected>Not sure</option><option value="no">No</option></select></div>' +
+      '<div class="field"><label for="wPii">Does it process personal data of people in the EU?</label><select id="wPii"><option value="yes" selected>Yes</option><option value="no">No</option></select></div>' +
+      '<div class="field"><label for="wAi">Does it develop, provide or use AI systems that need governance?</label><select id="wAi"><option value="no" selected>No</option><option value="yes">Yes</option></select></div>' +
+      '<div id="wOut" class="fwnote"></div><div class="toolbar"><button class="btn" id="wApply">Apply</button><button class="btn ghost" id="wCancel">Cancel</button></div>';
+    function decide(body) {
+      var t = $("#wType", body).value, nis = $("#wNis", body).value, pii = $("#wPii", body).value === "yes", ai = $("#wAi", body).value === "yes";
+      var fin = t === "credit" || t === "payment" || t === "fin";
+      var e = { iso27001: true, dora: fin, rts: fin, cbc: t === "credit", nis2: !fin && (t === "ict" || nis !== "no"), nis2ir: t === "ict", gdpr: pii, iso42001: ai };
+      var why = ["ISO 27001: always on, the anchor list."];
+      why.push(fin ? "DORA and its RTS: you are an EU financial entity." : "DORA: off (not a financial entity)." + (t === "ict" ? " If you serve banks or insurers, DORA reaches you through their contracts (Art. 30)." : ""));
+      if (fin) why.push("NIS2: off. For financial entities DORA applies instead (lex specialis).");
+      else why.push(e.nis2 ? "NIS2: on" + (nis === "unsure" ? " (check whether you are in scope)." : ".") : "NIS2: off (not in a NIS2 sector).");
+      if (t === "ict") why.push("NIS2 Implementing Regulation 2024/2690: on, it sets the detailed measures for digital providers.");
+      why.push(t === "credit" ? "CBC governance directive: on." : "CBC directive for credit institutions: off." + (t === "payment" ? " Note: the CBC 2026 governance directives for payment and e-money institutions are not in the tool yet." : ""));
+      why.push(pii ? "GDPR: on." : "GDPR: off.");
+      why.push(ai ? "ISO 42001: on." : "ISO 42001: off.");
+      $("#wOut", body).innerHTML = '<strong>Result</strong><ul>' + why.map(function (w) { return '<li>' + esc(w) + '</li>'; }).join("") + '</ul>';
+      return e;
+    }
+    openPanel("Setup wizard", h, function (body) {
+      $all("select", body).forEach(function (x) { x.addEventListener("change", function () { decide(body); }); });
+      decide(body);
+      $("#wApply", body).addEventListener("click", function () {
+        S.enabled = decide(body);
+        var n = $("#wOrg", body).value.trim();
+        if (n) { S.org = n; var p = META.projects.filter(function (x) { return x.id === META.active; })[0]; if (p) { p.name = n; saveMeta(); renderProjects(); } }
+        S.wizardDone = true; save(); closePanel(); render(current); toast("Frameworks set for this project");
+      });
+      $("#wCancel", body).addEventListener("click", closePanel);
+    });
+  }
+
+  /* ---------- CSV import (statuses from an existing SoA or gap analysis) ---------- */
+  function parseCsv(text) {
+    text = text.replace(/^﻿/, "");
+    var delim = (text.split("\n")[0].match(/;/g) || []).length > (text.split("\n")[0].match(/,/g) || []).length ? ";" : ",";
+    var rows = [], row = [], cur = "", q = false;
+    for (var i = 0; i < text.length; i++) {
+      var ch = text[i];
+      if (q) { if (ch === '"') { if (text[i + 1] === '"') { cur += '"'; i++; } else q = false; } else cur += ch; }
+      else if (ch === '"') q = true;
+      else if (ch === delim) { row.push(cur); cur = ""; }
+      else if (ch === "\n") { row.push(cur.replace(/\r$/, "")); rows.push(row); row = []; cur = ""; }
+      else cur += ch;
+    }
+    if (cur || row.length) { row.push(cur.replace(/\r$/, "")); rows.push(row); }
+    return rows.filter(function (r) { return r.some(function (c) { return c.trim(); }); });
+  }
+  function statusFrom(t) {
+    t = String(t || "").toLowerCase().trim();
+    if (!t) return null;
+    if (/not\s*applicable|^n\/?a$|exclud/.test(t)) return "na";
+    if (/progress|partial|ongoing|planned|in work/.test(t)) return "prog";
+    if (/not\s*(started|implemented|in place)|^no$|missing|gap|open/.test(t)) return "none";
+    if (/implement|done|complete|^yes$|in place|compliant|effective/.test(t)) return "impl";
+    return null;
+  }
+  function importCsv(text) {
+    var rows = parseCsv(text); if (rows.length < 2) { toast("The file has no data rows"); return; }
+    var head = rows[0].map(function (h) { return h.toLowerCase().trim(); });
+    function col(re) { for (var i = 0; i < head.length; i++) if (re.test(head[i])) return i; return -1; }
+    var cId = col(/^(control|id|ref|reference|clause|annex|no\.?|number)/), cName = col(/name|title|description/), cSt = col(/status|implement/),
+      cApp = col(/applicab|included/), cJ = col(/justif|reason/), cOwn = col(/owner|responsib/), cEv = col(/evidence/), cRev = col(/review/);
+    if (cId < 0) cId = 0;
+    var plan = [], unknown = [];
+    rows.slice(1).forEach(function (r) {
+      var raw = (r[cId] || "").trim(); if (!raw) return;
+      var id = resolveId(raw);
+      if (id && !/^A\./.test(id) && !ISO[raw] && cName >= 0) {       // "5.1" could be clause 5.1 or Annex A 5.1: decide by the name
+        var nm = (r[cName] || "").toLowerCase().slice(0, 18), annex = ISO["A." + raw];
+        if (annex && nm && annex.name.toLowerCase().indexOf(nm.slice(0, 12)) === 0) id = "A." + raw;
+      } else if (id && !/^A\./.test(id) && ISO["A." + raw] && cName < 0) id = "A." + raw;
+      if (!id || !ISO[id]) { unknown.push(raw); return; }
+      var st = cSt >= 0 ? statusFrom(r[cSt]) : null;
+      var app = cApp >= 0 ? !/^(no|false|n|excluded|0)$/i.test((r[cApp] || "").trim()) : null;
+      plan.push({ id: id, st: st, app: st === "na" ? false : app, j: cJ >= 0 ? r[cJ] : null, o: cOwn >= 0 ? r[cOwn] : null, ev: cEv >= 0 ? r[cEv] : null, rev: cRev >= 0 && /^\d{4}-\d{2}-\d{2}$/.test((r[cRev] || "").trim()) ? r[cRev].trim() : null });
+    });
+    if (!plan.length) { toast("No ISO 27001 controls recognised in the first column"); return; }
+    var h = '<p>' + plan.length + ' controls recognised' + (unknown.length ? ', ' + unknown.length + ' rows skipped (' + esc(unknown.slice(0, 6).join(", ")) + (unknown.length > 6 ? "..." : "") + ')' : "") + '.</p>' +
+      '<p class="small muted">Columns used: ' + ["control", cSt >= 0 && "status", cApp >= 0 && "applicable", cJ >= 0 && "justification", cOwn >= 0 && "owner", cEv >= 0 && "evidence", cRev >= 0 && "last reviewed"].filter(Boolean).join(", ") + '. Empty cells leave the current value unchanged.</p>' +
+      '<div class="tablewrap"><table><thead><tr><th>Control</th><th>Status</th><th>Owner</th></tr></thead><tbody>' + plan.slice(0, 12).map(function (p2) {
+        return '<tr><td class="id">' + esc(label(ISO[p2.id])) + '</td><td>' + (p2.st ? statusText(p2.st) : '<span class="muted">unchanged</span>') + '</td><td>' + esc(p2.o || "") + '</td></tr>';
+      }).join("") + '</tbody></table></div>' + (plan.length > 12 ? '<p class="small muted">and ' + (plan.length - 12) + ' more.</p>' : "") +
+      '<div class="toolbar"><button class="btn" id="imApply">Import into this project</button><button class="btn ghost" id="imCancel">Cancel</button></div>';
+    openPanel("Import statuses", h, function (body) {
+      $("#imApply", body).addEventListener("click", function () {
+        plan.forEach(function (p2) {
+          var c = ctl(p2.id);
+          if (p2.st === "na") c.applicable = false; else if (p2.st) { c.status = p2.st; if (p2.app !== false) c.applicable = true; }
+          if (p2.app === false) c.applicable = false;
+          if (p2.j && p2.j.trim()) c.justification = p2.j.trim();
+          if (p2.o && p2.o.trim()) c.owner = p2.o.trim();
+          if (p2.ev && p2.ev.trim()) c.evidence = p2.ev.trim();
+          if (p2.rev) c.reviewed = p2.rev;
+        });
+        save(); closePanel(); go("controls"); toast(plan.length + " controls imported");
+      });
+      $("#imCancel", body).addEventListener("click", closePanel);
+    });
+  }
+
+  /* ---------- Board report (printable) ---------- */
+  function renderReport() {
+    var el = $("#view-report");
+    var open = S.risks.filter(function (r) { return r.status !== "Closed"; }).sort(function (a, b) { return riskScore(b) - riskScore(a); });
+    var gaps = [];
+    onList().forEach(function (f) { if (f.id === "iso27001") return; D.requirements[f.id].forEach(function (it) { var c = reqCoverage(it.id); if (c.v === "gap") gaps.push({ f: f, it: it }); }); });
+    gaps.sort(function (a, b) { return (b.it.beyond ? 1 : 0) - (a.it.beyond ? 1 : 0); });
+    var late = S.actions.filter(actionLate), reviewDue = reviewList().filter(function (x) { return dueState(x.next) === "overdue"; });
+    var offKpi = D.kpis.filter(function (k) { var v = S.kpis[k.id]; if (!v || v.value === "" || v.value == null) return false; var n = Number(v.value); return k.unit === "count" ? n > k.target : n < k.target; });
+    var h = '<div class="toolbar noprint"><button class="btn" id="rpPrint">Print or save as PDF</button><button class="btn ghost" data-goto="reports">Back</button></div>' +
+      '<article class="report"><header><p class="small muted">Information security and compliance status · ' + esc(today()) + '</p><h1>' + esc(S.org || projName() || "Organisation") + '</h1>' + (S.scope ? '<p>' + esc(S.scope) + '</p>' : "") + '</header>' +
+      '<h2>Coverage by framework</h2><table><thead><tr><th>Framework</th><th>Covered</th><th>Partial</th><th>Gap</th><th>N/A</th><th>Score</th></tr></thead><tbody>' +
+      onList().map(function (f) { var s2 = fwSummary(f.id), t = s2.total - s2.na || 1; return '<tr><td>' + esc(f.short) + '</td><td>' + s2.covered + '</td><td>' + s2.partial + '</td><td>' + s2.gap + '</td><td>' + s2.na + '</td><td>' + Math.round((s2.covered + s2.partial / 2) / t * 100) + '%</td></tr>'; }).join("") +
+      '</tbody></table><p class="small muted">Score counts partial coverage as half. Coverage is based on implemented ISO 27001 controls and direct assessments; requirements marked * also contain obligations beyond ISO 27001.</p>' +
+      '<h2>Main gaps</h2>' + (gaps.length ? '<ol>' + gaps.slice(0, 10).map(function (g) { return '<li>' + esc(g.f.short + " " + (g.it.ref || g.it.id) + " " + g.it.name) + (g.it.beyond ? " *" : "") + '</li>'; }).join("") + '</ol>' + (gaps.length > 10 ? '<p class="small muted">' + (gaps.length - 10) + ' more gaps in the gap reports.</p>' : "") : '<p>No open gaps.</p>') +
+      '<h2>Top risks</h2>' + (open.length ? '<table><thead><tr><th>Risk</th><th>Score</th><th>Owner</th><th>Treatment due</th></tr></thead><tbody>' + open.slice(0, 8).map(function (r) { return '<tr><td>' + esc(r.title) + '</td><td>' + riskScore(r) + ' ' + riskLevel(riskScore(r)) + '</td><td>' + esc(r.owner || "") + '</td><td>' + esc(r.due || "") + '</td></tr>'; }).join("") + '</tbody></table>' : '<p>No open risks recorded.</p>') +
+      '<h2>Attention points</h2><ul><li>' + late.length + ' overdue action' + (late.length === 1 ? "" : "s") + '</li><li>' + reviewDue.length + ' evidence or control review' + (reviewDue.length === 1 ? "" : "s") + ' overdue</li><li>' +
+      (offKpi.length ? offKpi.length + ' KPI' + (offKpi.length === 1 ? "" : "s") + ' off target: ' + esc(offKpi.map(function (k) { return k.name + " (" + S.kpis[k.id].value + (k.unit === "%" ? "%" : "") + " vs " + k.target + (k.unit === "%" ? "%" : "") + ")"; }).join("; ")) : "All recorded KPIs on target") + '</li></ul>' +
+      '<p class="small muted">Prepared with EU GRC Workbench. Mappings are professional judgement, not an audit opinion.</p></article>';
+    el.innerHTML = h;
+    $("#rpPrint", el).addEventListener("click", function () {
+      document.body.classList.add("printing"); window.print(); setTimeout(function () { document.body.classList.remove("printing"); }, 500);
+    });
+  }
+  function reviewList() {
+    var out = [];
+    S.evidence.forEach(function (e) { var n = evNext(e); if (n) out.push({ kind: "Evidence", name: e.title, next: n, open: function () { openEvidence(e.id); } , ref: "ev:" + e.id }); });
+    D.iso27001.forEach(function (c) { var n = ctlNext(c.id); if (n) out.push({ kind: "Control", name: label(c) + " " + c.name, next: n, ref: "ctl:" + c.id }); });
+    return out.sort(function (a, b) { return a.next < b.next ? -1 : 1; });
+  }
+
+  /* ---------- Global search ---------- */
+  function searchAll(q) {
+    q = q.trim().toLowerCase(); if (q.length < 2) return [];
+    var out = [];
+    D.iso27001.forEach(function (c) { if ((label(c) + " " + c.name).toLowerCase().indexOf(q) >= 0) out.push({ t: "ISO 27001", n: label(c) + " " + c.name, a: "data-ctl", v: c.id }); });
+    Object.keys(REQ).forEach(function (r) {
+      var R = REQ[r]; if (!on(R.fw)) return;
+      if (((R.item.ref || "") + " " + r + " " + R.item.name + " " + (R.item.hint || "")).toLowerCase().indexOf(q) >= 0) out.push({ t: FW[R.fw].short, n: (R.item.ref || r) + " " + R.item.name, a: "data-req", v: r });
+    });
+    S.evidence.forEach(function (e) { if ((e.title + " " + (e.location || "")).toLowerCase().indexOf(q) >= 0) out.push({ t: "Evidence", n: e.title, a: "data-ev", v: e.id }); });
+    S.actions.forEach(function (x) { if (x.title.toLowerCase().indexOf(q) >= 0) out.push({ t: "Action", n: x.title, a: "data-act", v: x.id }); });
+    S.risks.forEach(function (x) { if ((x.title + " " + (x.threat || "")).toLowerCase().indexOf(q) >= 0) out.push({ t: "Risk", n: x.title, a: "data-risk", v: x.id }); });
+    S.assets.forEach(function (x) { if (x.name.toLowerCase().indexOf(q) >= 0) out.push({ t: "Asset", n: x.name, a: "data-asset", v: x.id }); });
+    return out.slice(0, 40);
+  }
+  function showSearch() {
+    var box = $("#gResults"), q = $("#gSearch").value, res = searchAll(q);
+    if (q.trim().length < 2) { box.hidden = true; return; }
+    box.innerHTML = res.length ? res.map(function (r) { return '<button class="gres" ' + r.a + '="' + esc(r.v) + '"><span class="chip">' + esc(r.t) + '</span> ' + esc(r.n) + '</button>'; }).join("") : '<p class="small muted gres-empty">Nothing found.</p>';
+    box.hidden = false;
   }
 
   /* ---------- Panel ---------- */
@@ -777,18 +1278,26 @@
     var t = e.target;
     var nav = t.closest(".tabs button"); if (nav) { go(nav.dataset.view); return; }
     var gto = t.closest("[data-goto]"); if (gto) { e.preventDefault(); go(gto.dataset.goto); return; }
+    if (t.closest("td.cb, th.cb")) return;
+    if (!t.closest("#gSearchWrap")) { var gr = $("#gResults"); if (gr) gr.hidden = true; }
+    if (t.closest(".gres")) { $("#gResults").hidden = true; }
     var chip = t.closest("[data-ctl]"); if (chip) { e.stopPropagation(); openControl(chip.dataset.ctl); return; }
     var rq = t.closest("[data-req]"); if (rq) { openReq(rq.dataset.req); return; }
     var rk = t.closest("[data-risk]"); if (rk) { openRisk(rk.dataset.risk); return; }
     var as = t.closest("[data-asset]"); if (as) { openAsset(as.dataset.asset); return; }
+    var ev = t.closest("[data-ev]"); if (ev) { openEvidence(ev.dataset.ev); return; }
+    var ac = t.closest("[data-act]"); if (ac) { openAction(ac.dataset.act); return; }
   });
   document.addEventListener("keydown", function (e) {
-    if (e.key === "Escape") closePanel();
+    if (e.key === "/" && !/input|textarea|select/i.test((e.target.tagName || ""))) { e.preventDefault(); $("#gSearch").focus(); return; }
+    if (e.key === "Escape") { closePanel(); $("#gResults").hidden = true; }
     if ((e.key === "Enter" || e.key === " ") && e.target.matches && e.target.matches("tr.click")) { e.preventDefault(); e.target.click(); }
   });
   $("#panelClose").addEventListener("click", closePanel);
 
   renderProjects();
+  $("#gSearch").addEventListener("input", showSearch);
+  $("#gSearch").addEventListener("focus", showSearch);
   $("#projSel").addEventListener("change", function () { switchProject(this.value); toast("Opened " + projName()); });
   function showUpdates() {
     if (!META.seen) { META.seen = D.version; saveMeta(); return; }
@@ -807,6 +1316,10 @@
   showUpdates();
   try { history.scrollRestoration = "manual"; } catch (e) { /* ignore */ }
   var start = (location.hash || "").replace("#", "");
-  go(["dashboard", "controls", "frameworks", "risks", "assets", "reports", "about"].indexOf(start) >= 0 ? start : "dashboard");
+  go(["dashboard", "controls", "frameworks", "evidence", "actions", "risks", "assets", "reports", "report", "about"].indexOf(start) >= 0 ? start : "dashboard");
   window.addEventListener("load", function () { window.scrollTo(0, 0); });
+  window.addEventListener("hashchange", function () {
+    var v = (location.hash || "").replace("#", "");
+    if (v !== current && ["dashboard", "controls", "frameworks", "evidence", "actions", "risks", "assets", "reports", "report", "about"].indexOf(v) >= 0) go(v);
+  });
 })();
