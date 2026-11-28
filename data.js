@@ -19,11 +19,18 @@
  */
 
 window.GRC_DATA = {
-  version: "1.1.0",
+  version: "1.2.0",
   updated: "2026-11-28",
 
   /* Newest first. Shown to returning users when the reference data changes. */
   changelog: [
+    { version: "1.2.0", date: "2026-11-28", items: [
+      "Evidence register: record a document once and it shows on every linked control and requirement, in all frameworks.",
+      "Actions with owners and due dates, created from any gap, control or requirement.",
+      "Setup wizard, CSV import of an existing Statement of Applicability, bulk edit of controls.",
+      "Review reminders, a one-page board report (print or PDF) and search across everything.",
+      "Requirements now have owner, review and target dates; ISO 42001 has its own Statement of Applicability.",
+      "Marking a requirement as covered offers to update the ISO 27001 controls behind it." ] },
     { version: "1.1.0", date: "2026-11-28", items: [
       "ISO 27001 clauses 4.1 and 4.2 now note Amendment 1:2024 (climate change).",
       "Projects: keep separate workspaces, each with its own frameworks.",
