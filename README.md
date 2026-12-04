@@ -29,8 +29,8 @@ A full user manual is in the **Guide** tab of the tool.
 
 - **Setup wizard:** five questions switch on the frameworks that apply (e.g. DORA and CBC for a Cypriot bank, NIS2 and its Implementing Regulation for a cloud provider).
 - **Projects:** separate workspaces, each with only the frameworks it needs. ISO 27001 only is fine.
-- **Controls sheet:** status, applicability and justification, owner, evidence notes, review date. Bulk edit for many controls at once. Import an existing Statement of Applicability from CSV.
-- **Framework sheets:** every requirement of every framework with calculated coverage, your own assessment, owner, review and target dates. Requirements with obligations ISO 27001 does not cover are flagged. ISO 42001 has its own Statement of Applicability.
+- **Controls sheet:** status, applicability and justification, owner, evidence notes, review date. Bulk edit for many controls at once. Import an existing Statement of Applicability from CSV, for ISO 27001 and for ISO 42001, with a preview first.
+- **Framework sheets:** every requirement of every framework with calculated coverage, your own assessment, owner, review and target dates. Requirements with obligations ISO 27001 does not cover are flagged. ISO 42001 has its own Statement of Applicability. When a requirement is not fully in place after a questionnaire, its finding lists what is missing, question by question.
 - **Fill once, see everywhere:** control status flows to every framework it supports. Marking a requirement as covered offers to update the ISO controls behind it (never automatic).
 - **Evidence register:** a document recorded once shows on every linked control and requirement in all frameworks, with review reminders.
 - **Actions:** owners and due dates, created from any gap, control or requirement, or in bulk for all gaps of a framework.
