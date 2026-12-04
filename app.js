@@ -678,7 +678,7 @@
       if (it.group !== last) { h += '<tr class="grouprow"><td colspan="5">' + esc(it.group) + '</td></tr>'; last = it.group; }
       if (!catOn("sec")) sup = [];
       var autoTxt = sup.length ? "Calculated: " + covWord("iso42001", reqCalc(it.id).v) : "Not assessed";
-      h += '<tr class="click" tabindex="0" data-req="' + esc(it.id) + '"><td class="id">' + esc(it.ref || it.id) + '</td><td>' + esc(it.name) + (it.desc ? '<div class="small muted">' + esc(it.desc) + '</div>' : "") + '</td>' +
+      h += '<tr class="click" tabindex="0" data-req="' + esc(it.id) + '"><td class="id">' + esc(it.ref || it.id) + '</td><td>' + esc(it.name) + (it.desc ? '<div class="small muted">' + esc(it.desc) + '</div>' : "") + (o.gap && cv.v !== "covered" && cv.v !== "na" ? '<div class="gapline">Missing: ' + esc(gapShort(o.gap)) + '</div>' : "") + '</td>' +
         '<td><select class="inl inl-st s-' + cv.v + '" data-rid="' + esc(it.id) + '" aria-label="Status of ' + esc(it.ref) + '">' +
         '<option value=""' + (cv.manual ? "" : " selected") + '>' + esc(autoTxt) + '</option>' +
         ["covered", "partial", "gap", "na"].map(function (v) { return '<option value="' + v + '"' + (cv.manual && o.status === v ? " selected" : "") + '>' + covWord("iso42001", v) + '</option>'; }).join("") + '</select>' +
@@ -768,7 +768,7 @@
       if (q && (label(c) + " " + c.name + " " + (c.desc || "") + " " + (rec.owner || "")).toLowerCase().indexOf(q) < 0) return;
       if (c.group !== lastGroup) { rows += '<tr class="grouprow"><td colspan="6">' + esc(c.group) + '</td></tr>'; lastGroup = c.group; }
       var fws = {}; maps.forEach(function (r) { if (REQ[r] && vis(REQ[r].fw)) fws[REQ[r].fw] = 1; });
-      rows += '<tr class="click" tabindex="0" data-ctl="' + esc(c.id) + '"><td class="cb"><input type="checkbox" class="rowcb" value="' + esc(c.id) + '"' + (SEL[c.id] ? " checked" : "") + ' aria-label="Select ' + esc(label(c)) + '"></td><td class="id">' + esc(label(c)) + '</td><td>' + esc(c.name) + (c.desc ? '<div class="small muted">' + esc(c.desc) + '</div>' : "") + '</td>' +
+      rows += '<tr class="click" tabindex="0" data-ctl="' + esc(c.id) + '"><td class="cb"><input type="checkbox" class="rowcb" value="' + esc(c.id) + '"' + (SEL[c.id] ? " checked" : "") + ' aria-label="Select ' + esc(label(c)) + '"></td><td class="id">' + esc(label(c)) + '</td><td>' + esc(c.name) + (c.desc ? '<div class="small muted">' + esc(c.desc) + '</div>' : "") + ((S.controls[c.id] || {}).gap && ["impl", "na"].indexOf(ctlStatus(c.id)) < 0 ? '<div class="gapline">Missing: ' + esc(gapShort(S.controls[c.id].gap)) + '</div>' : "") + '</td>' +
         '<td><select class="inl inl-st s-' + st + '" data-id="' + esc(c.id) + '" aria-label="Status of ' + esc(label(c)) + '">' + STATUS.map(function (s2) { return '<option value="' + s2.v + '"' + (st === s2.v ? " selected" : "") + '>' + s2.t + '</option>'; }).join("") + '</select></td>' +
         '<td class="hide-sm"><input class="inl inl-ow" data-id="' + esc(c.id) + '" list="ownList" value="' + esc(rec.owner || "") + '" placeholder="Owner" aria-label="Owner of ' + esc(label(c)) + '"></td>' +
         '<td class="hide-sm"><div class="chips">' + Object.keys(fws).map(function (f) { return '<span class="chip fw-' + f + '">' + esc(FW[f].short) + '</span>'; }).join("") + '</div></td></tr>';
@@ -862,7 +862,8 @@
       if (it.group !== last) { h += '<tr class="grouprow"><td colspan="5">' + esc(it.group) + '</td></tr>'; last = it.group; }
       var sup = supIds(it.id);
       h += '<tr class="click" tabindex="0" data-req="' + esc(it.id) + '"><td class="id">' + esc(it.ref || it.id) + '</td><td>' + esc(it.name) +
-        ((it.desc || it.hint) ? '<div class="small muted">' + esc(it.desc || it.hint) + '</div>' : "") + (it.from ? '<div class="small muted">Applies from: ' + esc(it.from) + '</div>' : "") + '</td>' +
+        ((it.desc || it.hint) ? '<div class="small muted">' + esc(it.desc || it.hint) + '</div>' : "") + (it.from ? '<div class="small muted">Applies from: ' + esc(it.from) + '</div>' : "") +
+        ((S.reqs[it.id] || {}).gap && cov.v !== "covered" && cov.v !== "na" ? '<div class="gapline">Missing: ' + esc(gapShort((S.reqs[it.id] || {}).gap)) + '</div>' : "") + '</td>' +
         '<td><span class="pill s-' + cov.v + '">' + COVTXT[cov.v] + '</span>' + (cov.manual ? ' <span class="small muted">assessed</span>' : "") + (cov.reg ? ' <span class="small muted">per register</span>' : "") + (cov.none && !cov.off ? ' <span class="small muted">no ' + hub + ' link</span>' : "") +
         (app && app.known && app.by[it.id] && !cov.manual ? '<div class="small muted">Applies: ' + esc(app.by[it.id].map(function (s) { return s.name; }).slice(0, 3).join(", ") + (app.by[it.id].length > 3 ? " +" + (app.by[it.id].length - 3) : "")) + '</div>' : "") +
         (it.beyond && !cov.manual && cov.v !== "na" ? '<div class="beyond" title="' + esc(it.beyond) + '">' + (activeFw === "nistrmf" ? "+ more than ISO 42001" : "+ regulatory specifics") + '</div>' : "") + '</td>' +
@@ -1290,6 +1291,8 @@
       }).join("") + '</div>' +
       '<div class="card"><h2>Import ISO 27001 statuses from Excel</h2>' + (catOn("sec") ? "" : '<p class="small fwnote">The Security category is off in this project. Imported ISO 27001 statuses are kept and used when you turn it on.</p>') + '<p class="small">For ISO 27001 only. Bring in an existing Statement of Applicability or gap analysis saved as CSV. The first column should hold the ISO 27001 control number (e.g. A.5.1 or 5.1); columns named Status, Applicable, Justification, Owner, Evidence and Last reviewed are picked up when present. The SoA export from this tool can be imported back.</p>' +
       '<div class="toolbar"><label class="btn ghost" for="iCsv">Choose CSV file</label><input type="file" id="iCsv" accept=".csv,text/csv" hidden></div></div>' +
+      '<div class="card"><h2>Import ISO 42001 statuses from Excel</h2>' + (catOn("ai") ? "" : '<p class="small fwnote">The AI governance category is off in this project. Imported ISO 42001 statuses are kept and used when you turn it on.</p>') + '<p class="small">For ISO 42001 only. Bring in an existing ISO 42001 Statement of Applicability or gap analysis saved as CSV. The first column should hold the clause or Annex A control number (e.g. 6.1.2, Cl. 9 or A.6.2.4); columns named Name, Status, Applicable, Justification, Owner, Evidence and Last reviewed are picked up when present. The ISO 42001 SoA export from this tool can be imported back. You see a preview before anything changes.</p>' +
+      '<div class="toolbar"><label class="btn ghost" for="iCsv42">Choose CSV file</label><input type="file" id="iCsv42" accept=".csv,text/csv" hidden></div></div>' +
       '<div class="card"><h2>Backup and restore</h2><p class="small">Your data lives only in this browser. The full backup holds every project: statuses, findings, questionnaires, evidence, actions, risks, assets, AI systems, KPIs and progress snapshots. It does not include loaded standard texts.</p><div class="toolbar">' +
       '<button class="btn" id="xFull">Download full backup (all projects)</button><button class="btn ghost" id="xBackup">This project only</button><label class="btn ghost" for="iBackup">Restore from backup</label><input type="file" id="iBackup" accept="application/json,.json" hidden></div>' +
       '<p class="small muted">' + (META.lastBackup ? "Last backup: " + esc(META.lastBackup.slice(0, 10)) + ". " : "No backup yet. ") + (S.savedAt ? "Last restore or demo load: " + esc(S.savedAt) : "") + '</p>' +
@@ -1322,6 +1325,11 @@
       var f = this.files && this.files[0], inp = this; if (!f) return;
       if (f.size > 5 * 1024 * 1024) { toast("File is too large"); inp.value = ""; return; }
       var rd = new FileReader(); rd.onload = function () { importCsv(String(rd.result)); inp.value = ""; }; rd.readAsText(f);
+    });
+    $("#iCsv42", el).addEventListener("change", function () {
+      var f = this.files && this.files[0], inp = this; if (!f) return;
+      if (f.size > 5 * 1024 * 1024) { toast("File is too large"); inp.value = ""; return; }
+      var rd = new FileReader(); rd.onload = function () { importCsv42(String(rd.result)); inp.value = ""; }; rd.readAsText(f);
     });
     $("#xRisk", el).addEventListener("click", exportRisks);
     $("#xMap", el).addEventListener("click", exportMapping);
@@ -1789,7 +1797,7 @@
       plan.push({ id: id, st: st, app: st === "na" ? false : app, j: cJ >= 0 ? r[cJ] : null, o: cOwn >= 0 ? r[cOwn] : null, ev: cEv >= 0 ? r[cEv] : null, rev: cRev >= 0 && /^\d{4}-\d{2}-\d{2}$/.test((r[cRev] || "").trim()) ? r[cRev].trim() : null });
     });
     var only42 = rows.slice(1).filter(function (r) { var raw = String(r[cId] || "").trim(); return D.requirements.iso42001.some(function (it) { return it.ref === raw && /^A\./.test(raw); }) && !ISO[raw]; }).length;
-    if (from42.length >= 3 || only42 >= 3) { toast("This looks like an ISO 42001 file. Import is for ISO 27001 only; nothing was changed."); return; }
+    if (from42.length >= 3 || only42 >= 3) { toast("This looks like an ISO 42001 file; nothing was changed. Use Import ISO 42001 statuses instead."); return; }
     if (!plan.length) { toast("No ISO 27001 controls recognised in the first column"); return; }
     var h = '<p>' + plan.length + ' controls recognised' + (unknown.length ? ', ' + unknown.length + ' rows skipped (' + esc(unknown.slice(0, 6).join(", ")) + (unknown.length > 6 ? "..." : "") + ')' : "") + (from42.length ? ', ' + from42.length + ' ISO 42001 rows ignored' : "") + '.</p>' +
       '<p class="small muted">Columns used: ' + ["control", cSt >= 0 && "status", cApp >= 0 && "applicable", cJ >= 0 && "justification", cOwn >= 0 && "owner", cEv >= 0 && "evidence", cRev >= 0 && "last reviewed"].filter(Boolean).join(", ") + '. Empty cells leave the current value unchanged.</p>' +
@@ -1815,6 +1823,107 @@
   }
 
 
+  /* ISO 42001 import. Clause rows (4-10) and Annex A rows share numbers with ISO 27001 and, for 6.1.2-6.1.4,
+     with each other, so a Name column decides where it is given. Never writes ISO 27001 controls. */
+  /* ISO 42001 sub-clause numbers and official short titles, only to recognise rows in an imported SoA. */
+  var T42 = { "4.1": "Understanding the organization and its context", "4.2": "Understanding the needs and expectations of interested parties",
+    "4.3": "Determining the scope of the AI management system", "4.4": "AI management system", "5.1": "Leadership and commitment", "5.2": "AI policy",
+    "5.3": "Roles, responsibilities and authorities", "6.1": "Actions to address risks and opportunities", "6.1.1": "General", "6.2": "AI objectives and planning to achieve them",
+    "6.3": "Planning of changes", "7.1": "Resources", "7.2": "Competence", "7.3": "Awareness", "7.4": "Communication", "7.5": "Documented information",
+    "8.1": "Operational planning and control", "8.2": "AI risk assessment", "8.3": "AI risk treatment", "8.4": "AI system impact assessment",
+    "9.1": "Monitoring, measurement, analysis and evaluation", "9.2": "Internal audit", "9.3": "Management review", "10.1": "Continual improvement", "10.2": "Nonconformity and corrective action" };
+  /* Returns { it: the item or null, clause: the clause the row could belong to, amb: number could be a clause or Annex A and no name was given }. */
+  function resolve42(raw, name) {
+    var L = D.requirements.iso42001, r = String(raw || "").trim().replace(/^(cl\.?|clause)\s*/i, "").replace(/^A(?!\.)/, "A.");
+    var norm = function (x) { return String(x || "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim(); };   // punctuation and case do not matter
+    var nm = norm(name);
+    var pre = function (a) { a = norm(a); return !!nm && !!a && (a.indexOf(nm.slice(0, 12)) === 0 || nm.indexOf(a.slice(0, 12)) === 0); };
+    var annex = L.filter(function (it) { return it.type !== "clause" && it.ref === (/^A\./.test(r) ? r : "A." + r); })[0] || null;
+    var clauses = L.filter(function (it) { return it.type === "clause"; }), clause = null;
+    if (!/^A\./.test(r)) {
+      clause = clauses.filter(function (it) { return it.ref === r || it.ref === "Cl. " + r; })[0] ||
+        /* a sub-clause such as 9.2 counts towards its clause (Cl. 9), except 6.x, which is split in this tool */
+        (/^(4|5|7|8|9|10)\.\d/.test(r) ? clauses.filter(function (it) { return it.ref === "Cl. " + r.split(".")[0]; })[0] : null) || null;
+    }
+    if (annex && clause) {
+      /* Both possible: the Name column decides; without it the Annex A control is used, as in the ISO 27001 import.
+         A name that fits neither is skipped, not guessed. */
+      if (!nm) return { it: annex, clause: clause, amb: true };
+      if (pre(clause.name) || pre(T42[r]) || (/^6\.1\.[234]$/.test(r) && pre(clause.name))) return { it: clause, clause: clause };
+      return { it: pre(annex.name) ? annex : null, clause: pre(annex.name) ? null : clause };
+    }
+    if (clause && nm && !pre(clause.name) && !pre(T42[r]) && !(clause.ref === r)) return { it: null, clause: clause };
+    return { it: annex || clause || null, clause: null };
+  }
+  function importCsv42(text) {
+    var rows = parseCsv(text); if (rows.length < 2) { toast("The file has no data rows"); return; }
+    var head = rows[0].map(function (h) { return h.toLowerCase().trim(); });
+    function col(re) { for (var i = 0; i < head.length; i++) if (re.test(head[i])) return i; return -1; }
+    var cId = col(/^(control|id|ref|reference|clause|annex|no\.?|number)/), cName = col(/name|title|description/), cSt = col(/status|implement/),
+      cApp = col(/applicab|included/), cJ = col(/justif|reason/), cOwn = col(/owner|responsib/), cEv = col(/evidence/), cRev = col(/review/);
+    if (cId < 0) cId = 0;
+    var plan = [], unknown = [], from27 = 0, seen = {}, amb = [], clauseGap = {};
+    rows.slice(1).forEach(function (r) {
+      var raw = (r[cId] || "").trim(); if (!raw || /^notice:/i.test(raw)) return;
+      var nm = cName >= 0 ? r[cName] : "", res = resolve42(raw, nm), it = res.it;
+      if (res.amb) amb.push(raw);
+      var r27 = raw.replace(/^A(?!\.)/, "A."), iso = ISO[r27] || ISO["A." + raw];
+      if (/^A/i.test(raw) && iso && nm && iso.name.toLowerCase().indexOf(String(nm).toLowerCase().trim().slice(0, 12)) === 0 && !(it && it.name.toLowerCase().indexOf(String(nm).toLowerCase().trim().slice(0, 12)) === 0)) { from27++; return; }
+      if (!it) {
+        if (iso && /^A/i.test(raw)) { from27++; return; }
+        if (res.clause) (clauseGap[res.clause.id] = clauseGap[res.clause.id] || []).push(raw);   // a part of this clause could not be read
+        unknown.push(raw); return;
+      }
+      var st = cSt >= 0 ? statusFrom(r[cSt]) : null;
+      var app = cApp >= 0 ? !/^(no|false|n|excluded|0)$/i.test((r[cApp] || "").trim()) : null;
+      if (app === false) st = "na";
+      if (seen[it.id]) {   // several rows for one item (e.g. 9.1, 9.2, 9.3 for clause 9): the weakest status wins
+        var p0 = seen[it.id], rk = { none: 0, prog: 1, impl: 2 };
+        if (st && (!p0.st || p0.st === "na" || (st !== "na" && rk[st] < rk[p0.st]))) p0.st = st;
+        if (!p0.o && cOwn >= 0) p0.o = r[cOwn];
+        if (cEv >= 0 && (r[cEv] || "").trim()) p0.ev = [p0.ev, r[cEv]].filter(function (x) { return x && x.trim(); }).join("; ");
+        return;
+      }
+      plan.push(seen[it.id] = { it: it, st: st, j: cJ >= 0 ? r[cJ] : null, o: cOwn >= 0 ? r[cOwn] : null, ev: cEv >= 0 ? r[cEv] : null, rev: cRev >= 0 && /^\d{4}-\d{2}-\d{2}$/.test((r[cRev] || "").trim()) ? r[cRev].trim() : null });
+    });
+    if (from27 >= 3) { toast("This looks like an ISO 27001 file; nothing was changed. Use Import ISO 27001 statuses instead."); return; }
+    if (!plan.length) { toast("No ISO 42001 clauses or controls recognised in the first column"); return; }
+    /* A clause with an unreadable sub-clause row keeps its status: importing the rest could overstate it. */
+    plan.forEach(function (p2) { if (clauseGap[p2.it.id]) { p2.keep = true; } });
+    Object.keys(clauseGap).forEach(function (id) { if (!plan.some(function (p2) { return p2.it.id === id; })) plan.push({ it: REQ[id].item, st: null, keep: true }); });
+    var noItem = unknown.filter(function (x) { return /^(cl\.?\s*)?6(\.[1-3])?(\.1)?$/i.test(x.trim()) && !/^6\.1\.[234]$/.test(x.trim()); });
+    var COV = { impl: "covered", prog: "partial", none: "gap", na: "na" };
+    var calcSame = plan.filter(function (p2) { return p2.st && !p2.keep && !(S.reqs[p2.it.id] || {}).status && COV[p2.st] === reqCoverage(p2.it.id).v; }).length;
+    var h = '<p>' + plan.length + ' ISO 42001 items recognised' + (unknown.length ? ', ' + unknown.length + ' rows skipped (' + esc(unknown.slice(0, 6).join(", ")) + (unknown.length > 6 ? "..." : "") + ')' : "") + (from27 ? ', ' + from27 + ' ISO 27001 row' + (from27 === 1 ? "" : "s") + ' ignored' : "") + '.</p>' +
+      (noItem.length ? '<p class="small muted">' + esc(noItem.join(", ")) + ': no matching item in this tool (it tracks 6.1.2, 6.1.3 and 6.1.4 of clause 6).</p>' : "") +
+      (Object.keys(clauseGap).length ? '<div class="fwnote small">' + Object.keys(clauseGap).map(function (id) { return esc(REQ[id].item.ref) + ' keeps its current status: row' + (clauseGap[id].length === 1 ? " " : "s ") + esc(clauseGap[id].join(", ")) + ' could not be matched by name, and importing only the other rows could overstate it.'; }).join(" ") + '</div>' : "") +
+      (amb.length ? '<div class="fwnote small">No Name column: ' + esc(amb.slice(0, 8).join(", ")) + (amb.length > 8 ? "..." : "") + ' could be a clause or an Annex A control and ' + (amb.length === 1 ? "was" : "were") + ' read as Annex A. Add a Name column if these rows are clauses.</div>' : "") +
+      '<p class="small muted">Columns used: ' + ["control", cName >= 0 && "name", cSt >= 0 && "status", cApp >= 0 && "applicable", cJ >= 0 && "justification", cOwn >= 0 && "owner", cEv >= 0 && "evidence (added to the notes)", cRev >= 0 && "last reviewed"].filter(Boolean).join(", ") + '. Empty cells leave the current value unchanged. ISO 27001 controls are not touched. The EU AI Act and NIST AI RMF are then calculated from these statuses.</p>' +
+      '<div class="tablewrap"><table><thead><tr><th>Item</th><th>Status</th><th>Owner</th></tr></thead><tbody>' + plan.slice(0, 12).map(function (p2) {
+        return '<tr><td class="id">' + esc(p2.it.ref + " " + p2.it.name) + '</td><td>' + (p2.keep ? '<span class="muted">kept (see note)</span>' : p2.st ? statusText(p2.st) : '<span class="muted">unchanged</span>') + '</td><td>' + esc(p2.o || "") + '</td></tr>';
+      }).join("") + '</tbody></table></div>' + (plan.length > 12 ? '<p class="small muted">and ' + (plan.length - 12) + ' more.</p>' : "") +
+      (plan.some(function (p2) { return p2.st === "na" && p2.it.type === "clause"; }) ? '<div class="fwnote small">Clauses 4 to 10 cannot be excluded in ISO 42001; rows marking a clause not applicable are imported without a status change.</div>' : "") +
+      (calcSame ? '<label class="check"><input type="checkbox" id="imKeepCalc"' + (plan.every(function (p2) { return !p2.st || p2.keep || COV[p2.st] === reqCoverage(p2.it.id).v; }) ? " checked" : "") + '> Keep calculated statuses: skip the ' + calcSame + ' row' + (calcSame === 1 ? "" : "s") + ' whose status equals what the tool already calculates from ISO 27001 ; ticked when every row matches, as when re-importing this tool\'s own export)</label>' : "") +
+      '<div class="toolbar"><button class="btn" id="imApply">Import into this project</button><button class="btn ghost" id="imCancel">Cancel</button></div>';
+    openPanel("Import ISO 42001 statuses", h, function (body) {
+      $("#imApply", body).addEventListener("click", function () {
+        var keepCalc = $("#imKeepCalc", body) ? $("#imKeepCalc", body).checked : false;
+        plan.forEach(function (p2) {
+          var id = p2.it.id, o = S.reqs[id] || {};
+          var same = !o.status && p2.st && COV[p2.st] === reqCoverage(id).v;
+          if (p2.st && !p2.keep && !(p2.st === "na" && p2.it.type === "clause") && !(keepCalc && same)) setReq(id, "status", COV[p2.st]);
+          if (p2.j && p2.j.trim()) setReq(id, "justification", p2.j.trim());
+          if (p2.o && p2.o.trim()) setReq(id, "owner", p2.o.trim());
+          if (p2.ev && p2.ev.trim() && String(o.note || "").indexOf(p2.ev.trim()) < 0) setReq(id, "note", (o.note ? o.note + " | " : "") + "Evidence (imported): " + p2.ev.trim());
+          if (p2.rev) setReq(id, "reviewed", p2.rev);
+        });
+        if (catOn("ai")) S.cat = "ai";
+        save(); closePanel(); go("controls"); renderCatSwitch(); toast(plan.length + " ISO 42001 items imported");
+      });
+      $("#imCancel", body).addEventListener("click", closePanel);
+    });
+  }
+
   /* ---------- Gap assessment report (per framework, printable) ---------- */
   var assessFw = "dora";
   function itemsOf(fw) { return fw === "iso27001" ? D.iso27001 : D.requirements[fw]; }
@@ -1835,7 +1944,8 @@
   /* What is missing: the user's own finding, else a statement built from the data. */
   function gapText(fw, it) {
     var o = itemRec(fw, it), cov = itemCov(fw, it);
-    if (o.gap) return { t: o.gap, auto: false };
+    var stale = o.gap && o.gap.indexOf(QGAPMARK) === 0 && (cov.v === "covered" || cov.v === "na");   // old questionnaire finding
+    if (o.gap && !stale) return { t: o.gap, auto: false };
     if (cov.v === "covered" || cov.v === "na") return { t: "", auto: false };
     var p = [];
     if (fw === "iso27001") {
@@ -1940,7 +2050,7 @@
       if ((r.it.group || "") !== last) { h += '<tr class="grouprow"><td colspan="6">' + esc(r.it.group || "") + '</td></tr>'; last = r.it.group || ""; }
       var ev = evShared(r.it.id);
       h += '<tr><td class="id">' + esc(fw === "iso27001" ? label(r.it) : (r.it.ref || r.it.id)) + '</td><td>' + esc(r.it.name) + '</td><td><span class="pill s-' + r.cov.v + '">' + covWord(fw, r.cov.v) + '</span>' + (r.cov.manual ? '<div class="small muted">assessed</div>' : "") + '</td>' +
-        '<td>' + cell(gapText(fw, r.it)) + (ev.length ? '<div class="small muted">Evidence: ' + esc(ev.map(function (e) { return e.title; }).join("; ")) + '</div>' : "") + '</td>' +
+        '<td class="gaptext">' + cell(gapText(fw, r.it)) + (ev.length ? '<div class="small muted">Evidence: ' + esc(ev.map(function (e) { return e.title; }).join("; ")) + '</div>' : "") + '</td>' +
         '<td>' + cell(recText(fw, r.it)) + '</td><td class="small">' + esc(r.o.owner || "") + (r.o.due ? '<br>' + esc(r.o.due) : "") + '</td></tr>';
     });
     h += '</tbody></table>' + (!S.settings.assessAll ? '<p class="small muted">Only items with gaps are listed; ' + (sum.covered + sum.na) + ' ' + covWord(fw, "covered").toLowerCase() + ' or not applicable items are left out.</p>' : "") +
@@ -2120,7 +2230,7 @@
         '<tr><td><strong>AI systems register</strong><br><span class="small muted">CSV</span></td><td>AI systems; Reports &amp; data</td><td>Each AI system or model: purpose, type, role, status, owner, supplier, indicative classification, key date, AI Act articles that apply, impact assessment status and dates, personal data, notes.</td><td>AI inventory for management, auditors and the DPO; first view of AI Act obligations.</td></tr>' +
         '<tr><td><strong>Backup</strong><br><span class="small muted">JSON</span></td><td>Reports &amp; data</td><td>Full backup: every project. Single backup: the open project. Statuses, findings, questionnaires, evidence, actions, risks, assets, AI systems, KPIs, snapshots. Not the licensed texts.</td><td>Moving to another device; keeping a copy.</td></tr>' +
         '</tbody></table></div>' +
-        '<h3>Import from Excel</h3><p>Save your sheet as CSV. First column: the ISO 27001 control number (A.5.1 or 5.1). Optional columns, recognised by their headers: <em>Status</em> (Implemented, In progress, Not started, Not applicable), <em>Applicable</em> (Yes/No), <em>Justification</em>, <em>Owner</em>, <em>Evidence</em>, <em>Last reviewed</em> (YYYY-MM-DD). Commas or semicolons both work. You see a preview before anything changes; empty cells keep the current value. The SoA exported by this tool can be imported back.</p>'],
+        '<h3>Import from Excel</h3><p>Save your sheet as CSV. First column: the ISO 27001 control number (A.5.1 or 5.1). Optional columns, recognised by their headers: <em>Status</em> (Implemented, In progress, Not started, Not applicable), <em>Applicable</em> (Yes/No), <em>Justification</em>, <em>Owner</em>, <em>Evidence</em>, <em>Last reviewed</em> (YYYY-MM-DD). Commas or semicolons both work. You see a preview before anything changes; empty cells keep the current value. The SoA exported by this tool can be imported back.</p><p>ISO 42001 has its own import on the Reports page: first column the clause or Annex A number (6.1.2, Cl. 9 or A.6.2.4). Keep a Name column: ISO 42001 shares numbers with ISO 27001 and, for 6.1.2 to 6.1.4, between its clauses and Annex A, so the name decides; rows whose name fits neither are skipped, not guessed. Sub-clause rows such as 9.1, 9.2 and 9.3 count towards their clause, and the weakest status is used. A file that looks like the other standard is refused, so one SoA never overwrites the other.</p>'],
       ["data", "Your data, projects and backups", '<ul>' +
         '<li>Everything is stored in this browser on this device. Nothing is sent to a server; the page cannot make network calls.</li>' +
         '<li>Another browser, another device or clearing browser data means an empty workbench. <strong>Download a full backup</strong> (all projects) from Reports &amp; data regularly and restore it wherever you need it. A reminder appears when the last backup is older than 14 days.</li>' +
@@ -2363,11 +2473,40 @@
       QS.items(q).forEach(function (c) {
         var to = a.a === "partly" ? ((a.per || {})[c] || "prog") : QMAP[a.a];
         var p = by[c];
-        if (!p) { by[c] = { c: c, to: to, cur: QS.st(c), set: QS.isSet(c), note: a.note || "", a: a, q: q }; order.push(c); return; }
+        if (!p) { by[c] = { c: c, to: to, cur: QS.st(c), set: QS.isSet(c), note: a.note || "", a: a, q: q, parts: [{ q: q, a: a, to: to }] }; order.push(c); return; }
+        p.parts.push({ q: q, a: a, to: to });
         if (p.to === "na" || (to !== "na" && QRANK[to] < QRANK[p.to])) { p.to = to; p.a = a; p.q = q; p.note = a.note || p.note; }
       });
     });
     return order.map(function (c) { return by[c]; });
+  }
+  /* "What is missing" for one item, from every answered question that covers it: the parts not in place with
+     what the answer must show for them, and the parts in place. Goes to the item's Gap / finding, which feeds
+     the gap assessment view and the Word, Excel and CSV reports. */
+  var QGAPMARK = "From the questionnaire: ";
+  /* One-line version of a finding for lists: for questionnaire findings, the parts not in place. */
+  function gapShort(g) {
+    g = String(g || "");
+    if (g.indexOf(QGAPMARK) === 0) {
+      return g.slice(QGAPMARK.length).split("\n").filter(function (l) { return /^\s*\[/.test(l); }).map(function (l) {
+        l = l.trim().split(". Required: ")[0];
+        var m = l.split(". Missing: "), head = m[0].replace(/, question "/, " (").replace(/"$/, ")");
+        return head + (m.length > 1 ? ": " + (m.slice(1).join(". Missing: ").length > 100 ? m.slice(1).join(". Missing: ").slice(0, 100) + "..." : m.slice(1).join(". Missing: ")) : "");
+      }).join("; ").slice(0, 320);
+    }
+    return g.length > 200 ? g.slice(0, 200) + "..." : g;
+  }
+  function qGapText(QS, p) {
+    if (p.to === "impl" || p.to === "na") return "";
+    var word = { impl: "in place", prog: "in progress", none: "not in place", na: "not applicable" };
+    var src = function (x) { return (x.q.refs ? x.q.refs + ", " : "") + "question \"" + x.q.text.slice(0, 90) + (x.q.text.length > 90 ? "..." : "") + "\""; };
+    var weak = p.parts.filter(function (x) { return x.to === "none" || x.to === "prog"; }), ok = p.parts.filter(function (x) { return x.to === "impl"; });
+    var out = weak.map(function (x) {
+      var bul = (x.q.bullets || []).filter(function (b) { return b[0] === p.c; }).map(function (b) { return b[1]; });
+      return "[" + word[x.to] + "] " + src(x) + ". " + (x.a.gap ? "Missing: " + x.a.gap + ". " : "") + (bul.length ? "Required: " + bul.join(" ") : "");
+    });
+    if (ok.length) out.push("In place: " + ok.map(function (x) { return (x.q.refs ? x.q.refs + " " : "") + "(" + x.q.text.slice(0, 60) + (x.q.text.length > 60 ? "..." : "") + ")"; }).join("; ") + ".");
+    return (QGAPMARK + out.join(" \n")).slice(0, 3000);
   }
   function qApplyPanel() {
     var QS = qSet(); if (!QS) return;
@@ -2377,23 +2516,30 @@
     var clash = change.filter(function (p) { return p.set; });
     var inc = QS.Q.filter(function (q) { return qMissing((S.quest || {})[q.id]).length; }).length;
     var by = { impl: 0, prog: 0, none: 0, na: 0 }; change.forEach(function (p) { by[p.to]++; });
-    openPanel("Apply answers to " + QS.std, '<p>' + change.length + ' of ' + plan.length + ' answered items would change: ' +
+    var finds = plan.filter(function (p) { var cur = QS.ctl ? (S.controls[p.c] || {}).gap : (S.reqs[p.c] || {}).gap; return (!cur || cur.indexOf(QGAPMARK) === 0) && (cur || "") !== qGapText(QS, p); }).length;
+    openPanel("Apply answers to " + QS.std, (finds ? '<p>' + finds + ' item' + (finds === 1 ? "" : "s") + ': Gap / finding updated with what is missing.</p>' : "") + '<p>' + change.length + ' of ' + plan.length + ' answered items would change status' + (change.length ? ': ' : '.') +
       ["impl", "prog", "none", "na"].filter(function (k) { return by[k]; }).map(function (k) { return by[k] + " to " + (QS.ctl ? statusText(k) : COVTXT[QCOV[k]]).toLowerCase(); }).join(", ") + '.</p>' +
       (inc ? '<div class="fwnote small">' + inc + ' answer' + (inc === 1 ? " is" : "s are") + ' missing details (document, owner or what is missing). You can apply now and add them later.</div>' : "") +
       (clash.length ? '<div class="fwnote">' + clash.length + ' of them already have a status set (' + clash.slice(0, 8).map(function (p) { return QS.lbl(p.c) + " " + QSTEXT[p.cur].toLowerCase(); }).join(", ") + (clash.length > 8 ? ", ..." : "") + ').</div>' +
         '<label class="check"><input type="checkbox" id="qOver"> Overwrite statuses already set</label>' : "") +
-      '<p class="small muted">The document, owner and what is missing are copied to an item\'s notes where they are empty. Items marked Not applicable get the reason you gave as justification.' +
+      '<p class="small muted">The document and owner go to each item\'s notes. What is missing goes to its Gap / finding, which shows in the gap assessment and the reports: for an item asked about in several questions, it lists the parts not in place with what they need, and the parts in place. Findings you wrote yourself are never replaced. Items marked Not applicable get the reason you gave as justification.' +
       (QS.anchor ? "" : ' After applying, you can choose which ISO controls behind these requirements to update; nothing changes there without your confirmation.') + '</p>' +
-      '<div class="toolbar"><button class="btn" id="qGo"' + (change.length ? "" : " disabled") + '>Apply</button><button class="btn ghost" id="qNo">Cancel</button></div>', function (body) {
+      '<div class="toolbar"><button class="btn" id="qGo">Apply</button><button class="btn ghost" id="qNo">Cancel</button></div>', function (body) {
       $("#qNo", body).addEventListener("click", closePanel);
       $("#qGo", body).addEventListener("click", function () {
         var over = $("#qOver", body) ? $("#qOver", body).checked : true, n = 0, touched = [];
         plan.forEach(function (p) {
-          var a = p.a, why = a.gap || "", detail = [a.doc ? "Document: " + a.doc : "", a.owner ? "Owner: " + a.owner : "", a.when ? "Approved or reviewed: " + a.when : "", a.gap && a.a !== "na" ? "Missing: " + a.gap : ""].filter(Boolean).join("; ");
-          var noteTxt = [detail, p.note].filter(Boolean).join(" | ");
+          var a = p.a, why = a.gap || "", uniq = function (arr) { return arr.filter(function (x, i) { return x && arr.indexOf(x) === i; }); };
+          var docs = uniq(p.parts.map(function (x) { return x.a.doc; })), owners = uniq(p.parts.map(function (x) { return x.a.owner; })), whens = uniq(p.parts.map(function (x) { return x.a.when; }));
+          var detail = [docs.length ? "Document: " + docs.join("; ") : "", owners.length ? "Owner: " + owners.join(", ") : "", whens.length ? "Approved or reviewed: " + whens.join(", ") : ""].filter(Boolean).join("; ");
+          var noteTxt = uniq([detail].concat(p.parts.map(function (x) { return x.a.note; }))).join(" | ");
+          var gapTxt = qGapText(QS, p);
+          var applied = p.cur === p.to || !(p.set && !over);
+          var setGap = function (cur, put) { if (applied && (!cur || cur.indexOf(QGAPMARK) === 0)) put(gapTxt); };   // never overwrite a finding written by hand
           if (!QS.ctl) {
             var o = S.reqs[p.c] || {};
-            if (noteTxt && !o.note) setReq(p.c, "note", "Questionnaire: " + noteTxt);
+            if (noteTxt && (!o.note || o.note.indexOf("Questionnaire: ") === 0)) setReq(p.c, "note", "Questionnaire: " + noteTxt);
+            setGap(o.gap, function (v) { setReq(p.c, "gap", v); });
             if (a.owner && !o.owner) setReq(p.c, "owner", a.owner);
             if (p.cur === p.to || (p.set && !over)) return;
             setReq(p.c, "status", QCOV[p.to]);
@@ -2401,14 +2547,21 @@
             n++; touched.push(p); return;
           }
           var r = ctl(p.c);
-          if (noteTxt && !r.notes) r.notes = "Questionnaire: " + noteTxt;
+          if (noteTxt && (!r.notes || r.notes.indexOf("Questionnaire: ") === 0)) r.notes = "Questionnaire: " + noteTxt;
+          setGap(r.gap, function (v) { if (v) r.gap = v; else delete r.gap; });
           if (a.owner && !r.owner) r.owner = a.owner;
           if (p.cur === p.to || (p.set && !over)) return;
           if (p.to === "na") { r.applicable = false; if (!r.justification) r.justification = why || "Not applicable (questionnaire answer); add the reason."; }
           else { r.applicable = true; r.status = p.to; }
           n++;
         });
-        S.quest[QS.appliedKey] = today(); save(); toast(n + " " + QS.std + " item" + (n === 1 ? "" : "s") + " updated");
+        var inPlan = {}; plan.forEach(function (p) { inPlan[p.c] = 1; });
+        QS.Q.forEach(function (q) { QS.items(q).forEach(function (c) {      // answers removed or set to Not sure: drop their old findings
+          if (inPlan[c]) return;
+          if (QS.ctl) { var rc = S.controls[c]; if (rc && rc.gap && rc.gap.indexOf(QGAPMARK) === 0) delete rc.gap; }
+          else { var ro = S.reqs[c]; if (ro && ro.gap && ro.gap.indexOf(QGAPMARK) === 0) setReq(c, "gap", ""); }
+        }); });
+        S.quest[QS.appliedKey] = today(); save(); toast(n + " " + QS.std + " item" + (n === 1 ? "" : "s") + " updated" + (finds ? "; " + finds + " finding" + (finds === 1 ? "" : "s") + " updated" : ""));
         if (!QS.anchor && touched.length) { qIsoSuggest(QS, touched); return; }
         closePanel(); render(current);
       });
