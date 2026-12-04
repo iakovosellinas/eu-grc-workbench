@@ -30,11 +30,15 @@
  */
 
 window.GRC_DATA = {
-  version: "1.7.0",
+  version: "1.7.1",
   updated: "2026-12-04",
 
   /* Newest first. Shown to returning users when the reference data changes. */
   changelog: [
+    { version: "1.7.1", date: "2026-12-04", items: [
+      "The weekly update check now also watches the NIST AI RMF: the official text of every Core subcategory on airc.nist.gov and the revision news on nist.gov. NIST has announced that AI RMF 1.0 is being revised; the new version will be flagged for review when it is published.",
+      "The EU AI Act is checked every week on EUR-Lex, like the other EU acts."
+    ] },
     { version: "1.7.0", date: "2026-12-04", items: [
       "AI governance: the EU AI Act (32 articles with official headings, consolidated text of 27 July 2026 with the new dates) and the NIST AI RMF (all 72 subcategories) are now in the AI governance category.",
       "Both build on ISO 42001: what you set for an ISO 42001 control flows to the AI Act articles and NIST subcategories it supports. Items that ask for more than ISO 42001 never show as fully covered from ISO 42001 alone; assess them directly.",
@@ -131,7 +135,7 @@ window.GRC_DATA = {
       note: "Official article headings; summaries in our own words. Consolidated text incl. the amendments of Regulation (EU) 2026/1744; dates from Art. 113. Which articles apply depends on your role and the risk class of each AI system: use the AI systems register. Classification and applicability in this tool are indicative, not legal advice.",
       source: "https://eur-lex.europa.eu/eli/reg/2024/1689/2026-07-27/eng" },
     { id: "nistrmf", name: "NIST AI Risk Management Framework 1.0 (NIST AI 100-1)", short: "NIST AI RMF", kind: "guidance",
-      note: "Voluntary US framework. The 72 subcategories of the Core (GOVERN, MAP, MEASURE, MANAGE) with their official text from NIST (a U.S. Government work); short titles and links to ISO 42001 are our own judgement.",
+      note: "Voluntary US framework. The 72 subcategories of the Core (GOVERN, MAP, MEASURE, MANAGE) with their official text from NIST (a U.S. Government work); short titles and links to ISO 42001 are our own judgement. NIST has announced that AI RMF 1.0 is being revised; the weekly update check will flag the new version.",
       source: "https://airc.nist.gov/airmf-resources/airmf/5-sec-core/" }
   ],
 
