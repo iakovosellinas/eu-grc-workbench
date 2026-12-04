@@ -156,11 +156,13 @@ window.GRC_SOURCES = {
     {
       "id": "nistrmf",
       "name": "NIST AI RMF 1.0 (NIST AI 100-1)",
-      "url": "https://www.nist.gov/itl/ai-risk-management-framework",
-      "status": "manual",
+      "url": "https://airc.nist.gov/airmf-resources/airmf/5-sec-core/",
+      "status": "pending",
       "fingerprint": null,
       "lastChanged": null,
-      "detail": "Checked by hand: NIST announces revisions of the AI RMF on this page."
+      "detail": "",
+      "page": "https://www.nist.gov/itl/ai-risk-management-framework",
+      "watch": "nist-airmf"
     }
   ]
 };
