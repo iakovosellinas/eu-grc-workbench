@@ -26,11 +26,18 @@
  */
 
 window.GRC_DATA = {
-  version: "1.5.1",
-  updated: "2026-11-28",
+  version: "1.6.0",
+  updated: "2026-12-04",
 
   /* Newest first. Shown to returning users when the reference data changes. */
   changelog: [
+    { version: "1.6.0", date: "2026-12-04", items: [
+      "Two categories: Information security & resilience (anchor ISO 27001) and AI governance (anchor ISO 42001). Switch at the top.",
+      "Choose standards (top of the page): one clear picker for categories and frameworks, also in the setup wizard.",
+      "ISO 42001 is now the anchor list of the AI governance category, with quick editing of status and owner.",
+      "GDPR appears in both categories with one shared record; the AI view starts with the AI-relevant articles.",
+      "GDPR: added Art. 13, Art. 14 (information to people) and Art. 22 (automated decision-making). They have no ISO 27001 link, so assess them directly; until you do, your GDPR score is lower than before.",
+      "A Statement of Applicability for ISO 42001 can no longer be imported into the ISO 27001 controls by mistake." ] },
     { version: "1.5.1", date: "2026-12-04", items: [
       "ISO 42001: six more links to ISO 27001 controls (incidents, suppliers, deployment, intended use).",
       "ISO 42001: items covered by ISO 27001 only on the security side now say what AI-specific part to check directly." ] },
@@ -71,6 +78,17 @@ window.GRC_DATA = {
       "Projects: keep separate workspaces, each with its own frameworks.",
       "Sources are checked weekly for new versions and amendments." ] },
     { version: "1.0.0", date: "2026-11-28", items: [ "First release." ] }
+  ],
+
+  /* Two independent categories. Each has an anchor ("hub") that the other frameworks of the category are calculated from.
+     GDPR belongs to both: one record, shown in each category. */
+  categories: [
+    { id: "sec", name: "Information security & resilience", short: "Security", hub: "iso27001",
+      frameworks: ["dora", "rts", "nis2", "nis2ir", "gdpr", "cbc"],
+      desc: "ISO 27001 as the anchor, mapped to DORA, NIS2, GDPR and the Central Bank of Cyprus directive." },
+    { id: "ai", name: "AI governance", short: "AI governance", hub: "iso42001",
+      frameworks: ["gdpr"],
+      desc: "ISO 42001 as the anchor for governing AI systems, with the GDPR articles that matter most for AI. EU AI Act and NIST AI RMF are planned." }
   ],
 
   frameworks: [
@@ -313,17 +331,20 @@ window.GRC_DATA = {
     ],
 
     gdpr: [
-      { id: "GDPR-5", ref: "Art. 5", group: "Principles", name: "Principles relating to processing of personal data", hint: "Incl. storage limitation and integrity and confidentiality." },
+      { id: "GDPR-5", ai: true, ref: "Art. 5", group: "Principles", name: "Principles relating to processing of personal data", hint: "Incl. storage limitation and integrity and confidentiality." },
+      { id: "GDPR-13", ai: true, beyond: "Content of the information given to people, incl. automated decision-making.", ref: "Art. 13", group: "Information and access", name: "Information to be provided where personal data are collected from the data subject", hint: "Includes informing people about automated decision-making, incl. profiling, where it applies." },
+      { id: "GDPR-14", ai: true, beyond: "Content of the information given to people, incl. automated decision-making.", ref: "Art. 14", group: "Information and access", name: "Information to be provided where personal data have not been obtained from the data subject", hint: "Relevant where AI uses data collected from other sources, such as purchased or scraped data." },
+      { id: "GDPR-22", ai: true, beyond: "Safeguards for decisions based solely on automated processing.", ref: "Art. 22", group: "Data subject rights", name: "Automated individual decision-making, including profiling", hint: "Right not to be subject to solely automated decisions with legal or similarly significant effects, with the listed exceptions and safeguards." },
       { id: "GDPR-24", ref: "Art. 24", group: "Controller duties", name: "Responsibility of the controller", hint: "Appropriate measures and the ability to demonstrate compliance." },
-      { id: "GDPR-25", ref: "Art. 25", group: "Controller duties", name: "Data protection by design and by default", hint: "" },
-      { id: "GDPR-28", ref: "Art. 28", group: "Controller duties", name: "Processor", hint: "Processor guarantees and contract terms, incl. confidentiality and sub-processors." },
-      { id: "GDPR-30", beyond: "Record content set by Art. 30.", ref: "Art. 30", group: "Controller duties", name: "Records of processing activities", hint: "" },
+      { id: "GDPR-25", ai: true, ref: "Art. 25", group: "Controller duties", name: "Data protection by design and by default", hint: "" },
+      { id: "GDPR-28", ai: true, ref: "Art. 28", group: "Controller duties", name: "Processor", hint: "Processor guarantees and contract terms, incl. confidentiality and sub-processors." },
+      { id: "GDPR-30", ai: true, beyond: "Record content set by Art. 30.", ref: "Art. 30", group: "Controller duties", name: "Records of processing activities", hint: "" },
       { id: "GDPR-32", ref: "Art. 32", group: "Security", name: "Security of processing", hint: "" },
       { id: "GDPR-33", beyond: "72-hour notification to the supervisory authority.", ref: "Art. 33", group: "Security", name: "Notification of a personal data breach to the supervisory authority", hint: "Within 72 hours where feasible." },
       { id: "GDPR-34", beyond: "Communication to data subjects when risk is high.", ref: "Art. 34", group: "Security", name: "Communication of a personal data breach to the data subject", hint: "" },
-      { id: "GDPR-35", beyond: "DPIA content and prior consultation.", ref: "Art. 35", group: "DPIA", name: "Data protection impact assessment", hint: "" },
+      { id: "GDPR-35", ai: true, beyond: "DPIA content and prior consultation.", ref: "Art. 35", group: "DPIA", name: "Data protection impact assessment", hint: "" },
       { id: "GDPR-37", ref: "Art. 37-39", group: "DPO", name: "Data protection officer (designation, position, tasks)", hint: "" },
-      { id: "GDPR-44", ref: "Art. 44-49", group: "Transfers", name: "Transfers of personal data to third countries", hint: "" }
+      { id: "GDPR-44", ai: true, ref: "Art. 44-49", group: "Transfers", name: "Transfers of personal data to third countries", hint: "" }
     ],
 
     cbc: [
