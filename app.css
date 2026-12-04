@@ -289,3 +289,8 @@ input.inl-ow:hover, input.inl-ow:focus { border-color: var(--line); background: 
 .rephead { margin: 1rem 0 .35rem; font-size: .98rem; color: var(--navy); border-top: 1px solid var(--line); padding-top: .6rem; }
 @media screen and (max-width: 720px) { .catsw { width: 100%; } .catbtn { padding: .28rem .65rem; } .catsw-l { width: 100%; } }
 @media screen and (max-width: 720px) { .top { position: static; } }
+/* v1.7 AI governance */
+.chip.fw-aiact { border-color: #cdd6c0; background: #f1f5ea; }
+.chip.fw-nistrmf { border-color: #c7d3de; background: #eef3f7; }
+#yRes { margin: 12px 0; }
+#yRes .chips { margin-bottom: 6px; }
