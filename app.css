@@ -294,3 +294,22 @@ input.inl-ow:hover, input.inl-ow:focus { border-color: var(--line); background: 
 .chip.fw-nistrmf { border-color: #c7d3de; background: #eef3f7; }
 #yRes { margin: 12px 0; }
 #yRes .chips { margin-bottom: 6px; }
+/* v1.8 questionnaires */
+.qsets { display: flex; flex-wrap: wrap; gap: .4rem; margin: 0 0 1rem; }
+.qsets button { border: 1px solid var(--line); background: #fff; border-radius: 999px; padding: .3rem .85rem; cursor: pointer; font: inherit; font-size: .9rem; }
+.qsets button.on { background: var(--navy); color: #fff; border-color: var(--navy); }
+.qguide { background: var(--tint); border-radius: 8px; padding: .5rem .75rem; margin: .4rem 0 .5rem; }
+.qgh { font-weight: 600; font-size: .88rem; margin: 0 0 .25rem; }
+.qbul { margin: 0; padding-left: 1.1rem; font-size: .88rem; }
+.qbul li { margin: .2rem 0; }
+.qref { display: inline-block; font-size: .75rem; font-weight: 600; color: var(--navy); background: #fff; border: 1px solid var(--line); border-radius: 4px; padding: 0 .3rem; margin-right: .2rem; white-space: nowrap; }
+.qev { margin: .3rem 0; }
+.qper { border-left: 3px solid var(--line); padding: .2rem 0 .2rem .6rem; margin: .4rem 0; }
+.qperrow { display: flex; align-items: center; gap: .5rem; margin: .2rem 0; flex-wrap: wrap; }
+.qdet { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .4rem .6rem; margin: .4rem 0; }
+.qdet label { display: flex; flex-direction: column; font-size: .8rem; color: var(--muted, #555); }
+.qdet label.wide { grid-column: 1 / -1; }
+.qdet input { font: inherit; font-size: .9rem; padding: .3rem .4rem; border: 1px solid var(--line); border-radius: 6px; }
+.qmiss { color: #8a5300; margin: .2rem 0; }
+.qevrow { margin: .4rem 0; }
+@media screen and (max-width: 640px) { .qdet { grid-template-columns: 1fr; } }
