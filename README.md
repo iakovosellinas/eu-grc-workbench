@@ -28,6 +28,7 @@ A full user manual is in the **Guide** tab of the tool.
 - **Actions:** owners and due dates, created from any gap, control or requirement, or in bulk for all gaps of a framework.
 - **Risks and assets:** 5x5 risk register with heat map, asset inventory with CIA ratings and DORA critical-function flag.
 - **Dashboard, KPIs and a one-page board report** (print or PDF).
+- **Two categories:** Information security & resilience (anchor ISO 27001: DORA, DORA RTS, NIS2, NIS2 IR, GDPR, CBC) and AI governance (anchor ISO 42001, with the AI-relevant GDPR articles). Switch at the top; *Choose standards* sets what each project covers. GDPR is one record shown in both.
 - **Questionnaire:** 33 plain-language questions that cover every ISO 27001 clause and control, for self-assessment or workshops; answers are applied to the controls in one step.
 - **Quick editing** of status and owner in the controls table, an owner filter, typical evidence examples, a Next steps list and progress snapshots.
 - **Gap assessment report per framework** (print, PDF, Word .docx or CSV): executive summary, coverage by area, key findings, a detailed table with gap / finding, recommendation, owner and target date, remediation plan, and method. Findings you leave empty are generated from your data and marked auto.
