@@ -30,11 +30,15 @@
  */
 
 window.GRC_DATA = {
-  version: "1.8.0",
-  updated: "2026-12-04",
+  version: "1.8.1",
+  updated: "2026-12-05",
 
   /* Newest first. Shown to returning users when the reference data changes. */
   changelog: [
+    { version: "1.8.1", date: "2026-12-05", items: [
+      "Import ISO 42001 statuses from an existing Statement of Applicability or gap analysis (CSV), with a preview first. A file that looks like ISO 27001 is refused, and the ISO 27001 import refuses ISO 42001 files, so one never overwrites the other.",
+      "When a requirement is not fully in place after a questionnaire, its Gap / finding now lists what is missing, question by question: the parts not in place with what they need, and the parts in place. It shows under the requirement in the framework and control lists, in the gap assessment and in the Word, Excel and CSV reports. Findings you wrote yourself are never replaced."
+    ] },
     { version: "1.8.0", date: "2026-12-04", items: [
       "Questionnaires: every question now lists, item by item, what your answer must show, and the evidence to keep, in plain words.",
       "Partly is now Partial. With Partial you set which items are in place, so each control or requirement gets its own status.",
