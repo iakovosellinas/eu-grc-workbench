@@ -54,7 +54,8 @@
     st.evidence.forEach(function (e) { if (!Array.isArray(e.items)) e.items = []; });
     if (!st.enabled || typeof st.enabled !== "object") st.enabled = allOn();
     D.frameworks.forEach(function (f) { if (typeof st.enabled[f.id] !== "boolean") st.enabled[f.id] = true; });
-    st.enabled.iso27001 = true;
+    if (st.enabled.iso27001 === false && st.enabled.iso42001 === false) st.enabled.iso27001 = true;
+    if (st.cat !== "sec" && st.cat !== "ai") st.cat = "sec";
     st.org = String(st.org || ""); st.scope = String(st.scope || "");
     if (!st.quest || typeof st.quest !== "object" || Array.isArray(st.quest)) st.quest = {};
     if (!Array.isArray(st.snapshots)) st.snapshots = [];
@@ -70,8 +71,24 @@
   if (!META.projects.some(function (p) { return p.id === META.active; })) META.active = META.projects[0].id;
   var S = normalize(load(pKey(META.active), null));
   var TX = load(TEXT_KEY, {}) || {};
-  function on(fw) { return fw === "iso27001" || (S.enabled && S.enabled[fw] !== false); }
-  function onList() { return D.frameworks.filter(function (f) { return on(f.id); }); }
+  function on(fw) { return S.enabled ? S.enabled[fw] !== false : fw === "iso27001"; }
+  /* Categories: Security (anchor ISO 27001) and AI governance (anchor ISO 42001). */
+  var CAT = {}; D.categories.forEach(function (c) { CAT[c.id] = c; });
+  function catOn(c) { return !!CAT[c] && on(CAT[c].hub); }
+  function catList() { return D.categories.filter(function (c) { return catOn(c.id); }); }
+  function curCat() { if (S.cat && catOn(S.cat)) return S.cat; var l = catList(); return l.length ? l[0].id : "sec"; }
+  function inCat(fw, c) { return CAT[c].hub === fw || CAT[c].frameworks.indexOf(fw) >= 0; }
+  function vis(fw) { return on(fw) && D.categories.some(function (c) { return catOn(c.id) && inCat(fw, c.id); }); }
+  function catFws(c, withHub) {
+    return (withHub ? [CAT[c].hub] : []).concat(CAT[c].frameworks).filter(function (f) { return f !== CAT[c].hub || withHub; })
+      .filter(function (f) { return FW[f] && on(f) && catOn(c); }).map(function (f) { return FW[f]; });
+  }
+  function primaryCat(fw) { var l = catList().filter(function (c) { return inCat(fw, c.id); }); return l.length ? l[0].id : "sec"; }
+  function onList() { return D.frameworks.filter(function (f) { return vis(f.id); }); }
+  function byCat() {
+    return catList().map(function (c) { return { cat: c, fws: catFws(c.id, true).filter(function (f) { return primaryCat(f.id) === c.id; }) }; })
+      .filter(function (g) { return g.fws.length; });
+  }
   function projName() { var p = META.projects.filter(function (x) { return x.id === META.active; })[0]; return p ? p.name : ""; }
   function switchProject(id) {
     META.active = id; saveMeta(); S = normalize(load(pKey(id), null)); autoSnapshot(); render(current); renderProjects();
@@ -121,6 +138,11 @@
   function reqCoverage(rid) {
     var o = S.reqs[rid];
     if (o && o.status) return { v: o.status, manual: true };
+    return reqCalc(rid);
+  }
+  /* Coverage calculated from the linked ISO 27001 controls, ignoring a direct assessment. */
+  function reqCalc(rid) {
+    if (!catOn("sec")) return { v: "gap", none: true, off: true };
     var ids = REV[rid] || [];
     if (!ids.length) return { v: "gap", none: true };
     var st = ids.map(ctlStatus).filter(function (s) { return s !== "na"; });
@@ -133,6 +155,14 @@
   }
   var COVTXT = { covered: "Covered", partial: "Partial", gap: "Gap", na: "Not applicable" };
 
+  /* Items of a framework as shown in a category: in AI governance, GDPR shows the AI-relevant articles. */
+  function itemsIn(fw, cat) { var it = D.requirements[fw]; return fw === "gdpr" && cat === "ai" ? it.filter(function (x) { return x.ai; }) : it; }
+  function sumOf(items) {
+    var s2 = { covered: 0, partial: 0, gap: 0, na: 0, total: items.length };
+    items.forEach(function (it) { s2[reqCoverage(it.id).v]++; });
+    return s2;
+  }
+  function fwSummaryIn(fw, cat) { return fw === "gdpr" && cat === "ai" ? sumOf(itemsIn(fw, cat)) : fwSummary(fw); }
   function fwSummary(fw) {
     var items = fw === "iso27001" ? D.iso27001 : D.requirements[fw];
     var out = { covered: 0, partial: 0, gap: 0, na: 0, total: items.length };
@@ -243,7 +273,8 @@
   function render(view) {
     ({ dashboard: renderDashboard, controls: renderControls, frameworks: renderFrameworks, evidence: renderEvidence, actions: renderActions,
        risks: renderRisks, assets: renderAssets, reports: renderReports, report: renderReport, assessment: renderAssessment, questionnaire: renderQuestionnaire, guide: renderGuide, about: renderAbout }[view] || renderDashboard)();
-    $("#orgLabel").textContent = onList().map(function (f) { return f.short; }).join(" · ");
+    $("#orgLabel").textContent = CAT[curCat()].short + ": " + catFws(curCat(), true).map(function (f) { return f.short; }).join(" · ");
+    renderCatSwitch();
     renderBackupBanner();
   }
   function setWidths(root) {
@@ -259,25 +290,34 @@
       '<span class="b-ok" data-w="' + ok + '"></span><span class="b-part" data-w="' + part + '"></span><span class="b-gap" data-w="' + gap + '"></span></div>';
   }
   function renderDashboard() {
-    var el = $("#view-dashboard");
+    var el = $("#view-dashboard"), cat = curCat(), isAi = cat === "ai";
     var iso = fwSummary("iso27001");
     var annex = D.iso27001.filter(function (c) { return c.type !== "clause"; });
     var applicable = annex.filter(function (c) { return ctlStatus(c.id) !== "na"; }).length;
     var impl = annex.filter(function (c) { return ctlStatus(c.id) === "impl"; }).length;
     var openRisks = S.risks.filter(function (r) { return r.status !== "Closed"; });
     var highRisks = openRisks.filter(function (r) { var l = riskLevel(riskScore(r)); return l === "high" || l === "critical"; }).length;
-    var empty = !Object.keys(S.controls).length && !S.risks.length && !S.assets.length;
+    var empty = !hasData();
 
     var h = '<div class="view-head"><div><h1>' + (S.org ? esc(S.org) : "Dashboard") + '</h1>' +
-      '<p>' + (S.scope ? esc(S.scope) : "Implementation status of ISO 27001 and coverage of each framework, based on what you record under Controls.") + '</p></div>' +
-      '<div class="toolbar"><button class="btn ghost" data-goto="questionnaire">Questionnaire</button><button class="btn ghost" id="openWiz">Setup wizard</button><button class="btn ghost" id="editOrg">Organisation and scope</button></div></div>';
-    if (empty) {
+      '<p>' + (S.scope ? esc(S.scope) : (isAi ? "Status of ISO 42001 and coverage of the AI governance frameworks, based on what you record under Controls." : "Implementation status of ISO 27001 and coverage of each framework, based on what you record under Controls.")) + '</p>' +
+      '<p class="small"><span class="catchip">' + esc(CAT[cat].name) + '</span></p></div>' +
+      '<div class="toolbar">' + (isAi ? "" : '<button class="btn ghost" data-goto="questionnaire">Questionnaire</button>') + '<button class="btn ghost" id="catPick2">Choose standards</button><button class="btn ghost" id="openWiz">Setup wizard</button><button class="btn ghost" id="editOrg">Organisation and scope</button></div></div>';
+    if (empty && isAi) {
+      h += '<div class="card fwnote"><strong>Start here.</strong> Set the status of each ISO 42001 control under <a href="#" data-goto="controls">Controls</a>; the GDPR view and the planned EU AI Act and NIST AI RMF views build on it. ' +
+        'Items that rely on security controls take the ISO 27001 status until you set them. New here? See the <a href="#" data-goto="guide">Guide</a>. Or <button class="btn ghost small" id="loadDemo">load the demo company</button>.</div>';
+    } else if (empty) {
       h += '<div class="card fwnote"><strong>Start here.</strong> Set each ISO 27001 control status under <a href="#" data-goto="controls">Controls</a>; every framework view updates from it. ' +
         'New here? See the <a href="#" data-goto="guide">Guide</a>. Prefer plain-language questions? Use the <a href="#" data-goto="questionnaire">questionnaire</a> (' + D.questions.length + ' questions). Not sure which frameworks apply? Run the <button class="btn small" id="wizStart">setup wizard</button>. Already have a Statement of Applicability? Import it under <a href="#" data-goto="reports">Reports &amp; data</a>. ' +
         'Or <button class="btn ghost small" id="loadDemo">load the demo company</button> to see a filled-in example.</div>';
     }
+    if (isAi) {
+      var a42 = D.requirements.iso42001.filter(function (r) { return r.id.indexOf("42-") !== 0; });
+      applicable = a42.filter(function (r) { return reqCoverage(r.id).v !== "na"; }).length;
+      impl = a42.filter(function (r) { return reqCoverage(r.id).v === "covered"; }).length;
+    }
     h += '<div class="grid g4">' +
-      stat(Math.round(impl / (applicable || 1) * 100) + "%", "Annex A controls implemented (" + impl + " of " + applicable + " applicable)") +
+      stat(Math.round(impl / (applicable || 1) * 100) + "%", (isAi ? "ISO 42001 Annex A controls implemented (" : "Annex A controls implemented (") + impl + " of " + applicable + " applicable)") +
       stat(highRisks + " / " + openRisks.length, "Open risks that are high or critical") +
       stat(S.actions.filter(actionLate).length + " / " + S.actions.filter(function (a) { return a.status !== "Done"; }).length, "Overdue / open actions") +
       stat(reviewList().filter(function (x) { return dueState(x.next) === "overdue"; }).length, "Evidence and control reviews overdue") +
@@ -285,9 +325,9 @@
 
     if (!empty) h += '<div class="grid g2">' + nextCard() + progressCard() + '</div>';
     h += '<div class="grid g2" style-free><div class="card"><h2>Coverage by framework</h2><div class="cov">';
-    onList().forEach(function (f) {
-      var s = fwSummary(f.id), t = s.total - s.na || 1;
-      h += '<span class="name">' + esc(f.short) + '</span>' + covBar(s) +
+    catFws(cat, true).forEach(function (f) {
+      var s = fwSummaryIn(f.id, cat), t = s.total - s.na || 1;
+      h += '<span class="name">' + esc(f.short) + (f.id === "gdpr" && isAi ? ' <span class="small muted">(AI-relevant)</span>' : "") + '</span>' + covBar(s) +
         '<span class="pct">' + Math.round((s.covered + s.partial * 0.5) / t * 100) + '%</span>';
     });
     h += '</div><div class="legend"><span><i class="b-ok"></i>Covered</span><span><i class="b-part"></i>Partial</span><span><i class="b-gap"></i>Gap</span><span>% counts partial as half</span></div></div>';
@@ -295,8 +335,8 @@
     // Top gaps
     var gaps = [];
     Object.keys(D.requirements).forEach(function (fw) {
-      if (!on(fw)) return;
-      D.requirements[fw].forEach(function (r) {
+      if (!vis(fw) || !inCat(fw, curCat())) return;
+      itemsIn(fw, curCat()).forEach(function (r) {
         if (reqCoverage(r.id).v === "gap") gaps.push({ fw: fw, r: r });
       });
     });
@@ -311,9 +351,13 @@
     }
     h += '</div></div>';
 
-    // KPIs + heat map
-    h += '<div class="grid g2"><div class="card"><h2>KPIs</h2><div class="tablewrap"><table><thead><tr><th>KPI</th><th>Target</th><th>Actual</th><th class="hide-sm">As of</th></tr></thead><tbody>';
-    D.kpis.forEach(function (k) {
+    // KPIs (security) or ISO 42001 areas (AI) + heat map
+    if (isAi) {
+      h += '<div class="grid g2"><div class="card"><h2>ISO 42001 by area</h2><div class="cov">';
+      assessData("iso42001").groups.forEach(function (g) { h += '<span class="name">' + esc(g.name) + '</span>' + covBar(g) + '<span class="pct">' + fwScore(g) + '%</span>'; });
+      h += '</div></div>';
+    } else h += '<div class="grid g2"><div class="card"><h2>KPIs</h2><div class="tablewrap"><table><thead><tr><th>KPI</th><th>Target</th><th>Actual</th><th class="hide-sm">As of</th></tr></thead><tbody>';
+    if (!isAi) D.kpis.forEach(function (k) {
       var v = S.kpis[k.id] || {};
       var val = v.value === "" || v.value == null ? "" : Number(v.value);
       var good = val === "" ? null : (k.unit === "count" ? val <= k.target : val >= k.target);
@@ -323,7 +367,7 @@
         (good === null ? "" : '<span class="pill ' + (good ? "s-impl" : "s-none") + '">' + (good ? "On target" : "Off target") + '</span>') + '</td>' +
         '<td class="hide-sm small muted">' + esc(v.date || "") + '</td></tr>';
     });
-    h += '</tbody></table></div></div>';
+    if (!isAi) h += '</tbody></table></div></div>';
     h += '<div class="card"><h2>Open risks by likelihood and impact</h2>' + heatMap() + '<p class="small muted">Count of open risks in each cell. Score = likelihood × impact (1-25).</p></div></div>';
     var due = reviewList().filter(function (x) { return dueState(x.next); });
     var lateActs = S.actions.filter(function (a) { return a.status !== "Done" && dueState(a.due); }).sort(function (a, b) { return a.due < b.due ? -1 : 1; });
@@ -344,6 +388,7 @@
     var d = $("#loadDemo", el); if (d) d.addEventListener("click", loadDemo);
     var w = $("#wizStart", el); if (w) w.addEventListener("click", openWizard);
     $("#openWiz", el).addEventListener("click", openWizard);
+    $("#catPick2", el).addEventListener("click", chooseStandards);
     var sg = $("#snGo", el); if (sg) sg.addEventListener("click", function () { takeSnapshot($("#snLbl", el).value.trim(), false); toast("Snapshot saved"); renderDashboard(); });
     $("#editOrg", el).addEventListener("click", editOrg);
   }
@@ -369,22 +414,160 @@
     openPanel("Organisation and scope",
       '<div class="field"><label for="fOrg">Organisation name</label><input type="text" id="fOrg" value="' + esc(S.org) + '"></div>' +
       '<div class="field"><label for="fScope">Scope statement</label><textarea id="fScope">' + esc(S.scope) + '</textarea></div>' +
-      '<fieldset class="field fwpick"><legend>Frameworks in this project</legend>' +
-      D.frameworks.map(function (f) {
-        return '<label class="check"><input type="checkbox" value="' + f.id + '"' + (on(f.id) ? " checked" : "") + (f.id === "iso27001" ? " disabled" : "") + '> ' + esc(f.short) +
-          (f.id === "iso27001" ? ' <span class="small muted">(always on: the anchor list)</span>' : "") + '</label>';
-      }).join("") + '<p class="small muted">Not sure? Use the setup wizard on the Dashboard. Only ISO 27001? Leave the others unticked. Only ISO 42001 or GDPR? Keep that one ticked and assess its requirements directly under Frameworks.</p></fieldset>' +
+      '<p class="small">Categories and frameworks: ' + esc(catList().map(function (c) { return c.short + " (" + catFws(c.id, true).map(function (f) { return f.short; }).join(", ") + ")"; }).join("; ")) + '. <button class="linkish" id="oStd">Change with Choose standards</button></p>' +
       '<div class="field"><label for="fRm">Review cycle for evidence and controls (months)</label><input type="number" id="fRm" min="1" max="60" value="' + esc(S.settings.reviewMonths) + '"></div>' +
       '<button class="btn" id="saveOrg">Save</button>', function (body) {
+        $("#oStd", body).addEventListener("click", function () { closePanel(); chooseStandards(); });
         $("#saveOrg", body).addEventListener("click", function () {
           S.org = $("#fOrg", body).value.trim(); S.scope = $("#fScope", body).value.trim();
-          $all(".fwpick input", body).forEach(function (cb) { S.enabled[cb.value] = cb.value === "iso27001" ? true : cb.checked; });
           var rm = Number($("#fRm", body).value); if (rm > 0 && rm <= 60) S.settings.reviewMonths = Math.round(rm);
           var p = META.projects.filter(function (x) { return x.id === META.active; })[0];
           if (p && S.org) { p.name = S.org; saveMeta(); renderProjects(); }
           save(); closePanel(); render(current); toast("Saved");
         });
       });
+  }
+
+
+  /* ---------- Categories: switch and standards picker ---------- */
+  function renderCatSwitch() {
+    var w = $("#catSw"); if (!w) return;
+    var c = curCat();
+    w.innerHTML = '<span class="catsw-l">Category</span>' + D.categories.map(function (x) {
+      if (!catOn(x.id)) return '<button class="catbtn off" data-catadd="' + x.id + '" title="Add ' + esc(x.name) + ' to this project">+ ' + esc(x.short) + '</button>';
+      return '<button class="catbtn" data-cat="' + x.id + '" aria-pressed="' + (x.id === c) + '" title="' + esc(x.name) + '">' + esc(x.short) + '</button>';
+    }).join("") + '<button class="catbtn pick" id="catPick" title="Choose the categories, standards and frameworks of this project">Choose standards</button>';
+  }
+  function addCat(c) {
+    S.enabled[CAT[c].hub] = true; S.cat = c; save(); renderCatSwitch(); render(current);
+    toast(CAT[c].name + " added. Use Choose standards to pick its frameworks.");
+  }
+  function chooseStandards() {
+    openPanel("Choose standards", '<p class="small">Pick the categories this project covers and the frameworks inside each. Switching a category off hides it; its data is kept.</p>' +
+      '<div class="fwpick">' + pickerHtml(S.enabled) + '</div>' +
+      '<div class="toolbar"><button class="btn" id="csSave">Save</button><button class="btn ghost" id="csWiz">Not sure? Setup wizard</button></div>', function (body) {
+      bindPicker(body);
+      $("#csWiz", body).addEventListener("click", function () { closePanel(); openWizard(); });
+      $("#csSave", body).addEventListener("click", function () {
+        var e = readPicker(body); Object.keys(e).forEach(function (k) { S.enabled[k] = e[k]; });
+        if (!catOn(S.cat)) S.cat = curCat();
+        save(); closePanel(); render(current); toast("Standards saved");
+      });
+    });
+  }
+  function setCat(c) {
+    if (!catOn(c)) return;
+    S.cat = c; save();
+    renderCatSwitch(); render(current);
+    toast(CAT[c].name);
+  }
+  /* Picker HTML shared by "Choose standards" and the setup wizard. rec/reason are optional (wizard). */
+  function pickerHtml(en, rec, reason) {
+    return D.categories.map(function (c) {
+      var hub = FW[c.hub], conOn = en[c.hub] !== false;
+      var dev = function (id) { return rec ? ' <span class="small wdev" data-dev="' + id + '"></span>' : ""; };
+      var why = function (id) { return reason && reason[id] ? ' <span class="small muted">' + esc(reason[id]) + '</span>' : ""; };
+      return '<div class="catbox' + (conOn ? "" : " catoff") + '" data-box="' + c.id + '">' +
+        '<label class="check cathead"><input type="checkbox" class="catcb" value="' + c.id + '" data-hub="' + c.hub + '"' + (conOn ? " checked" : "") + '> <strong>' + esc(c.name) + '</strong>' + dev(c.hub) + '</label>' +
+        '<p class="small muted">' + esc(c.desc) + '</p>' +
+        '<div class="catfws"><label class="check"><input type="checkbox" checked disabled> <strong>' + esc(hub.short) + '</strong> <span class="small muted">anchor of this category' + (reason && reason[c.hub] ? ": " + esc(reason[c.hub]) : "") + '</span></label>' +
+        c.frameworks.map(function (id) {
+          var f = FW[id];
+          return '<label class="check"><input type="checkbox" class="fwcb" value="' + id + '"' + (en[id] !== false ? " checked" : "") + '> <strong>' + esc(f.short) + '</strong>' +
+            (id === "gdpr" ? ' <span class="small muted">(one record in both categories: ticking or unticking applies to both)</span>' : "") + why(id) + dev(id) + '</label>';
+        }).join("") + (c.id === "ai" ? '<p class="small muted">Planned: EU AI Act, NIST AI RMF and a register of AI systems.</p>' : "") + '</div></div>';
+    }).join("");
+  }
+  function bindPicker(body, onChange) {
+    $all(".catcb", body).forEach(function (cb) {
+      cb.addEventListener("change", function () {
+        if (!cb.checked && !$all(".catcb", body).some(function (x) { return x.checked; })) { cb.checked = true; toast("Keep at least one category"); return; }
+        cb.closest(".catbox").classList.toggle("catoff", !cb.checked);
+        if (onChange) onChange(cb, cb.dataset.hub);
+      });
+    });
+    $all(".fwcb", body).forEach(function (cb) {
+      cb.addEventListener("change", function () {
+        $all('.fwcb[value="' + cb.value + '"]', body).forEach(function (o) { o.checked = cb.checked; });
+        if (onChange) onChange(cb, cb.value);
+      });
+    });
+  }
+  function readPicker(body) {
+    var e = {};
+    $all(".catcb", body).forEach(function (cb) { e[cb.dataset.hub] = cb.checked; });
+    $all(".fwcb", body).forEach(function (cb) { e[cb.value] = cb.checked; });
+    return e;
+  }
+
+  /* ---------- AI governance: ISO 42001 as the anchor list ---------- */
+  var acf = { q: "", group: "", status: "", x: "" };
+  function setReq(id, key, val) {
+    var o = S.reqs[id] || {};
+    if (val === "" || val == null) delete o[key]; else o[key] = val;
+    if (Object.keys(o).some(function (k) { return o[k] !== "" && o[k] != null; })) S.reqs[id] = o; else delete S.reqs[id];
+  }
+  function renderControlsAI() {
+    var el = $("#view-controls"), items = D.requirements.iso42001, groups = [];
+    items.forEach(function (c) { if (groups.indexOf(c.group) < 0) groups.push(c.group); });
+    var h = '<div class="view-head"><div><h1>ISO/IEC 42001:2023 controls</h1>' +
+      '<p>The anchor list for AI governance. Set status and owner here; click a row for all details. ' + (catOn("sec") ? "Items that rely on security controls use the ISO 27001 status until you set them yourself, and say which AI-specific part to check." : "The Security category is off, so every item is assessed directly here.") + '</p></div>' +
+      '<div class="toolbar"><button class="btn ghost" id="aiSoa">ISO 42001 SoA (CSV)</button><button class="btn" id="aiAssess">Gap assessment report</button></div></div>' +
+      '<div class="toolbar">' +
+      '<input type="search" id="aQ" placeholder="Search number, name or owner" value="' + esc(acf.q) + '" aria-label="Search ISO 42001 controls">' +
+      '<select id="aG" aria-label="Filter by group"><option value="">All groups</option>' + groups.map(function (g) { return '<option' + (acf.group === g ? " selected" : "") + '>' + esc(g) + '</option>'; }).join("") + '</select>' +
+      '<select id="aS" aria-label="Filter by status"><option value="">Any status</option>' + ["covered", "partial", "gap", "na"].map(function (v) { return '<option value="' + v + '"' + (acf.status === v ? " selected" : "") + '>' + covWord("iso42001", v) + '</option>'; }).join("") + '</select>' +
+      '<select id="aX" aria-label="More filters"><option value="">No extra filter</option><option value="noowner"' + (acf.x === "noowner" ? " selected" : "") + '>Applicable, no owner</option><option value="direct"' + (acf.x === "direct" ? " selected" : "") + '>AI-specific part to check</option><option value="unset"' + (acf.x === "unset" ? " selected" : "") + '>Not assessed yet</option></select>' +
+      ownerSelect("aO") + '</div>' + ownDatalist() +
+      '<div class="tablewrap"><table><thead><tr><th>Control</th><th>Name</th><th>Status</th><th class="hide-sm">Owner</th><th class="hide-sm">Uses ISO 27001</th></tr></thead><tbody id="aBody"></tbody></table></div>';
+    el.innerHTML = h;
+    ["aQ", "aG", "aS", "aX"].forEach(function (id) {
+      $("#" + id, el).addEventListener(id === "aQ" ? "input" : "change", function () {
+        acf.q = $("#aQ", el).value; acf.group = $("#aG", el).value; acf.status = $("#aS", el).value; acf.x = $("#aX", el).value; fillControlsAI();
+      });
+    });
+    bindOwner(el, "aO", fillControlsAI);
+    $("#aiSoa", el).addEventListener("click", exportSoA42);
+    $("#aiAssess", el).addEventListener("click", function () { openAssessment("iso42001"); });
+    $("#aBody", el).addEventListener("change", function (e) {
+      var t = e.target, id = t.dataset.rid; if (!id || !REQ[id]) return;
+      if (t.classList.contains("inl-st")) {
+        setReq(id, "status", t.value); save();
+        var cv = reqCoverage(id); t.className = "inl inl-st s-" + cv.v;
+        toast(REQ[id].item.ref + ": " + (t.value ? covWord("iso42001", t.value) : "calculated (" + covWord("iso42001", cv.v) + ")"));
+      } else if (t.classList.contains("inl-ow")) {
+        setReq(id, "owner", t.value.trim().slice(0, 120)); save(); toast(REQ[id].item.ref + " owner saved");
+        var os = $("#aO", el); if (os) { var w = document.createElement("div"); w.innerHTML = ownerSelect("aO"); os.innerHTML = w.firstChild.innerHTML; os.value = OWN; }
+        var dl = $("#ownList", el); if (dl) { var w2 = document.createElement("div"); w2.innerHTML = ownDatalist(); dl.innerHTML = w2.firstChild.innerHTML; }
+      }
+    });
+    fillControlsAI();
+  }
+  function fillControlsAI() {
+    var body = $("#aBody"); if (!body) return;
+    var q = acf.q.trim().toLowerCase(), h = "", last = "", n = 0;
+    D.requirements.iso42001.forEach(function (it) {
+      var o = S.reqs[it.id] || {}, cv = reqCoverage(it.id), sup = REV[it.id] || [], secOn = catOn("sec");
+      if (acf.group && it.group !== acf.group) return;
+      if (acf.status && cv.v !== acf.status) return;
+      if (acf.x === "noowner" && (cv.v === "na" || o.owner)) return;
+      if (acf.x === "direct" && !(it.beyond && !cv.manual && secOn && (REV[it.id] || []).length)) return;
+      if (acf.x === "unset" && cv.manual) return;
+      if (!ownerMatch(o.owner)) return;
+      if (q && ((it.ref || "") + " " + it.name + " " + (it.desc || "") + " " + (o.owner || "")).toLowerCase().indexOf(q) < 0) return;
+      n++;
+      if (it.group !== last) { h += '<tr class="grouprow"><td colspan="5">' + esc(it.group) + '</td></tr>'; last = it.group; }
+      if (!catOn("sec")) sup = [];
+      var autoTxt = sup.length ? "Calculated: " + covWord("iso42001", reqCalc(it.id).v) : "Not assessed";
+      h += '<tr class="click" tabindex="0" data-req="' + esc(it.id) + '"><td class="id">' + esc(it.ref || it.id) + '</td><td>' + esc(it.name) + (it.desc ? '<div class="small muted">' + esc(it.desc) + '</div>' : "") + '</td>' +
+        '<td><select class="inl inl-st s-' + cv.v + '" data-rid="' + esc(it.id) + '" aria-label="Status of ' + esc(it.ref) + '">' +
+        '<option value=""' + (cv.manual ? "" : " selected") + '>' + esc(autoTxt) + '</option>' +
+        ["covered", "partial", "gap", "na"].map(function (v) { return '<option value="' + v + '"' + (cv.manual && o.status === v ? " selected" : "") + '>' + covWord("iso42001", v) + '</option>'; }).join("") + '</select>' +
+        (it.beyond && !cv.manual && secOn && (REV[it.id] || []).length ? '<div class="beyond" title="' + esc(it.beyond) + '">+ AI-specific part to check</div>' : "") + '</td>' +
+        '<td class="hide-sm"><input class="inl inl-ow" data-rid="' + esc(it.id) + '" list="ownList" value="' + esc(o.owner || "") + '" placeholder="Owner" aria-label="Owner of ' + esc(it.ref) + '"></td>' +
+        '<td class="hide-sm"><div class="chips">' + sup.map(function (s2) { return '<button class="chip" data-ctl="' + esc(s2) + '">' + esc(label(ISO[s2])) + '</button>'; }).join("") + '</div></td></tr>';
+    });
+    body.innerHTML = h || '<tr><td colspan="5" class="muted">No controls match the filters.</td></tr>';
   }
 
   /* ---------- Controls ---------- */
@@ -394,11 +577,12 @@
     b.hidden = !n; $("#bulkN").textContent = n + " selected";
   }
   function renderControls() {
+    if (curCat() === "ai") { renderControlsAI(); return; }
     var el = $("#view-controls");
     var groups = [];
     D.iso27001.forEach(function (c) { if (groups.indexOf(c.group) < 0) groups.push(c.group); });
     var h = '<div class="view-head"><div><h1>ISO/IEC 27001:2022 controls</h1>' +
-      '<p>The anchor list. Record status, owner and evidence once; DORA, NIS2, GDPR, CBC and ISO 42001 coverage is calculated from it. Click a row for details and mappings.</p></div></div>' +
+      '<p>The anchor list for information security. Record status, owner and evidence once; DORA, NIS2, GDPR and CBC coverage is calculated from it, and so are the ISO 42001 items that rely on security controls. Click the number or name for details and mappings.</p></div></div>' +
       '<div class="toolbar">' +
       '<input type="search" id="cQ" placeholder="Search number, name or owner" value="' + esc(cf.q) + '" aria-label="Search controls">' +
       '<select id="cG" aria-label="Filter by group"><option value="">All groups</option>' + groups.map(function (g) { return '<option' + (cf.group === g ? " selected" : "") + '>' + esc(g) + '</option>'; }).join("") + '</select>' +
@@ -464,7 +648,7 @@
       if (!ownerMatch(rec.owner)) return;
       if (q && (label(c) + " " + c.name + " " + (c.desc || "") + " " + (rec.owner || "")).toLowerCase().indexOf(q) < 0) return;
       if (c.group !== lastGroup) { rows += '<tr class="grouprow"><td colspan="6">' + esc(c.group) + '</td></tr>'; lastGroup = c.group; }
-      var fws = {}; maps.forEach(function (r) { if (REQ[r] && on(REQ[r].fw)) fws[REQ[r].fw] = 1; });
+      var fws = {}; maps.forEach(function (r) { if (REQ[r] && vis(REQ[r].fw)) fws[REQ[r].fw] = 1; });
       rows += '<tr class="click" tabindex="0" data-ctl="' + esc(c.id) + '"><td class="cb"><input type="checkbox" class="rowcb" value="' + esc(c.id) + '"' + (SEL[c.id] ? " checked" : "") + ' aria-label="Select ' + esc(label(c)) + '"></td><td class="id">' + esc(label(c)) + '</td><td>' + esc(c.name) + (c.desc ? '<div class="small muted">' + esc(c.desc) + '</div>' : "") + '</td>' +
         '<td><select class="inl inl-st s-' + st + '" data-id="' + esc(c.id) + '" aria-label="Status of ' + esc(label(c)) + '">' + STATUS.map(function (s2) { return '<option value="' + s2.v + '"' + (st === s2.v ? " selected" : "") + '>' + s2.t + '</option>'; }).join("") + '</select></td>' +
         '<td class="hide-sm"><input class="inl inl-ow" data-id="' + esc(c.id) + '" list="ownList" value="' + esc(rec.owner || "") + '" placeholder="Owner" aria-label="Owner of ' + esc(label(c)) + '"></td>' +
@@ -480,7 +664,7 @@
     var r = ctl(id);
     var maps = D.map[id] || [];
     var byFw = {};
-    maps.forEach(function (rid) { if (REQ[rid] && on(REQ[rid].fw)) (byFw[REQ[rid].fw] = byFw[REQ[rid].fw] || []).push(REQ[rid].item); });
+    maps.forEach(function (rid) { if (REQ[rid] && vis(REQ[rid].fw)) (byFw[REQ[rid].fw] = byFw[REQ[rid].fw] || []).push(REQ[rid].item); });
     var h = '<p class="small muted">' + esc(c.group) + '</p>' + (c.desc ? '<p class="desc">' + esc(c.desc) + '</p>' : "") + (c.note ? '<div class="fwnote">' + esc(c.note) + '</div>' : "") +
       '<div class="row2"><div class="field"><label for="pStatus">Status</label><select id="pStatus">' + STATUS.filter(function (s) { return s.v !== "na"; }).map(function (s) { return '<option value="' + s.v + '"' + (r.status === s.v ? " selected" : "") + '>' + s.t + '</option>'; }).join("") + '</select></div>' +
       '<div class="field"><label for="pApp">Applicable</label><select id="pApp"><option value="yes"' + (r.applicable !== false ? " selected" : "") + '>Yes</option><option value="no"' + (r.applicable === false ? " selected" : "") + '>No (excluded)</option></select></div></div>' +
@@ -523,21 +707,24 @@
   /* ---------- Frameworks ---------- */
   var activeFw = "dora", ff = { cov: "" };
   function renderFrameworks() {
-    var el = $("#view-frameworks");
-    var list = onList().filter(function (f) { return f.id !== "iso27001"; });
+    var el = $("#view-frameworks"), cat = curCat();
+    var list = catFws(cat, false);
     if (!list.length) {
-      el.innerHTML = '<div class="view-head"><div><h1>Framework view</h1><p>This project uses ISO 27001 only. Turn on DORA, NIS2, GDPR, CBC or ISO 42001 under Dashboard, Organisation and scope.</p></div></div>' +
-        '<button class="btn" id="fwEnable">Choose frameworks</button>';
-      $("#fwEnable", el).addEventListener("click", editOrg);
+      el.innerHTML = '<div class="view-head"><div><h1>Framework view: ' + esc(CAT[cat].short) + '</h1><p>' + (cat === "ai" ? "This project has ISO 42001 only in AI governance. Turn on GDPR to see its AI-relevant articles here. EU AI Act and NIST AI RMF are planned." : "This project uses ISO 27001 only. Turn on DORA, NIS2, GDPR or CBC with Choose standards.") + '</p></div></div>' +
+        '<button class="btn" id="fwEnable">Choose standards</button>';
+      $("#fwEnable", el).addEventListener("click", chooseStandards);
       return;
     }
-    if (!on(activeFw) || activeFw === "iso27001") activeFw = list[0].id;
+    if (!list.some(function (x) { return x.id === activeFw; })) activeFw = list[0].id;
+    var aiView = cat === "ai" && activeFw === "gdpr";
     var f = FW[activeFw];
     var items = D.requirements[activeFw];
-    var sum = fwSummary(activeFw);
-    var h = '<div class="view-head"><div><h1>Framework view</h1><p>Each requirement with the ISO 27001 items that support it. Coverage is calculated from control status unless you assess the requirement directly.</p></div></div>' +
+    var sum = aiView && !ff.all ? sumOf(itemsIn("gdpr", "ai")) : fwSummary(activeFw);
+    var h = '<div class="view-head"><div><h1>Framework view: ' + esc(CAT[cat].short) + '</h1><p>' + (catOn("sec") ? "Each requirement with the ISO 27001 items that support it. Coverage is calculated from control status unless you assess the requirement directly." : "The Security category is off: assess each requirement directly (click a row).") + '</p></div></div>' +
       '<div class="fwtabs" role="group" aria-label="Choose framework">' + list.map(function (x) { return '<button data-fw="' + x.id + '" aria-pressed="' + (x.id === activeFw) + '">' + esc(x.short) + '</button>'; }).join("") + '</div>' +
-      '<div class="fwnote"><strong>' + esc(f.name) + '.</strong> ' + esc(f.note) + ' <a href="' + esc(f.source) + '" target="_blank" rel="noopener">Source</a></div>' +
+      '<div class="fwnote"><strong>' + esc(f.name) + '.</strong> ' + esc(f.note) + ' <a href="' + esc(f.source) + '" target="_blank" rel="noopener">Source</a>' +
+      (activeFw === "gdpr" && catOn("sec") && catOn("ai") ? '<br><span class="small">One record in both categories: what you change here also changes under ' + (cat === "ai" ? "Security" : "AI governance") + '.</span>' : "") + '</div>' +
+      (aiView ? '<label class="check small"><input type="checkbox" id="fAll"' + (ff.all ? " checked" : "") + '> Show all GDPR articles (the AI-relevant ones are shown by default)</label>' : "") +
       '<div class="grid g4">' + stat(sum.covered, "Covered") + stat(sum.partial, "Partial") + stat(sum.gap, "Gap") + stat(sum.na, "Not applicable") + '</div>' +
       '<div class="toolbar" style-free><select id="fCov" aria-label="Filter by coverage"><option value="">All requirements</option>' +
       ["covered", "partial", "gap", "na"].map(function (v) { return '<option value="' + v + '"' + (ff.cov === v ? " selected" : "") + '>' + COVTXT[v] + '</option>'; }).join("") + '<option value="direct"' + (ff.cov === "direct" ? " selected" : "") + '>Needs a direct assessment</option></select>' + ownerSelect("fO") +
@@ -549,11 +736,12 @@
       if (ff.cov === "direct") { if (!((it.beyond || !(REV[it.id] || []).length) && !cov.manual && cov.v !== "na")) return; }
       else if (ff.cov && cov.v !== ff.cov) return;
       if (OWN && !reqOwnerMatch(it.id)) return;
+      if (aiView && !ff.all && !it.ai) return;
       if (it.group !== last) { h += '<tr class="grouprow"><td colspan="5">' + esc(it.group) + '</td></tr>'; last = it.group; }
-      var sup = REV[it.id] || [];
+      var sup = catOn("sec") ? REV[it.id] || [] : [];
       h += '<tr class="click" tabindex="0" data-req="' + esc(it.id) + '"><td class="id">' + esc(it.ref || it.id) + '</td><td>' + esc(it.name) +
         ((it.desc || it.hint) ? '<div class="small muted">' + esc(it.desc || it.hint) + '</div>' : "") + '</td>' +
-        '<td><span class="pill s-' + cov.v + '">' + COVTXT[cov.v] + '</span>' + (cov.manual ? ' <span class="small muted">assessed</span>' : "") + (cov.none ? ' <span class="small muted">no ISO 27001 link</span>' : "") +
+        '<td><span class="pill s-' + cov.v + '">' + COVTXT[cov.v] + '</span>' + (cov.manual ? ' <span class="small muted">assessed</span>' : "") + (cov.none && !cov.off ? ' <span class="small muted">no ISO 27001 link</span>' : "") +
         (it.beyond && !cov.manual ? '<div class="beyond" title="' + esc(it.beyond) + '">+ regulatory specifics</div>' : "") + '</td>' +
         '<td class="hide-sm small">' + esc((S.reqs[it.id] || {}).owner || "") + '</td>' +
         '<td class="hide-sm"><div class="chips">' + sup.map(function (s) { return '<button class="chip" data-ctl="' + esc(s) + '">' + esc(label(ISO[s])) + '</button>'; }).join("") + '</div></td></tr>';
@@ -562,14 +750,15 @@
     el.innerHTML = h.replace(/ style-free/g, "");
     $all(".fwtabs button", el).forEach(function (b) { b.addEventListener("click", function () { activeFw = b.dataset.fw; ff.cov = ""; renderFrameworks(); }); });
     $("#fCov", el).addEventListener("change", function () { ff.cov = this.value; renderFrameworks(); });
+    var fa = $("#fAll", el); if (fa) fa.addEventListener("change", function () { ff.all = this.checked; renderFrameworks(); });
     bindOwner(el, "fO", renderFrameworks);
     $("#fExport", el).addEventListener("click", function () { exportGap(activeFw); });
-    $("#fActs", el).addEventListener("click", function () { actionsForGaps(activeFw); });
+    $("#fActs", el).addEventListener("click", function () { actionsForGaps(activeFw, aiView && !ff.all ? itemsIn("gdpr", "ai") : null); });
     $("#fAssess", el).addEventListener("click", function () { openAssessment(activeFw); });
   }
   function openReq(rid) {
     var R = REQ[rid]; if (!R) return;
-    var it = R.item, o = S.reqs[rid] || {}, cov = reqCoverage(rid), sup = REV[rid] || [];
+    var it = R.item, o = S.reqs[rid] || {}, cov = reqCoverage(rid), sup = catOn("sec") ? REV[rid] || [] : [];
     var is42 = R.fw === "iso42001";
     var h = '<p class="small muted">' + esc(FW[R.fw].name) + '</p>' + ((it.desc || it.hint) ? '<p class="desc">' + esc(it.desc || it.hint) + '</p>' : "") +
       '<p>Coverage now: <span class="pill s-' + cov.v + '">' + COVTXT[cov.v] + '</span>' + (cov.manual ? ' <span class="small muted">(your assessment)</span>' : sup.length ? ' <span class="small muted">(calculated from ISO 27001)</span>' : "") + '</p>' +
@@ -620,7 +809,7 @@
       'Do you want to update the ISO 27001 controls behind it? Their status flows to every other framework they support.</p>' +
       '<p class="small muted">Tick only the controls that are really in place. One requirement can rely on several controls, so nothing changes unless you confirm.</p>' +
       '<ul class="maplist">' + cands.map(function (c) {
-        var others = (D.map[c] || []).filter(function (x) { return x !== rid && REQ[x] && on(REQ[x].fw); }).length;
+        var others = (D.map[c] || []).filter(function (x) { return x !== rid && REQ[x] && vis(REQ[x].fw); }).length;
         return '<li><label class="check"><input type="checkbox" value="' + esc(c) + '"> <strong>' + esc(label(ISO[c])) + '</strong> ' + esc(ISO[c].name) +
           ' <span class="pill s-' + ctlStatus(c) + '">' + statusText(ctlStatus(c)) + '</span> <span class="small muted">also supports ' + others + ' other requirement' + (others === 1 ? "" : "s") + '</span></label></li>';
       }).join("") + '</ul><div class="toolbar"><button class="btn" id="sgApply">Mark selected as ' + statusText(target) + '</button><button class="btn ghost" id="sgSkip">Skip</button></div>';
@@ -804,7 +993,7 @@
     var rows = [["ISO 27001", "ISO 27001 name", "Framework", "Reference", "Requirement"]];
     D.iso27001.forEach(function (c) {
       (D.map[c.id] || []).forEach(function (rid) {
-        var R = REQ[rid]; if (!R || !on(R.fw)) return;
+        var R = REQ[rid]; if (!R || !vis(R.fw)) return;
         rows.push([label(c), c.name, FW[R.fw].short, R.item.ref || R.item.id, R.item.name]);
       });
     });
@@ -815,11 +1004,15 @@
     var h = '<div class="view-head"><div><h1>Reports and data</h1><p>Exports open in Excel. Everything you enter lives only in this browser, so keep a backup.</p></div></div>' +
       '<div class="grid g2">' +
       '<div class="card"><h2>Reports</h2><p class="small muted">CSV files with a UTF-8 marker so Greek and accented text opens correctly in Excel.</p><div class="toolbar">' +
-      '<button class="btn" id="xXlsx">Excel workbook (.xlsx), all in one</button><button class="btn" id="xBoard">Board report (print / PDF)</button><button class="btn ghost" id="xSoA">Statement of Applicability</button>' + (on("iso42001") ? '<button class="btn ghost" id="xSoA42">ISO 42001 SoA</button>' : "") +
+      '<button class="btn" id="xXlsx">Excel workbook (.xlsx), all in one</button><button class="btn" id="xBoard">Board report (print / PDF)</button>' +
       '<button class="btn ghost" id="xRisk">Risk register</button><button class="btn ghost" id="xEv">Evidence register</button><button class="btn ghost" id="xAct">Actions</button><button class="btn ghost" id="xMap">Full mapping table</button></div>' +
-      '<p class="small">Gap assessment report per framework (print / PDF, for advisory or internal use):</p><div class="toolbar">' + onList().map(function (f) { return '<button class="btn small" data-assess="' + f.id + '">' + esc(f.short) + '</button>'; }).join("") + '</div>' +
-      '<p class="small">Gap report per framework (CSV):</p><div class="toolbar">' + onList().filter(function (f) { return f.id !== "iso27001"; }).map(function (f) { return '<button class="btn ghost small" data-gap="' + f.id + '">' + esc(f.short) + '</button>'; }).join("") + '</div></div>' +
-      '<div class="card"><h2>Import from Excel</h2><p class="small">Bring in an existing Statement of Applicability or gap analysis saved as CSV. The first column should hold the ISO 27001 control number (e.g. A.5.1 or 5.1); columns named Status, Applicable, Justification, Owner, Evidence and Last reviewed are picked up when present. The SoA export from this tool can be imported back.</p>' +
+      catList().map(function (c) {
+        var fws = catFws(c.id, true);
+        return '<h3 class="rephead">' + esc(c.name) + '</h3><div class="toolbar">' + (c.id === "sec" ? '<button class="btn ghost" id="xSoA">ISO 27001 Statement of Applicability</button>' : '<button class="btn ghost" id="xSoA42">ISO 42001 Statement of Applicability</button>') + '</div>' +
+          '<p class="small">Gap assessment report (print / PDF, Word):</p><div class="toolbar">' + fws.map(function (f) { return '<button class="btn small" data-assess="' + f.id + '">' + esc(f.short) + '</button>'; }).join("") + '</div>' +
+          '<p class="small">Gap report (CSV):</p><div class="toolbar">' + fws.filter(function (f) { return f.id !== "iso27001"; }).map(function (f) { return '<button class="btn ghost small" data-gap="' + f.id + '">' + esc(f.short) + '</button>'; }).join("") + '</div>';
+      }).join("") + '</div>' +
+      '<div class="card"><h2>Import ISO 27001 statuses from Excel</h2>' + (catOn("sec") ? "" : '<p class="small fwnote">The Security category is off in this project. Imported ISO 27001 statuses are kept and used when you turn it on.</p>') + '<p class="small">For ISO 27001 only. Bring in an existing Statement of Applicability or gap analysis saved as CSV. The first column should hold the ISO 27001 control number (e.g. A.5.1 or 5.1); columns named Status, Applicable, Justification, Owner, Evidence and Last reviewed are picked up when present. The SoA export from this tool can be imported back.</p>' +
       '<div class="toolbar"><label class="btn ghost" for="iCsv">Choose CSV file</label><input type="file" id="iCsv" accept=".csv,text/csv" hidden></div></div>' +
       '<div class="card"><h2>Backup and restore</h2><p class="small">Your data lives only in this browser. The full backup holds every project: statuses, findings, questionnaire, evidence, actions, risks, assets, KPIs and progress snapshots. It does not include loaded standard texts.</p><div class="toolbar">' +
       '<button class="btn" id="xFull">Download full backup (all projects)</button><button class="btn ghost" id="xBackup">This project only</button><label class="btn ghost" for="iBackup">Restore from backup</label><input type="file" id="iBackup" accept="application/json,.json" hidden></div>' +
@@ -833,14 +1026,16 @@
       '<button class="btn danger" id="xTexts">Remove loaded texts</button></div><p class="small muted">' + Object.keys(TX).length + ' texts loaded.</p></div>' +
       '<div class="card" id="projCard"><h2>Projects</h2><p class="small">Keep separate workspaces, for example one per organisation or per certification scope. Each has its own frameworks, controls, risks and assets. Switch with the selector at the top.</p>' +
       '<ul class="maplist">' + META.projects.map(function (p) {
-        return '<li><strong>' + esc(p.name) + '</strong>' + (p.id === META.active ? ' <span class="pill s-impl">open</span>' : ' <button class="btn ghost small" data-popen="' + esc(p.id) + '">Open</button>') +
+        var pe = (p.id === META.active ? S : load(pKey(p.id), null) || {}).enabled || {};
+        var pc = D.categories.filter(function (c) { return pe[c.hub] !== false; }).map(function (c) { return c.short; }).join(" · ");
+        return '<li><strong>' + esc(p.name) + '</strong> <span class="small muted">' + esc(pc) + '</span>' + (p.id === META.active ? ' <span class="pill s-impl">open</span>' : ' <button class="btn ghost small" data-popen="' + esc(p.id) + '">Open</button>') +
           ' <button class="btn ghost small" data-pren="' + esc(p.id) + '">Rename</button>' + (META.projects.length > 1 ? ' <button class="btn danger small" data-pdel="' + esc(p.id) + '">Delete</button>' : "") + '</li>';
       }).join("") + '</ul><div class="toolbar"><input type="text" id="pNew" placeholder="New project name" aria-label="New project name"><button class="btn" id="pAdd">Add project</button><button class="btn ghost" id="pDup">Duplicate current</button></div></div>' +
       '<div class="card"><h2>Start over</h2><p class="small">Load a fictional demo company to explore the tool, or clear everything.</p><div class="toolbar">' +
       '<button class="btn ghost" id="xDemo">Load demo company</button><button class="btn danger" id="xReset">Clear all my data</button></div></div>' +
       '</div>';
     el.innerHTML = h;
-    $("#xSoA", el).addEventListener("click", exportSoA);
+    var s27 = $("#xSoA", el); if (s27) s27.addEventListener("click", exportSoA);
     $("#xBoard", el).addEventListener("click", function () { go("report"); });
     $all("[data-assess]", el).forEach(function (b) { b.addEventListener("click", function () { openAssessment(b.dataset.assess); }); });
     var s42 = $("#xSoA42", el); if (s42) s42.addEventListener("click", exportSoA42);
@@ -948,13 +1143,14 @@
     n.quest = st.quest && typeof st.quest === "object" ? st.quest : {};
     n.snapshots = Array.isArray(st.snapshots) ? st.snapshots : [];
     n.wizardDone = !!st.wizardDone;
+    n.cat = st.cat;
     n.savedAt = new Date().toISOString().slice(0, 16).replace("T", " ");
     return normalize(n);
   }
 
   /* ---------- Demo data (fictional company) ---------- */
   function loadDemo() {
-    if ((Object.keys(S.controls).length || S.risks.length || S.assets.length) && !confirm("Replace the data of this project with the demo company? Tip: create a separate project for the demo under Reports & data.")) return;
+    if (hasData() && !confirm("Replace the data of this project with the demo company? Tip: create a separate project for the demo under Reports & data.")) return;
     var n = blank();
     n.org = "Demo: Aegean Pay Ltd (fictional)";
     n.snapshots = [
@@ -1076,7 +1272,7 @@
   }
   function idOptions() {
     return D.iso27001.map(function (c) { return '<option value="' + esc(c.id) + '">' + esc(label(c) + " " + c.name) + '</option>'; }).join("") +
-      Object.keys(REQ).filter(function (r) { return on(REQ[r].fw); }).map(function (r) { return '<option value="' + esc(r) + '">' + esc(FW[REQ[r].fw].short + " " + (REQ[r].item.ref || r) + " " + REQ[r].item.name) + '</option>'; }).join("");
+      Object.keys(REQ).filter(function (r) { return vis(REQ[r].fw); }).map(function (r) { return '<option value="' + esc(r) + '">' + esc(FW[REQ[r].fw].short + " " + (REQ[r].item.ref || r) + " " + REQ[r].item.name) + '</option>'; }).join("");
   }
   function openEvidence(id, preset, back) {
     var e = id ? S.evidence.filter(function (x) { return x.id === id; })[0] : { id: uid(), title: "", location: "", owner: "", reviewed: "", nextReview: "", items: (preset || []).slice(), notes: "" };
@@ -1169,9 +1365,9 @@
       });
     });
   }
-  function actionsForGaps(fw) {
+  function actionsForGaps(fw, only) {
     var made = 0;
-    D.requirements[fw].forEach(function (it) {
+    (only || D.requirements[fw]).forEach(function (it) {
       if (reqCoverage(it.id).v !== "gap") return;
       if (S.actions.some(function (a) { return a.link === it.id && a.status !== "Done"; })) return;
       S.actions.push({ id: uid(), title: "Close gap: " + FW[fw].short + " " + (it.ref || it.id) + " " + it.name, link: it.id, owner: (S.reqs[it.id] || {}).owner || "", due: inDays(90), status: "Open", notes: "", created: today() });
@@ -1183,7 +1379,7 @@
 
   /* ---------- Setup wizard ---------- */
   function openWizard() {
-    var h = '<p>Five questions suggest the frameworks that apply. You decide: adjust the ticks before applying, or later under Organisation and scope.</p>' +
+    var h = '<p>A few questions suggest the categories and frameworks that apply. You decide: adjust the ticks before applying, or later with Choose standards.</p>' +
       '<div class="field"><label for="wOrg">Organisation name</label><input type="text" id="wOrg" value="' + esc(S.org) + '"></div>' +
       '<div class="field"><label for="wType">What kind of organisation is it?</label><select id="wType">' +
       '<option value="credit">Credit institution (bank) in Cyprus</option><option value="payment">Payment or e-money institution</option>' +
@@ -1193,40 +1389,49 @@
       '<select id="wNis"><option value="yes">Yes</option><option value="unsure" selected>Not sure</option><option value="no">No</option></select></div>' +
       '<div class="field"><label for="wPii">Does it process personal data of people in the EU?</label><select id="wPii"><option value="yes" selected>Yes</option><option value="no">No</option></select></div>' +
       '<div class="field"><label for="wAi">Does it develop, provide or use AI systems that need governance?</label><select id="wAi"><option value="no" selected>No</option><option value="yes">Yes</option></select></div>' +
+      '<div class="field"><label for="wFocus">What should this project cover?</label><select id="wFocus"><option value="sec" selected>Information security &amp; resilience</option><option value="ai">AI governance</option><option value="both">Both</option></select></div>' +
       '<div id="wOut" class="fwnote"></div><div class="toolbar"><button class="btn" id="wApply">Apply</button><button class="btn ghost" id="wCancel">Cancel</button></div>';
     var rec = {}, reason = {};
     function decide(body) {
       var t = $("#wType", body).value, nis = $("#wNis", body).value, pii = $("#wPii", body).value === "yes", ai = $("#wAi", body).value === "yes";
       var fin = t === "credit" || t === "payment" || t === "fin";
-      rec = { iso27001: true, dora: fin, rts: fin, cbc: t === "credit", nis2: !fin && (t === "ict" || nis !== "no"), nis2ir: t === "ict", gdpr: pii, iso42001: ai };
+      var fo = $("#wFocus", body).value, sec = fo !== "ai", aiOn = fo !== "sec";
+      rec = { iso27001: sec, dora: sec && fin, rts: sec && fin, cbc: sec && t === "credit", nis2: sec && !fin && (t === "ict" || nis !== "no"), nis2ir: sec && t === "ict", gdpr: pii, iso42001: aiOn };
       reason = {
-        iso27001: "Always on: the anchor list every other framework maps to.",
+        iso27001: sec ? "the base for security and every regulation in this category." : "",
         dora: fin ? "You are an EU financial entity." : "Not a financial entity." + (t === "ict" ? " If you serve banks or insurers, DORA reaches you through their contracts (Art. 30)." : ""),
         rts: fin ? "Detailed ICT risk management rules under DORA." : "Only for DORA financial entities.",
         nis2: fin ? "For financial entities DORA applies instead (lex specialis)." : rec.nis2 ? (nis === "unsure" ? "Possibly in scope: check the sector and size thresholds." : "You are in a NIS2 sector.") : "Not in a NIS2 sector.",
         nis2ir: t === "ict" ? "Sets the detailed NIS2 measures for digital and ICT providers." : "Only for digital infrastructure and digital providers; useful as good practice.",
         cbc: t === "credit" ? "Applies to credit institutions in Cyprus." : "Applies to credit institutions only." + (t === "payment" ? " The CBC 2026 directives for payment and e-money institutions are not in the tool yet." : ""),
         gdpr: pii ? "You process personal data of people in the EU." : "No personal data processed.",
-        iso42001: ai ? "You develop, provide or use AI systems." : "No AI systems to govern."
+        iso42001: aiOn ? "the base for governing AI systems." + (ai ? "" : " You said you have no AI systems: check this choice.") : (ai ? "You have AI systems: consider adding AI governance (choose Both)." : "No AI systems to govern.")
       };
-      $("#wOut", body).innerHTML = '<strong>Frameworks for this project</strong><p class="small muted">Ticked as recommended. Change any of them before you apply.</p>' +
-        D.frameworks.map(function (f) {
-          return '<label class="check wiz"><input type="checkbox" value="' + f.id + '"' + (rec[f.id] ? " checked" : "") + (f.id === "iso27001" ? " disabled" : "") + '> <strong>' + esc(f.short) + '</strong>' +
-            ' <span class="small muted">' + esc(reason[f.id]) + '</span> <span class="small wdev" data-dev="' + f.id + '"></span></label>';
-        }).join("");
-      $all("#wOut input", body).forEach(function (cb) { cb.addEventListener("change", function () { flag(body, cb); }); });
+      $("#wOut", body).innerHTML = '<strong>Standards for this project</strong><p class="small muted">Ticked as recommended. Change any of them before you apply.</p>' + pickerHtml(rec, rec, reason);
+      bindPicker($("#wOut", body), function (cb, id) { flag(body, id, cb.checked); });
     }
-    function flag(body, cb) {
-      var d = $('[data-dev="' + cb.value + '"]', body), want = !!rec[cb.value];
-      d.textContent = cb.checked === want ? "" : cb.checked ? "Not usually required for this kind of organisation: kept as you chose." : "Usually required: make sure you mean to leave it out.";
+    function flag(body, id, checked) {
+      $all('[data-dev="' + id + '"]', body).forEach(function (d) {
+        var want = !!rec[id];
+        d.textContent = checked === want ? "" : checked ? "Not usually required for this kind of organisation: kept as you chose." : "Usually required: make sure you mean to leave it out.";
+      });
     }
     openPanel("Setup wizard", h, function (body) {
+      var focusTouched = false, sOn = on("iso27001"), aOn = on("iso42001");
+      if (S.wizardDone || hasData()) {
+        $("#wFocus", body).value = sOn && aOn ? "both" : aOn ? "ai" : "sec";
+        if (aOn) $("#wAi", body).value = "yes";
+      }
+      $("#wFocus", body).addEventListener("change", function () { focusTouched = true; });
+      $("#wAi", body).addEventListener("change", function () { if (!focusTouched && this.value === "yes") $("#wFocus", body).value = "both"; });
       $all(".field select", body).forEach(function (x) { x.addEventListener("change", function () { decide(body); }); });
       decide(body);
       $("#wApply", body).addEventListener("click", function () {
-        var e = { iso27001: true };
-        $all("#wOut input", body).forEach(function (cb) { e[cb.value] = cb.value === "iso27001" ? true : cb.checked; });
+        var e = readPicker($("#wOut", body));
+        D.frameworks.forEach(function (f) { if (typeof e[f.id] !== "boolean") e[f.id] = false; });
         S.enabled = e;
+        S.cat = $("#wFocus", body).value === "ai" ? "ai" : (S.cat === "ai" && e.iso42001 ? "ai" : "sec");
+        if (!catOn(S.cat)) S.cat = curCat();
         var n = $("#wOrg", body).value.trim();
         if (n) { S.org = n; var p = META.projects.filter(function (x) { return x.id === META.active; })[0]; if (p) { p.name = n; saveMeta(); renderProjects(); } }
         S.wizardDone = true; save(); closePanel(); render(current); toast("Frameworks set for this project");
@@ -1236,6 +1441,14 @@
   }
 
   /* ---------- CSV import (statuses from an existing SoA or gap analysis) ---------- */
+  /* A row is an ISO 42001 row when its number matches an ISO 42001 control whose name matches the row, and not the ISO 27001 control of that number. */
+  function is42Row(raw, name, isoId) {
+    var nm = String(name || "").toLowerCase().trim(); if (!nm) return false;
+    var pre = function (a, b) { a = a.toLowerCase(); return a.indexOf(b.slice(0, 12)) === 0 || b.indexOf(a.slice(0, 12)) === 0; };
+    if (pre(ISO[isoId].name, nm)) return false;
+    var ref = String(raw).trim().replace(/^A(?!\.)/, "A.");
+    return D.requirements.iso42001.some(function (it) { return (it.ref === ref || it.ref === raw) && pre(it.name, nm); });
+  }
   function parseCsv(text) {
     text = text.replace(/^﻿/, "");
     var delim = (text.split("\n")[0].match(/;/g) || []).length > (text.split("\n")[0].match(/,/g) || []).length ? ";" : ",";
@@ -1267,7 +1480,7 @@
     var cId = col(/^(control|id|ref|reference|clause|annex|no\.?|number)/), cName = col(/name|title|description/), cSt = col(/status|implement/),
       cApp = col(/applicab|included/), cJ = col(/justif|reason/), cOwn = col(/owner|responsib/), cEv = col(/evidence/), cRev = col(/review/);
     if (cId < 0) cId = 0;
-    var plan = [], unknown = [];
+    var plan = [], unknown = [], from42 = [];
     rows.slice(1).forEach(function (r) {
       var raw = (r[cId] || "").trim(); if (!raw || /^notice:/i.test(raw)) return;
       var id = resolveId(raw);
@@ -1276,12 +1489,15 @@
         if (annex && nm && annex.name.toLowerCase().indexOf(nm.slice(0, 12)) === 0) id = "A." + raw;
       } else if (id && !/^A\./.test(id) && ISO["A." + raw] && cName < 0) id = "A." + raw;
       if (!id || !ISO[id]) { unknown.push(raw); return; }
+      if (cName >= 0 && is42Row(raw, r[cName], id)) { from42.push(raw); return; }
       var st = cSt >= 0 ? statusFrom(r[cSt]) : null;
       var app = cApp >= 0 ? !/^(no|false|n|excluded|0)$/i.test((r[cApp] || "").trim()) : null;
       plan.push({ id: id, st: st, app: st === "na" ? false : app, j: cJ >= 0 ? r[cJ] : null, o: cOwn >= 0 ? r[cOwn] : null, ev: cEv >= 0 ? r[cEv] : null, rev: cRev >= 0 && /^\d{4}-\d{2}-\d{2}$/.test((r[cRev] || "").trim()) ? r[cRev].trim() : null });
     });
+    var only42 = rows.slice(1).filter(function (r) { var raw = String(r[cId] || "").trim(); return D.requirements.iso42001.some(function (it) { return it.ref === raw && /^A\./.test(raw); }) && !ISO[raw]; }).length;
+    if (from42.length >= 3 || only42 >= 3) { toast("This looks like an ISO 42001 file. Import is for ISO 27001 only; nothing was changed."); return; }
     if (!plan.length) { toast("No ISO 27001 controls recognised in the first column"); return; }
-    var h = '<p>' + plan.length + ' controls recognised' + (unknown.length ? ', ' + unknown.length + ' rows skipped (' + esc(unknown.slice(0, 6).join(", ")) + (unknown.length > 6 ? "..." : "") + ')' : "") + '.</p>' +
+    var h = '<p>' + plan.length + ' controls recognised' + (unknown.length ? ', ' + unknown.length + ' rows skipped (' + esc(unknown.slice(0, 6).join(", ")) + (unknown.length > 6 ? "..." : "") + ')' : "") + (from42.length ? ', ' + from42.length + ' ISO 42001 rows ignored' : "") + '.</p>' +
       '<p class="small muted">Columns used: ' + ["control", cSt >= 0 && "status", cApp >= 0 && "applicable", cJ >= 0 && "justification", cOwn >= 0 && "owner", cEv >= 0 && "evidence", cRev >= 0 && "last reviewed"].filter(Boolean).join(", ") + '. Empty cells leave the current value unchanged.</p>' +
       '<div class="tablewrap"><table><thead><tr><th>Control</th><th>Status</th><th>Owner</th></tr></thead><tbody>' + plan.slice(0, 12).map(function (p2) {
         return '<tr><td class="id">' + esc(label(ISO[p2.id])) + '</td><td>' + (p2.st ? statusText(p2.st) : '<span class="muted">unchanged</span>') + '</td><td>' + esc(p2.o || "") + '</td></tr>';
@@ -1387,12 +1603,18 @@
   }
   function renderAssessment() {
     var el = $("#view-assessment");
-    if (!on(assessFw)) assessFw = "iso27001";
+    if (!vis(assessFw)) assessFw = onList()[0].id;
     var fw = assessFw, f = FW[fw], AD = assessData(fw), sum = AD.sum, rows = AD.rows, groups = AD.groups, key = AD.key, acts = AD.acts, beyondOpen = AD.beyondOpen;
     var prevS = prevSnapshot();
     var anyAuto = false;
     var cell = function (x) { if (!x.t) return '<span class="muted">-</span>'; if (x.auto) anyAuto = true; return esc(x.t) + (x.auto ? ' <span class="auto">auto</span>' : ""); };
-    var opts = onList().map(function (x) { return '<option value="' + x.id + '"' + (x.id === fw ? " selected" : "") + '>' + esc(x.short) + '</option>'; }).join("");
+    var sel1 = false;
+    var opts = catList().map(function (c) {
+      return '<optgroup label="' + esc(c.name) + '">' + catFws(c.id, true).map(function (x) {
+        var sl = x.id === fw && !sel1; if (sl) sel1 = true;
+        return '<option value="' + x.id + '"' + (sl ? " selected" : "") + '>' + esc(x.short) + '</option>';
+      }).join("") + '</optgroup>';
+    }).join("");
     var h = '<div class="toolbar noprint"><label class="small" for="asFw">Framework</label><select id="asFw">' + opts + '</select>' +
       '<label class="small" for="asBy">Prepared by</label><input type="text" id="asBy" value="' + esc(S.settings.preparer || "") + '" placeholder="Name, role">' +
       '<label class="check small"><input type="checkbox" id="asAll"' + (S.settings.assessAll ? " checked" : "") + '> Show covered items in the detail</label>' +
@@ -1471,10 +1693,10 @@
     var late = S.actions.filter(actionLate), reviewDue = reviewList().filter(function (x) { return dueState(x.next) === "overdue"; });
     var offKpi = D.kpis.filter(function (k) { var v = S.kpis[k.id]; if (!v || v.value === "" || v.value == null) return false; var n = Number(v.value); return k.unit === "count" ? n > k.target : n < k.target; });
     var h = '<div class="toolbar noprint"><button class="btn" id="rpPrint">Print or save as PDF</button><button class="btn ghost" data-goto="reports">Back</button></div>' +
-      '<article class="report"><header><p class="small muted">Information security and compliance status · ' + esc(today()) + '</p><h1>' + esc(S.org || projName() || "Organisation") + '</h1>' + (S.scope ? '<p>' + esc(S.scope) + '</p>' : "") + '</header>' +
+      '<article class="report"><header><p class="small muted">' + (catList().length > 1 ? "Information security and AI governance status" : catOn("ai") ? "AI governance status" : "Information security and compliance status") + ' · ' + esc(today()) + '</p><h1>' + esc(S.org || projName() || "Organisation") + '</h1>' + (S.scope ? '<p>' + esc(S.scope) + '</p>' : "") + '</header>' +
       '<h2>Coverage by framework</h2><table><thead><tr><th>Framework</th><th>Covered</th><th>Partial</th><th>Gap</th><th>N/A</th><th>Score</th>' + (prevB ? '<th>Change since ' + esc(prevB.date) + '</th>' : "") + '</tr></thead><tbody>' +
-      onList().map(function (f) { var s2 = fwSummary(f.id), sc = fwScore(s2); return '<tr><td>' + esc(f.short) + '</td><td>' + s2.covered + '</td><td>' + s2.partial + '</td><td>' + s2.gap + '</td><td>' + s2.na + '</td><td>' + sc + '%</td>' + (prevB ? '<td>' + (prevB.scores[f.id] == null ? "-" : delta(prevB.scores[f.id], sc)) + '</td>' : "") + '</tr>'; }).join("") +
-      '</tbody></table><p class="small muted">Score counts partial coverage as half. Coverage is based on implemented ISO 27001 controls and direct assessments; requirements marked * also contain obligations beyond ISO 27001.</p>' +
+      byCat().map(function (g) { return (catList().length > 1 ? '<tr class="grouprow"><td colspan="' + (prevB ? 7 : 6) + '">' + esc(g.cat.name) + '</td></tr>' : "") + g.fws.map(function (f) { var s2 = fwSummary(f.id), sc = fwScore(s2); return '<tr><td>' + esc(f.short) + (f.id === "gdpr" && catList().length > 1 ? ' <span class="small muted">(also in AI governance)</span>' : "") + '</td><td>' + s2.covered + '</td><td>' + s2.partial + '</td><td>' + s2.gap + '</td><td>' + s2.na + '</td><td>' + sc + '%</td>' + (prevB ? '<td>' + (prevB.scores[f.id] == null ? "-" : delta(prevB.scores[f.id], sc)) + '</td>' : "") + '</tr>'; }).join(""); }).join("") +
+      '</tbody></table><p class="small muted">Score counts partial coverage as half. ' + (catOn("sec") ? "Coverage is based on implemented ISO 27001 controls and direct assessments; requirements marked * also contain obligations beyond ISO 27001." : "Coverage is based on direct assessments.") + '</p>' +
       '<h2>Main gaps and partial items</h2>' + (gaps.length ? '<ol>' + gaps.slice(0, 10).map(function (g) { return '<li>' + esc(g.f.short + " " + (g.it.ref || g.it.id) + " " + g.it.name) + (g.it.beyond ? " *" : "") + ' <span class="pill s-' + g.v + '">' + COVTXT[g.v] + '</span></li>'; }).join("") + '</ol>' + (gaps.length > 10 ? '<p class="small muted">' + (gaps.length - 10) + ' more open items in the gap assessment reports.</p>' : "") : '<p>No open gaps.</p>') +
       '<h2>Top risks</h2>' + (open.length ? '<table><thead><tr><th>Risk</th><th>Score</th><th>Owner</th><th>Treatment due</th></tr></thead><tbody>' + open.slice(0, 8).map(function (r) { return '<tr><td>' + esc(r.title) + '</td><td>' + riskScore(r) + ' ' + riskLevel(riskScore(r)) + '</td><td>' + esc(r.owner || "") + '</td><td>' + esc(r.due || "") + '</td></tr>'; }).join("") + '</tbody></table>' : '<p>No open risks recorded.</p>') +
       '<h2>Attention points</h2><ul><li>' + late.length + ' overdue action' + (late.length === 1 ? "" : "s") + '</li><li>' + reviewDue.length + ' evidence or control review' + (reviewDue.length === 1 ? "" : "s") + ' overdue</li><li>' +
@@ -1496,9 +1718,9 @@
   function searchAll(q) {
     q = q.trim().toLowerCase(); if (q.length < 2) return [];
     var out = [];
-    D.iso27001.forEach(function (c) { if ((label(c) + " " + c.name + " " + (c.desc || "")).toLowerCase().indexOf(q) >= 0) out.push({ t: "ISO 27001", n: label(c) + " " + c.name, a: "data-ctl", v: c.id }); });
+    if (catOn("sec")) D.iso27001.forEach(function (c) { if ((label(c) + " " + c.name + " " + (c.desc || "")).toLowerCase().indexOf(q) >= 0) out.push({ t: "ISO 27001", n: label(c) + " " + c.name, a: "data-ctl", v: c.id }); });
     Object.keys(REQ).forEach(function (r) {
-      var R = REQ[r]; if (!on(R.fw)) return;
+      var R = REQ[r]; if (!vis(R.fw)) return;
       if (((R.item.ref || "") + " " + r + " " + R.item.name + " " + (R.item.hint || "") + " " + (R.item.desc || "")).toLowerCase().indexOf(q) >= 0) out.push({ t: FW[R.fw].short, n: (R.item.ref || r) + " " + R.item.name, a: "data-req", v: r });
     });
     S.evidence.forEach(function (e) { if ((e.title + " " + (e.location || "")).toLowerCase().indexOf(q) >= 0) out.push({ t: "Evidence", n: e.title, a: "data-ev", v: e.id }); });
@@ -1520,12 +1742,18 @@
     var g = [
       ["start", "Getting started", '<ol>' +
         '<li><strong>Create a project</strong> for each organisation or certification scope: open the <em>Project</em> selector at the top right and choose <em>+ New project</em>. You can start empty or with the demo company. <em>Manage projects</em> in the same list renames, duplicates or deletes them.</li>' +
-        '<li><strong>Run the setup wizard</strong> (Dashboard). It suggests the frameworks that apply; tick or untick any of them before you apply. You can change them later under Organisation and scope.</li>' +
-        '<li><strong>Fill in the ISO 27001 controls.</strong> Either answer the <a href="#" data-goto="questionnaire">questionnaire</a> (' + D.questions.length + ' plain-language questions, good for workshops) and apply the answers, or set each control under Controls. Already have a Statement of Applicability? Import it from Reports &amp; data.</li>' +
+        '<li><strong>Choose what the project covers.</strong> Run the setup wizard (Dashboard) or press <em>Choose standards</em> at the top. Pick one or both categories, <em>Information security &amp; resilience</em> and <em>AI governance</em>, and the frameworks inside each. You can change this at any time; data of a category you switch off is kept.</li>' +
+        '<li><strong>Fill in the anchor list of the category</strong> under Controls: ISO 27001 for Security (or answer the <a href="#" data-goto="questionnaire">questionnaire</a>, ' + D.questions.length + ' plain-language questions), ISO 42001 for AI governance. Already have a Statement of Applicability? Import it from Reports &amp; data.</li>' +
         '<li><strong>Look at each framework</strong> (Frameworks). Coverage is calculated for you. Assess directly what ISO 27001 does not cover, such as the DORA register of information.</li>' +
         '<li><strong>Record evidence and actions</strong>, then add risks and assets.</li>' +
         '<li><strong>Report</strong>: gap assessment reports per framework, the board report, the Statement of Applicability and the registers. See <a href="#" data-sec="g-reports">What each report contains</a>.</li></ol>'],
-      ["fill", "How filling in works", '<p>ISO 27001 is the hub. Every requirement of DORA, its RTS, NIS2, its Implementing Regulation, the GDPR, the CBC directive and ISO 42001 is linked to the ISO 27001 controls that support it.</p><ul>' +
+      ["cats", "Categories: Security and AI governance", '<p>The workbench has two categories. Switch between them with the <em>Category</em> buttons at the top; <em>Choose standards</em> sets which categories and frameworks the project uses.</p><ul>' +
+        '<li><strong>Information security &amp; resilience.</strong> Anchor: ISO 27001. Frameworks: DORA, DORA RTS, NIS2, NIS2 Implementing Regulation, GDPR, CBC directive. The questionnaire belongs here.</li>' +
+        '<li><strong>AI governance.</strong> Anchor: ISO 42001. Frameworks: GDPR (the AI-relevant articles first). EU AI Act, NIST AI RMF and a register of AI systems are planned.</li>' +
+        '<li><strong>GDPR is one record in both categories.</strong> Whatever you set for a GDPR article in one category shows in the other.</li>' +
+        '<li><strong>The categories connect where they really overlap.</strong> ISO 42001 items that rely on security controls (logging, monitoring, suppliers, incidents) take their status from ISO 27001 until you set them yourself, and say which AI-specific part to check. Pure AI topics do not flow into DORA, NIS2 or CBC.</li>' +
+        '<li>Evidence, actions, risks, assets, reports and backups are shared by both categories. The Dashboard, Controls, Frameworks and Next steps show the category you are in.</li></ul>'],
+      ["fill", "How filling in works", '<p>In the Security category ISO 27001 is the hub. Every requirement of DORA, its RTS, NIS2, its Implementing Regulation, the GDPR and the CBC directive is linked to the ISO 27001 controls that support it. In the AI governance category ISO 42001 is the anchor you assess directly.</p><ul>' +
         '<li><strong>Change a control once</strong> and every linked requirement in every framework updates.</li>' +
         '<li><strong>Coverage rule:</strong> a requirement is <em>Covered</em> when all its applicable linked controls are Implemented, <em>Partial</em> when some are started, <em>Gap</em> when none are. Controls marked not applicable are left out.</li>' +
         '<li><strong>Direct assessment:</strong> open a requirement to set your own assessment, owner, review and target dates. Your assessment overrides the calculation. If you mark it Covered or Partial, the tool offers to update the ISO controls behind it; nothing changes unless you tick them.</li>' +
@@ -1653,6 +1881,11 @@
   var QMAP = { yes: "impl", partly: "prog", no: "none", na: "na" };
   function renderQuestionnaire() {
     var el = $("#view-questionnaire"), Q = D.questions, A = S.quest || {};
+    if (curCat() === "ai") {
+      el.innerHTML = '<div class="view-head"><div><h1>Questionnaire</h1><p>This questionnaire covers ISO 27001 (Security). A questionnaire for AI governance is planned. For now, set the ISO 42001 controls directly under Controls.</p></div></div>' +
+        '<div class="toolbar">' + (catOn("sec") ? '<button class="btn" data-cat="sec">Switch to Security</button>' : "") + '<button class="btn ghost" data-goto="controls">ISO 42001 controls</button></div>';
+      return;
+    }
     var done = Q.filter(function (q) { return A[q.id] && A[q.id].a; }).length;
     var h = '<div class="view-head"><div><h1>Questionnaire</h1><p>' + Q.length + ' questions in plain language that cover every ISO 27001 clause and Annex A control. Use it on your own or in a workshop with people who do not know the standard. Then apply the answers to the controls in one step; nothing changes until you do.</p></div>' +
       '<div class="toolbar"><button class="btn" id="qApply">Apply answers to controls</button><button class="btn ghost" id="qCsv">Export answers (CSV)</button><button class="btn ghost" id="qClear">Clear answers</button></div></div>' +
@@ -1735,6 +1968,7 @@
 
   /* ---------- Next steps ---------- */
   function nextSteps() {
+    if (curCat() === "ai") return nextStepsAI();
     var out = [], items = D.iso27001;
     var applicable = items.filter(function (c) { return ctlStatus(c.id) !== "na"; });
     var answered = Object.keys(S.quest || {}).filter(function (k) { return k[0] !== "_"; }).length;
@@ -1746,8 +1980,7 @@
     var ne = items.filter(function (c) { return ctlStatus(c.id) === "impl" && !hasEv(c.id); }).length;
     if (ne) out.push({ n: ne, t: "implemented controls without evidence", k: "c-noev" });
     var direct = [], noAct = [];
-    onList().forEach(function (f) {
-      if (f.id === "iso27001") return;
+    catFws("sec", false).forEach(function (f) {
       D.requirements[f.id].forEach(function (it) {
         var cv = reqCoverage(it.id);
         if ((it.beyond || !(REV[it.id] || []).length) && !cv.manual && cv.v !== "na") direct.push(f.id);
@@ -1756,6 +1989,30 @@
     });
     if (direct.length) out.push({ n: direct.length, t: "requirements need a direct assessment (obligations beyond ISO 27001)", k: "f-direct:" + direct[0] });
     if (noAct.length) out.push({ n: noAct.length, t: "gaps have no action yet", k: "f-gap:" + noAct[0] });
+    commonSteps(out);
+    return out;
+  }
+  function nextStepsAI() {
+    var out = [], items = D.requirements.iso42001;
+    var unset = items.filter(function (it) { return !(S.reqs[it.id] || {}).status; });
+    var gapN = items.filter(function (it) { return reqCoverage(it.id).v === "gap"; }).length;
+    if (gapN) out.push({ n: gapN, t: "ISO 42001 items not started or not assessed yet", k: "ai-gap" });
+    var dir = catOn("sec") ? unset.filter(function (it) { return it.beyond && (REV[it.id] || []).length; }).length : 0;
+    if (dir) out.push({ n: dir, t: "ISO 42001 items rely on ISO 27001 only: confirm the AI-specific part", k: "ai-direct" });
+    var no = items.filter(function (it) { return reqCoverage(it.id).v !== "na" && !(S.reqs[it.id] || {}).owner; }).length;
+    if (no) out.push({ n: no, t: "applicable ISO 42001 items without an owner", k: "ai-noowner" });
+    var noAct = [];
+    catFws("ai", false).forEach(function (f) {
+      D.requirements[f.id].forEach(function (it) {
+        if (f.id === "gdpr" && !it.ai) return;
+        if (reqCoverage(it.id).v === "gap" && !S.actions.some(function (a) { return a.link === it.id && a.status !== "Done"; })) noAct.push(f.id);
+      });
+    });
+    if (noAct.length) out.push({ n: noAct.length, t: "AI-relevant GDPR gaps have no action yet", k: "f-gap:" + noAct[0] });
+    commonSteps(out);
+    return out;
+  }
+  function commonSteps(out) {
     var late = S.actions.filter(actionLate).length;
     if (late) out.push({ n: late, t: "actions are overdue", k: "a-late" });
     var rev = reviewList().filter(function (x) { return dueState(x.next) === "overdue"; }).length;
@@ -1763,11 +2020,13 @@
     var hr = S.risks.filter(function (r) { var l = riskLevel(riskScore(r)); return r.status !== "Closed" && (l === "high" || l === "critical") && (!r.owner || !r.due); }).length;
     if (hr) out.push({ n: hr, t: "high or critical risks without owner or due date", k: "risks" });
     if (backupDue()) out.push({ n: META.lastBackup ? daysSince(META.lastBackup) + " days" : "No", t: META.lastBackup ? "since the last backup" : "backup yet; your data lives only in this browser", k: "backup" });
-    return out;
   }
   function doNext(k) {
     var p = k.split(":");
     if (p[0] === "quest") go("questionnaire");
+    else if (p[0] === "ai-gap") { acf = { q: "", group: "", status: "gap", x: "" }; go("controls"); }
+    else if (p[0] === "ai-direct") { acf = { q: "", group: "", status: "", x: "direct" }; go("controls"); }
+    else if (p[0] === "ai-noowner") { acf = { q: "", group: "", status: "", x: "noowner" }; go("controls"); }
     else if (p[0] === "c-none") { cf = { q: "", group: "", status: "none", fw: "", x: "" }; go("controls"); }
     else if (p[0] === "c-noowner") { cf = { q: "", group: "", status: "", fw: "", x: "noowner" }; go("controls"); }
     else if (p[0] === "c-noev") { cf = { q: "", group: "", status: "", fw: "", x: "noev" }; go("controls"); }
@@ -1811,9 +2070,9 @@
     if (!first) h += '<p class="small muted">A snapshot of the scores is saved automatically once a month. Save one now to mark a starting point, for example before a workshop.</p>';
     else {
       h += '<div class="tablewrap"><table><thead><tr><th>Framework</th><th>' + esc(first.date) + '</th>' + (prev && prev !== first ? '<th>' + esc(prev.date) + '</th>' : "") + '<th>Now</th></tr></thead><tbody>' +
-        onList().map(function (f) {
+        catFws(curCat(), true).map(function (f) {
           var a = first.scores[f.id], b = prev && prev !== first ? prev.scores[f.id] : null, n = scoreNow(f.id);
-          return '<tr><td>' + esc(f.short) + '</td><td>' + (a == null ? "-" : a + "%") + '</td>' + (prev && prev !== first ? '<td>' + (b == null ? "-" : b + "%") + '</td>' : "") + '<td><strong>' + n + '%</strong> ' + delta(a, n) + '</td></tr>';
+          return '<tr><td>' + esc(f.short) + (f.id === "gdpr" && curCat() === "ai" ? ' <span class="small muted">(all articles)</span>' : "") + '</td><td>' + (a == null ? "-" : a + "%") + '</td>' + (prev && prev !== first ? '<td>' + (b == null ? "-" : b + "%") + '</td>' : "") + '<td><strong>' + n + '%</strong> ' + delta(a, n) + '</td></tr>';
         }).join("") + '</tbody></table></div><p class="small muted">' + sn.length + ' snapshot' + (sn.length === 1 ? "" : "s") + '. Change shown against the first one.</p>';
     }
     h += '<div class="toolbar"><input type="text" id="snLbl" placeholder="Label, e.g. After workshop" aria-label="Snapshot label"><button class="btn ghost small" id="snGo">Save snapshot</button></div></div>';
@@ -2061,10 +2320,11 @@
   function exportWorkbook() {
     var sum = [["Framework", "Covered", "Partial", "Gap", "Not applicable", "Total", "Score %"]], prev = prevSnapshot();
     if (prev) sum[0].push("Score % on " + prev.date);
-    onList().forEach(function (f) { var s = fwSummary(f.id), r = [f.name, s.covered, s.partial, s.gap, s.na, s.total, fwScore(s)]; if (prev) r.push(prev.scores[f.id] == null ? "" : prev.scores[f.id]); sum.push(r); });
-    var sheets = [{ name: "Summary", rows: sum, widths: [52, 10, 10, 10, 14, 8, 9, 16] },
-      { name: "SoA ISO 27001", rows: rowsOf(exportSoA), widths: [9, 40, 11, 40, 16, 18, 40, 13] }];
-    if (on("iso42001")) sheets.push({ name: "SoA ISO 42001", rows: rowsOf(exportSoA42), widths: [9, 40, 11, 40, 16, 18, 40, 13] });
+    sum[0].splice(1, 0, "Category");
+    byCat().forEach(function (g) { g.fws.forEach(function (f) { var s = fwSummary(f.id), r = [f.name, g.cat.short, s.covered, s.partial, s.gap, s.na, s.total, fwScore(s)]; if (prev) r.push(prev.scores[f.id] == null ? "" : prev.scores[f.id]); sum.push(r); }); });
+    var sheets = [{ name: "Summary", rows: sum, widths: [52, 16, 10, 10, 10, 14, 8, 9, 16] }];
+    if (vis("iso27001")) sheets.push({ name: "SoA ISO 27001", rows: rowsOf(exportSoA), widths: [9, 40, 11, 40, 16, 18, 40, 13] });
+    if (vis("iso42001")) sheets.push({ name: "SoA ISO 42001", rows: rowsOf(exportSoA42), widths: [9, 40, 11, 40, 16, 18, 40, 13] });
     var gaps = []; onList().forEach(function (f) { var r = rowsOf(exportAssessment, f.id); if (!gaps.length) gaps.push(r[0]); gaps = gaps.concat(r.slice(1)); });
     sheets.push({ name: "Gap assessment", rows: gaps, widths: [11, 12, 36, 24, 13, 9, 50, 45, 12, 16, 12, 30, 34, 30] });
     sheets.push({ name: "Actions", rows: rowsOf(exportActions), widths: [44, 40, 18, 12, 12, 12, 12, 30] });
@@ -2084,6 +2344,9 @@
   document.addEventListener("click", function (e) {
     var t = e.target;
     var nav = t.closest(".tabs button"); if (nav) { go(nav.dataset.view); return; }
+    var cb = t.closest("[data-cat]"); if (cb) { setCat(cb.dataset.cat); return; }
+    var ca = t.closest("[data-catadd]"); if (ca) { addCat(ca.dataset.catadd); return; }
+    if (t.closest("#catPick")) { chooseStandards(); return; }
     var gto = t.closest("[data-goto]"); if (gto) { e.preventDefault(); go(gto.dataset.goto); return; }
     if (t.closest("td.cb, th.cb")) return;
     if (t.closest(".inl")) return;
