@@ -313,3 +313,5 @@ input.inl-ow:hover, input.inl-ow:focus { border-color: var(--line); background: 
 .qmiss { color: #8a5300; margin: .2rem 0; }
 .qevrow { margin: .4rem 0; }
 @media screen and (max-width: 640px) { .qdet { grid-template-columns: 1fr; } }
+.gapline { font-size: .78rem; color: var(--bad); margin-top: .2rem; }
+.gaptext { white-space: pre-line; }
