@@ -90,6 +90,16 @@ window.GRC_SOURCES = {
       "fails": 0
     },
     {
+      "id": "aiact",
+      "name": "EU AI Act - Regulation (EU) 2024/1689",
+      "celex": "32024R1689",
+      "url": "https://eur-lex.europa.eu/eli/reg/2024/1689/oj/eng",
+      "status": "pending",
+      "fingerprint": null,
+      "lastChanged": null,
+      "detail": ""
+    },
+    {
       "id": "iso27001",
       "name": "ISO/IEC 27001",
       "iso": "27001",
@@ -142,6 +152,15 @@ window.GRC_SOURCES = {
       "lastChanged": null,
       "detail": "No new relevant announcement via centralbank.cy announcements.",
       "fails": 0
+    },
+    {
+      "id": "nistrmf",
+      "name": "NIST AI RMF 1.0 (NIST AI 100-1)",
+      "url": "https://www.nist.gov/itl/ai-risk-management-framework",
+      "status": "manual",
+      "fingerprint": null,
+      "lastChanged": null,
+      "detail": "Checked by hand: NIST announces revisions of the AI RMF on this page."
     }
   ]
 };
