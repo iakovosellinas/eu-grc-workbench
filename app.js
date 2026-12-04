@@ -176,7 +176,7 @@
     if (!st.length) return { v: "na" };
     var impl = st.filter(function (s) { return s === "impl"; }).length;
     var started = st.filter(function (s) { return s === "impl" || s === "prog"; }).length;
-    if (impl === st.length) return { v: "covered" };
+    if (impl === st.length) return REQ[rid] && REQ[rid].item.beyond ? { v: "partial", capped: true } : { v: "covered" };
     if (started > 0) return { v: "partial" };
     return { v: "gap" };
   }
@@ -889,7 +889,7 @@
       (ap ? '<div class="fwnote small">' + (!ap.known ? "Add your AI systems to the register to see whether this article applies to you." :
         ap.on ? "Applies, according to your AI systems register (indicative), to: " + esc(ap.by.map(function (s) { return s.name; }).join(", ")) + "." :
         "Does not apply to any active system in your AI systems register (indicative), so it counts as not applicable. Set your own assessment if you disagree.") + '</div>' : "") +
-      '<p>Coverage now: <span class="pill s-' + cov.v + '">' + COVTXT[cov.v] + '</span>' + (cov.manual ? ' <span class="small muted">(your assessment)</span>' : cov.reg ? ' <span class="small muted">(from the AI systems register)</span>' : sup.length ? ' <span class="small muted">(calculated from ' + hub + ')</span>' : "") + (cov.capped ? ' <span class="small muted">every linked ISO 42001 item is implemented; confirm the part beyond ISO 42001 to mark it covered</span>' : "") + '</p>' +
+      '<p>Coverage now: <span class="pill s-' + cov.v + '">' + COVTXT[cov.v] + '</span>' + (cov.manual ? ' <span class="small muted">(your assessment)</span>' : cov.reg ? ' <span class="small muted">(from the AI systems register)</span>' : sup.length ? ' <span class="small muted">(calculated from ' + hub + ')</span>' : "") + (cov.capped ? ' <span class="small muted">every linked ' + hub + ' item is implemented; confirm the part beyond ' + hub + ' to mark it covered</span>' : "") + '</p>' +
       (it.beyond ? '<div class="fwnote"><strong>Beyond ' + hub + ':</strong> ' + esc(it.beyond) + ' ' + hub + ' gives evidence but does not cover this. Assess it directly.</div>' : "") +
       '<div class="row2"><div class="field"><label for="rSt">Your assessment</label><select id="rSt"><option value="">' + (sup.length || (ap && ap.known) ? "Use the calculation" : "Not assessed") + '</option>' +
       ["covered", "partial", "gap", "na"].map(function (v) { return '<option value="' + v + '"' + (o.status === v ? " selected" : "") + '>' + (is42 && v === "covered" ? "Implemented" : is42 && v === "partial" ? "In progress" : is42 && v === "gap" ? "Not started" : COVTXT[v]) + '</option>'; }).join("") + '</select></div>' +
@@ -1899,7 +1899,7 @@
     if (fw === "iso27001" || fw === "iso42001") return "Status is taken from each clause and control as recorded in the workbench." + (fw === "iso42001" && catOn("sec") ? " Items not set directly take the status of the ISO 27001 controls linked to them." : "");
     if (AIFW[fw]) return "Coverage is calculated from the status of the ISO 42001 items linked to each requirement, unless the requirement was assessed directly (\"assessed\"). Requirements that ask for more than ISO 42001 need a direct assessment and are shown as partial at most until assessed." +
       (fw === "aiact" ? " Articles that do not apply to any active system in the AI systems register count as not applicable; this applicability is indicative, not legal advice." : "");
-    return "Coverage is calculated from the status of the ISO 27001 controls mapped to each requirement, unless the requirement was assessed directly (\"assessed\"). Requirements with obligations beyond ISO 27001 need a direct assessment.";
+    return "Coverage is calculated from the status of the ISO 27001 controls mapped to each requirement, unless the requirement was assessed directly (\"assessed\"). Requirements with obligations beyond ISO 27001 need a direct assessment and are shown as partial at most until assessed.";
   }
   function renderAssessment() {
     var el = $("#view-assessment");
@@ -2064,12 +2064,16 @@
         '<li><strong>Quick editing:</strong> change status and owner straight in the Controls table; click the number or name to open all details. Tick several controls to bulk edit status, applicability, owner or justification.</li>' +
         '<li><strong>Typical evidence:</strong> each control shows examples of evidence auditors usually ask for, in our own words.</li>' +
         '<li><strong>Owner filter:</strong> Controls, Frameworks and Actions can show only the items of one owner, so each person sees their own work.</li></ul>'],
-      ["quest", "Questionnaire", '<ul>' +
-        '<li>' + D.questions.length + ' questions in plain language, grouped by area. Together they cover every ISO 27001 clause and Annex A control, each exactly once. Each question shows what good looks like and which controls it covers.</li>' +
-        '<li>Answers: <em>Yes</em> sets the controls to Implemented, <em>Partly</em> to In progress, <em>No</em> to Not started, <em>Not applicable</em> excludes them (add the reason later), <em>Not sure</em> changes nothing. Add notes from the discussion.</li>' +
-        '<li>Answers are saved as you go, but controls change only when you press <em>Apply answers to controls</em>. You see how many will change first; statuses you already set are kept unless you choose to overwrite them. Notes are copied to empty Notes fields.</li>' +
-        '<li>Export the answers to CSV as a record of the workshop. They are also included in the Excel workbook and the backup.</li>' +
-        '<li><strong>AI governance has its own questionnaire</strong>: ' + D.aiQuestions.length + ' questions that cover every ISO 42001 clause and Annex A control. Switch to the AI governance category and open Questionnaire from the Dashboard. Applying it sets the ISO 42001 items, and through them the EU AI Act and NIST AI RMF views.</li></ul>'],
+      ["quest", "Questionnaires", '<p>Each category has a questionnaire for its anchor standard, and each framework has its own (DORA, DORA RTS, NIS2, NIS2 IR, GDPR, CBC, EU AI Act). Pick one with the tabs at the top of the Questionnaire page. The EU AI Act questionnaire shows only what applies to your AI systems, based on the register.</p><ul>' +
+        '<li><strong>Anchor questionnaires.</strong> ' + D.questions.length + ' questions cover every ISO 27001 clause and Annex A control; ' + D.aiQuestions.length + ' questions cover every ISO 42001 item. Applying them sets the anchor standard, and the frameworks of the category follow from it.</li>' +
+        '<li><strong>Framework questionnaires</strong> ask about the requirements of one framework and set those requirements directly. After applying, you can choose which ISO controls behind them to update too; nothing changes there without your confirmation, because one requirement often covers only part of a control.</li>' +
+        '<li><strong>What your answer must show.</strong> Every question lists, item by item, what has to be in place for the answer to cover it. Read it before answering: if one point is missing, the answer is Partial, not Yes.</li>' +
+        '<li><strong>Answers.</strong> <em>Yes</em>: it exists, is approved, is applied in practice and you can show evidence. <em>Partial</em>: some of that is missing; set which items are in place and say what is missing. <em>No</em>: it does not exist. <em>Not applicable</em>: it does not apply to you; give the reason. <em>Not sure</em>: changes nothing.</li>' +
+        '<li><strong>Details.</strong> For Yes and Partial, name the document or record and its owner, and when it was approved or last reviewed. The tool shows <em>Add: ...</em> until these are filled in. They are copied to the notes of each item when you apply.</li>' +
+        '<li><strong>Evidence.</strong> <em>Add evidence</em> on a question records it once, linked to all the items the question covers; it then shows on every requirement of the other frameworks that those items support. Keep it simple: the name of the document or record and where it is kept is enough.</li>' +
+        '<li><strong>Nothing changes until you apply.</strong> You see how many items will change first; statuses you already set are kept unless you choose to overwrite them.</li>' +
+        '<li><strong>Example of a good answer</strong> (access rights): Yes · Document: Access Management Procedure v2 · Owner: IT Manager · Reviewed: 2026-09-15 · Evidence: quarterly access review reports Q1-Q3 2026. <strong>Not enough</strong>: "Yes, we review access" with no document, owner or record.</li>' +
+        '<li>Export the answers to CSV as a record of the workshop. They are also in the Excel workbook and the backup.</li></ul>'],
       ["aisys", "AI systems register and the EU AI Act", '<p>The EU AI Act sets obligations by role and by the risk of each AI system. The register (tab <em>AI systems</em>, in the AI governance category) turns that into a list you can work with.</p><ol>' +
         '<li><strong>Add each AI system</strong> you build, use, import or distribute, and each general-purpose AI model you provide. Start with systems that make or support decisions about people, or that people interact with.</li>' +
         '<li><strong>Tick your role</strong>: provider, deployer, importer, distributor or authorised representative. One system can have more than one.</li>' +
@@ -2191,107 +2195,254 @@
   function hasData() { return Object.keys(S.controls).length > 0 || Object.keys(S.reqs).length > 0 || S.risks.length > 0 || S.assets.length > 0 || S.evidence.length > 0 || S.actions.length > 0 || S.aiSystems.length > 0 || Object.keys(S.quest || {}).length > 0; }
 
   /* ---------- Questionnaire ---------- */
-  var QANS = [["yes", "Yes"], ["partly", "Partly"], ["no", "No"], ["na", "Not applicable"], ["unsure", "Not sure"]];
+  var QANS = [["yes", "Yes"], ["partly", "Partial"], ["no", "No"], ["na", "Not applicable"], ["unsure", "Not sure"]];
   var QMAP = { yes: "impl", partly: "prog", no: "none", na: "na" };
-  /* The questionnaire of the current category: ISO 27001 (Security) or ISO 42001 (AI governance). */
+  /* ---------- Questionnaires ----------
+     One per anchor standard (ISO 27001 in Security, ISO 42001 in AI governance) and one per framework.
+     Answers are kept per question; "Apply" writes them to the items the questionnaire covers. */
+  var qsel = {};
+  var QCOV = { impl: "covered", prog: "partial", none: "gap", na: "na" };
+  var QFROM = { covered: "impl", partial: "prog", gap: "none", na: "na" };
+  function qSets(cat) {
+    var out = [];
+    if (cat === "sec" && vis("iso27001")) out.push({ key: "iso27001", label: "ISO 27001", Q: D.questions });
+    if (cat === "ai" && vis("iso42001")) out.push({ key: "iso42001", label: "ISO 42001", Q: D.aiQuestions });
+    catFws(cat).forEach(function (f) { var Q = (D.fwQuestions || {})[f.id]; if (Q && Q.length) out.push({ key: f.id, label: f.short, Q: Q }); });
+    return out;
+  }
   function qSet() {
-    var ai = curCat() === "ai";
-    return { ai: ai, Q: ai ? D.aiQuestions : D.questions, std: ai ? "ISO 42001" : "ISO 27001", key: ai ? "_appliedAi" : "_applied",
-      items: function (q) { return ai ? q.items : q.controls; },
-      st: function (id) { return ai ? { covered: "impl", partial: "prog", gap: "none", na: "na" }[reqCoverage(id).v] : ctlStatus(id); },
-      isSet: function (id) { return ai ? !!(S.reqs[id] || {}).status : isSetCtl(id); },
-      lbl: function (id) { return ai ? REQ[id].item.ref : label(ISO[id]); },
-      chip: function (id) { return ai ? supChip(id) : '<button class="chip" data-ctl="' + esc(id) + '">' + esc(label(ISO[id])) + '</button>'; } };
+    var cat = curCat(), sets = qSets(cat), s = sets.filter(function (x) { return x.key === qsel[cat]; })[0] || sets[0];
+    if (!s) return null;
+    var ctlKind = s.key === "iso27001", anchor = s.key === "iso27001" || s.key === "iso42001";
+    var Q = s.Q, hidden = 0, app = null;
+    if (s.key === "aiact") {
+      app = aiAppMap();
+      if (app.known) Q = Q.filter(function (q) { var keep = q.items.some(function (i) { return app.by[i]; }); if (!keep) hidden++; return keep; });
+      else app = null;
+    }
+    return { key: s.key, sets: sets, Q: Q, hidden: hidden, anchor: anchor, ctl: ctlKind,
+      std: ctlKind ? "ISO 27001" : s.key === "iso42001" ? "ISO 42001" : FW[s.key].short,
+      appliedKey: s.key === "iso27001" ? "_applied" : s.key === "iso42001" ? "_appliedAi" : "_applied_" + s.key,
+      /* AI Act: only the articles that apply per the AI systems register. */
+      items: function (q) { var it = q.controls || q.items; return app ? it.filter(function (i) { return app.by[i]; }) : it; },
+      st: function (id) { return ctlKind ? ctlStatus(id) : QFROM[reqCoverage(id).v]; },
+      isSet: function (id) { return ctlKind ? isSetCtl(id) : !!(S.reqs[id] || {}).status; },
+      lbl: function (id) { return ctlKind ? label(ISO[id]) : REQ[id] ? REQ[id].item.ref : id; },
+      chip: function (id) { return ctlKind ? '<button class="chip" data-ctl="' + esc(id) + '">' + esc(label(ISO[id])) + '</button>' : supChip(id).replace('fw-iso42001', 'fw-' + (REQ[id] ? REQ[id].fw : "")); } };
+  }
+  var QSTEXT = { impl: "Implemented", prog: "In progress", none: "Not started", na: "Not applicable" };
+  /* Details an answer still needs, so that it can stand as evidence of what is in place. */
+  function qMissing(a) {
+    var m = [];
+    if (!a || !a.a) return m;
+    if (a.a === "yes" || a.a === "partly") { if (!a.doc) m.push("document or record"); if (!a.owner) m.push("owner"); }
+    if (a.a === "partly" && !a.gap) m.push("what is missing");
+    if (a.a === "na" && !a.gap) m.push("reason");
+    return m;
+  }
+  function qEvidence(QS, q) {
+    var its = QS.items(q);
+    return S.evidence.filter(function (e) { return e.items.some(function (x) { return its.indexOf(x) >= 0; }); });
+  }
+  function qCard(QS, q, n) {
+    var a = (S.quest || {})[q.id] || {}, its = QS.items(q), now = { impl: 0, prog: 0, none: 0, na: 0 };
+    its.forEach(function (c) { now[QS.st(c)]++; });
+    var miss = qMissing(a), evs = qEvidence(QS, q), per = a.per || {};
+    var h = '<div class="card q" id="q-' + esc(q.id) + '"><p class="qtext"><span class="qn">' + n + '</span>' + esc(q.text) + '</p>' +
+      (q.refs ? '<p class="small muted">Reference: ' + esc(q.refs) + '</p>' : "");
+    var bul = (q.bullets || []).filter(function (b) { return its.indexOf(b[0]) >= 0; });
+    if (bul.length) h += '<div class="qguide"><p class="qgh">What your answer must show</p><ul class="qbul">' + bul.map(function (b) {
+      return '<li><span class="qref">' + esc(QS.lbl(b[0])) + '</span> ' + esc(b[1]) + '</li>'; }).join("") + '</ul></div>';
+    h += '<p class="small qev"><strong>Evidence to keep:</strong> ' + esc((q.ev && q.ev.length ? q.ev.join("; ") : q.good) || "") + '</p>' +
+      '<div class="qans" role="radiogroup" aria-label="Answer to question ' + n + '">' + QANS.map(function (x) {
+        return '<label class="qopt' + (a.a === x[0] ? " on" : "") + '"><input type="radio" name="qa-' + esc(q.id) + '" value="' + x[0] + '" data-q="' + esc(q.id) + '"' + (a.a === x[0] ? " checked" : "") + '> ' + x[1] + '</label>';
+      }).join("") + '</div>';
+    if (a.a === "partly") h += '<div class="qper"><p class="small"><strong>Which parts are in place?</strong> Set each item; they are applied one by one.</p>' + its.map(function (c) {
+      var v = per[c] || "prog";
+      return '<div class="qperrow"><span class="qref">' + esc(QS.lbl(c)) + '</span> <select data-qp="' + esc(q.id) + '" data-it="' + esc(c) + '" aria-label="Status of ' + esc(QS.lbl(c)) + '">' +
+        ["impl", "prog", "none", "na"].map(function (k) { return '<option value="' + k + '"' + (v === k ? " selected" : "") + '>' + QSTEXT[k] + '</option>'; }).join("") + '</select></div>';
+    }).join("") + '</div>';
+    if (a.a && a.a !== "unsure") h += '<div class="qdet">' +
+      '<label>Document or record<input type="text" data-qf="doc" data-qid="' + esc(q.id) + '" value="' + esc(a.doc || "") + '" placeholder="e.g. Access Control Policy v3"></label>' +
+      '<label>Owner<input type="text" data-qf="owner" data-qid="' + esc(q.id) + '" value="' + esc(a.owner || "") + '"></label>' +
+      '<label>Approved or last reviewed<input type="date" data-qf="when" data-qid="' + esc(q.id) + '" value="' + esc(a.when || "") + '"></label>' +
+      (a.a !== "yes" ? '<label class="wide">' + (a.a === "na" ? "Reason it does not apply" : "What is missing") + '<input type="text" data-qf="gap" data-qid="' + esc(q.id) + '" value="' + esc(a.gap || "") + '"></label>' : "") + '</div>' +
+      (miss.length ? '<p class="small qmiss">Add: ' + esc(miss.join(", ")) + '</p>' : "");
+    h += '<textarea class="qnote" data-qn="' + esc(q.id) + '" rows="1" placeholder="Discussion notes (optional)" aria-label="Notes for question ' + n + '">' + esc(a.note || "") + '</textarea>' +
+      '<div class="small qevrow"><strong>Evidence on these items:</strong> ' + (evs.length ? evs.slice(0, 4).map(function (e) { return '<button class="linkish" data-ev="' + esc(e.id) + '">' + esc(e.title) + '</button>'; }).join(", ") + (evs.length > 4 ? " +" + (evs.length - 4) : "") : '<span class="muted">none yet</span>') +
+      ' <button class="btn ghost small" data-qev="' + esc(q.id) + '">Add evidence</button></div>' +
+      '<div class="small muted qcov">Covers ' + its.length + ' item' + (its.length === 1 ? "" : "s") + ': <span class="chips">' + its.map(QS.chip).join("") + '</span>' +
+      ' · now ' + ["impl", "prog", "none", "na"].filter(function (k) { return now[k]; }).map(function (k) { return now[k] + " " + statusText(k).toLowerCase(); }).join(", ") + '</div></div>';
+    return h;
   }
   function renderQuestionnaire() {
-    var el = $("#view-questionnaire"), QS = qSet(), Q = QS.Q, A = S.quest || {};
-    var done = Q.filter(function (q) { return A[q.id] && A[q.id].a; }).length;
-    var h = '<div class="view-head"><div><h1>Questionnaire: ' + esc(CAT[curCat()].short) + '</h1><p>' + Q.length + ' questions in plain language that cover every ' + QS.std + (QS.ai ? ' clause and Annex A control. The EU AI Act and NIST AI RMF views follow from it.' : ' clause and Annex A control.') + ' Use it on your own or in a workshop with people who do not know the standard. Then apply the answers in one step; nothing changes until you do.</p></div>' +
-      '<div class="toolbar"><button class="btn" id="qApply">Apply answers to ' + QS.std + '</button><button class="btn ghost" id="qCsv">Export answers (CSV)</button><button class="btn ghost" id="qClear">Clear answers</button></div></div>' +
-      '<div class="card qprog"><strong id="qDone">' + done + ' of ' + Q.length + ' answered</strong>' + (A[QS.key] ? ' <span class="small muted">Last applied ' + esc(A[QS.key]) + '</span>' : "") +
-      '<div class="bar" role="img" aria-label="' + done + ' of ' + Q.length + ' answered"><span class="b-ok" data-w="' + Math.round(done / Q.length * 100) + '"></span></div>' +
-      '<p class="small muted">Yes = implemented, Partly = in progress, No = not started, Not applicable = excluded (add the reason later), Not sure = no change.</p></div>';
+    var el = $("#view-questionnaire"), QS = qSet(), A = S.quest || {};
+    if (!QS) { el.innerHTML = '<div class="view-head"><div><h1>Questionnaire</h1><p>Turn on a standard or framework in this category to use its questionnaire.</p></div></div>'; return; }
+    var Q = QS.Q, done = Q.filter(function (q) { return A[q.id] && A[q.id].a; }).length;
+    var inc = Q.filter(function (q) { return qMissing(A[q.id]).length; }).length;
+    var h = '<div class="view-head"><div><h1>Questionnaire: ' + esc(QS.std) + '</h1><p>' + Q.length + ' questions in plain language' +
+      (QS.anchor ? ' that cover every ' + QS.std + ' clause and Annex A control' + (QS.key === "iso42001" ? '; the EU AI Act and NIST AI RMF views follow from it.' : '; the frameworks of this category follow from it.') : ' on the requirements of ' + esc(FW[QS.key].name) + '.') +
+      ' Each question lists what your answer must show. Nothing changes until you apply the answers.</p></div>' +
+      '<div class="toolbar"><button class="btn" id="qApply">Apply answers to ' + esc(QS.std) + '</button><button class="btn ghost" id="qCsv">Export answers (CSV)</button><button class="btn ghost" id="qClear">Clear answers</button></div></div>';
+    if (QS.sets.length > 1) h += '<div class="tabs2 qsets" role="tablist" aria-label="Questionnaire">' + QS.sets.map(function (s) {
+      return '<button role="tab" data-qset="' + esc(s.key) + '" aria-selected="' + (s.key === QS.key) + '"' + (s.key === QS.key ? ' class="on"' : "") + '>' + esc(s.label) + '</button>'; }).join("") + '</div>';
+    if (QS.key === "gdpr" && curCat() === "ai") h += '<p class="fwnote small">This is the full GDPR questionnaire, the same as in the Security category; answers are shared. Questions on Art. 5, 13, 14, 22, 25, 28, 30, 35 and 44-49 are the most relevant to AI systems.</p>';
+    if (QS.hidden) h += '<p class="fwnote small">' + QS.hidden + ' question' + (QS.hidden === 1 ? " is" : "s are") + ' hidden because the articles do not apply to any active system in your <a href="#" data-goto="aisystems">AI systems register</a>.</p>';
+    h += '<div class="card qprog"><strong id="qDone">' + done + ' of ' + Q.length + ' answered</strong>' + (inc ? ' <span class="small qmiss">' + inc + ' answer' + (inc === 1 ? " needs" : "s need") + ' details</span>' : "") + (A[QS.appliedKey] ? ' <span class="small muted">Last applied ' + esc(A[QS.appliedKey]) + '</span>' : "") +
+      '<div class="bar" role="img" aria-label="' + done + ' of ' + Q.length + ' answered"><span class="b-ok" data-w="' + (Q.length ? Math.round(done / Q.length * 100) : 0) + '"></span></div>' +
+      '<p class="small"><strong>How to answer.</strong> <strong>Yes</strong>: it exists, is approved, is applied in practice and you can show evidence. <strong>Partial</strong>: some of that is missing; set which parts are in place and say what is missing. ' +
+      '<strong>No</strong>: it does not exist. <strong>Not applicable</strong>: it does not apply to you; give the reason. <strong>Not sure</strong>: changes nothing. ' +
+      'For Yes and Partial, name the document or record and its owner, so that the answer can be checked.</p></div>';
     var area = "", n = 0;
     Q.forEach(function (q) {
       n++;
       if (q.area !== area) { if (area) h += '</div>'; h += '<h2 class="qarea">' + esc(q.area) + '</h2><div class="qlist">'; area = q.area; }
-      var a = A[q.id] || {}, now = { impl: 0, prog: 0, none: 0, na: 0 }, its = QS.items(q);
-      its.forEach(function (c) { now[QS.st(c)]++; });
-      h += '<div class="card q" id="q-' + esc(q.id) + '"><p class="qtext"><span class="qn">' + n + '</span>' + esc(q.text) + '</p>' +
-        '<p class="small muted">What good looks like: ' + esc(q.good) + '</p>' +
-        '<div class="qans" role="radiogroup" aria-label="Answer to question ' + n + '">' + QANS.map(function (x) {
-          return '<label class="qopt' + (a.a === x[0] ? " on" : "") + '"><input type="radio" name="qa-' + esc(q.id) + '" value="' + x[0] + '" data-q="' + esc(q.id) + '"' + (a.a === x[0] ? " checked" : "") + '> ' + x[1] + '</label>';
-        }).join("") + '</div>' +
-        '<textarea class="qnote" data-qn="' + esc(q.id) + '" rows="1" placeholder="Notes from the discussion (optional)" aria-label="Notes for question ' + n + '">' + esc(a.note || "") + '</textarea>' +
-        '<div class="small muted qcov">Covers ' + its.length + ' item' + (its.length === 1 ? "" : "s") + ': <span class="chips">' + its.map(QS.chip).join("") + '</span>' +
-        ' · now ' + ["impl", "prog", "none", "na"].filter(function (k) { return now[k]; }).map(function (k) { return now[k] + " " + statusText(k).toLowerCase(); }).join(", ") + '</div></div>';
+      h += qCard(QS, q, n);
     });
-    h += '</div>';
+    if (area) h += '</div>';
     el.innerHTML = h; setWidths(el);
     el.onchange = qChange;
+    el.onclick = function (e) {
+      var t = e.target.closest("[data-qset],[data-qev]"); if (!t) return;
+      if (t.dataset.qset) { qsel[curCat()] = t.dataset.qset; renderQuestionnaire(); return; }
+      var q = QS.Q.filter(function (x) { return x.id === t.dataset.qev; })[0]; if (!q) return;
+      openEvidence(null, QS.items(q), function () { closePanel(); renderQuestionnaire(); });
+    };
     $("#qApply", el).addEventListener("click", qApplyPanel);
-    $("#qCsv", el).addEventListener("click", function () {
-      var rows = [["Area", "Question", "Answer", "Notes", QS.std + " items", "Answered on"]];
-      Q.forEach(function (q) { var a = (S.quest || {})[q.id] || {}; rows.push([q.area, q.text, a.a ? QANS.filter(function (x) { return x[0] === a.a; })[0][1] : "", a.note || "", QS.items(q).map(QS.lbl).join("; "), a.date || ""]); });
-      download("questionnaire-" + (QS.ai ? "ai-" : "") + stamp() + ".csv", csv(rows));
-    });
+    $("#qCsv", el).addEventListener("click", function () { download("questionnaire-" + QS.key + "-" + stamp() + ".csv", csv(qRows(QS))); });
     $("#qClear", el).addEventListener("click", function () {
-      if (!confirm("Clear the answers and notes of this questionnaire? " + QS.std + " statuses are not changed.")) return;
-      Q.forEach(function (q) { delete S.quest[q.id]; }); delete S.quest[QS.key]; save(); renderQuestionnaire();
+      if (!confirm("Clear the answers and notes of this questionnaire? Statuses already applied are not changed.")) return;
+      var all = QS.sets.filter(function (x) { return x.key === QS.key; })[0];   // incl. questions hidden by the AI register
+      ((all && all.Q) || QS.Q).forEach(function (q) { delete S.quest[q.id]; }); delete S.quest[QS.appliedKey]; save(); renderQuestionnaire();
     });
+  }
+  function qAnsText(a) { var x = QANS.filter(function (y) { return y[0] === (a || {}).a; })[0]; return x ? x[1] : ""; }
+  function qRows(QS) {
+    var rows = [["Area", "Reference", "Question", "Answer", "Document or record", "Owner", "Approved or reviewed", "What is missing / reason", "Per item (Partial)", "Notes", QS.std + " items", "Answered on"]];
+    QS.Q.forEach(function (q) {
+      var a = (S.quest || {})[q.id] || {};
+      rows.push([q.area, q.refs || "", q.text, qAnsText(a), a.doc || "", a.owner || "", a.when || "", a.gap || "",
+        a.a === "partly" ? QS.items(q).map(function (c) { return QS.lbl(c) + ": " + QSTEXT[(a.per || {})[c] || "prog"]; }).join("; ") : "",
+        a.note || "", QS.items(q).map(QS.lbl).join("; "), a.date || ""]);
+    });
+    return rows;
   }
   function qChange(e) {
-    var t = e.target, Q = qSet().Q; S.quest = S.quest || {};
+    var t = e.target, QS = qSet(); if (!QS) return; S.quest = S.quest || {};
+    var qid = t.dataset.q || t.dataset.qp || t.dataset.qid || t.dataset.qn; if (!qid) return;
+    var o = S.quest[qid] || {};
+    if (t.dataset.q) { o.a = t.value; o.date = today(); }
+    else if (t.dataset.qp) { o.per = o.per || {}; o.per[t.dataset.it] = t.value; }
+    else if (t.dataset.qf) o[t.dataset.qf] = t.value.trim().slice(0, 500);
+    else if (t.dataset.qn) o.note = t.value.trim().slice(0, 4000);
+    S.quest[qid] = o; save();
+    var q = QS.Q.filter(function (x) { return x.id === qid; })[0], card = $("#q-" + qid);
+    if (t.dataset.qf && card) {          // keep focus: only refresh the "Add: ..." hint
+      var miss = qMissing(o), mEl = $(".qmiss", card);
+      if (miss.length) { if (!mEl) { mEl = document.createElement("p"); mEl.className = "small qmiss"; $(".qdet", card).insertAdjacentElement("afterend", mEl); } mEl.textContent = "Add: " + miss.join(", "); }
+      else if (mEl) mEl.remove();
+    }
     if (t.dataset.q) {
-      var o = S.quest[t.dataset.q] || {}; o.a = t.value; o.date = today(); S.quest[t.dataset.q] = o; save();
-      $all('input[name="qa-' + t.dataset.q + '"]').forEach(function (r) { r.parentNode.classList.toggle("on", r.checked); });
-      var done = Q.filter(function (q) { return S.quest[q.id] && S.quest[q.id].a; }).length;
+      if (q && card) {
+        card.outerHTML = qCard(QS, q, Number($(".qn", card).textContent));
+        var nr = $('#q-' + qid + ' input[data-q][value="' + t.value + '"]'); if (nr) nr.focus();
+      }
+      var Q = QS.Q, done = Q.filter(function (x) { return S.quest[x.id] && S.quest[x.id].a; }).length;
       $("#qDone").textContent = done + " of " + Q.length + " answered";
       var b = $("#view-questionnaire .qprog .b-ok"); if (b) b.style.width = Math.round(done / Q.length * 100) + "%";
-    } else if (t.dataset.qn) {
-      var o2 = S.quest[t.dataset.qn] || {}; o2.note = t.value.trim().slice(0, 4000); S.quest[t.dataset.qn] = o2; save();
     }
   }
+  /* One entry per item. When several answered questions cover the same item (for example an article asked
+     about in two questions), the weakest answer wins: Not started < In progress < Implemented; Not applicable
+     only when every answer says so. */
+  var QRANK = { none: 0, prog: 1, impl: 2 };
   function qPlan(QS) {
-    var plan = [];
+    var by = {}, order = [];
     QS.Q.forEach(function (q) {
       var a = (S.quest || {})[q.id]; if (!a || !QMAP[a.a]) return;
-      QS.items(q).forEach(function (c) { plan.push({ c: c, to: QMAP[a.a], cur: QS.st(c), set: QS.isSet(c), note: a.note || "" }); });
+      QS.items(q).forEach(function (c) {
+        var to = a.a === "partly" ? ((a.per || {})[c] || "prog") : QMAP[a.a];
+        var p = by[c];
+        if (!p) { by[c] = { c: c, to: to, cur: QS.st(c), set: QS.isSet(c), note: a.note || "", a: a, q: q }; order.push(c); return; }
+        if (p.to === "na" || (to !== "na" && QRANK[to] < QRANK[p.to])) { p.to = to; p.a = a; p.q = q; p.note = a.note || p.note; }
+      });
     });
-    return plan;
+    return order.map(function (c) { return by[c]; });
   }
   function qApplyPanel() {
-    var QS = qSet(), plan = qPlan(QS);
-    if (!plan.length) { toast("Answer at least one question with Yes, Partly, No or Not applicable"); return; }
+    var QS = qSet(); if (!QS) return;
+    var plan = qPlan(QS);
+    if (!plan.length) { toast("Answer at least one question with Yes, Partial, No or Not applicable"); return; }
     var change = plan.filter(function (p) { return p.cur !== p.to; });
     var clash = change.filter(function (p) { return p.set; });
+    var inc = QS.Q.filter(function (q) { return qMissing((S.quest || {})[q.id]).length; }).length;
     var by = { impl: 0, prog: 0, none: 0, na: 0 }; change.forEach(function (p) { by[p.to]++; });
     openPanel("Apply answers to " + QS.std, '<p>' + change.length + ' of ' + plan.length + ' answered items would change: ' +
-      ["impl", "prog", "none", "na"].filter(function (k) { return by[k]; }).map(function (k) { return by[k] + " to " + statusText(k).toLowerCase(); }).join(", ") + '.</p>' +
-      (clash.length ? '<div class="fwnote">' + clash.length + ' of them already have a status set (' + clash.slice(0, 8).map(function (p) { return QS.lbl(p.c) + " " + statusText(p.cur).toLowerCase(); }).join(", ") + (clash.length > 8 ? ", ..." : "") + ').</div>' +
+      ["impl", "prog", "none", "na"].filter(function (k) { return by[k]; }).map(function (k) { return by[k] + " to " + (QS.ctl ? statusText(k) : COVTXT[QCOV[k]]).toLowerCase(); }).join(", ") + '.</p>' +
+      (inc ? '<div class="fwnote small">' + inc + ' answer' + (inc === 1 ? " is" : "s are") + ' missing details (document, owner or what is missing). You can apply now and add them later.</div>' : "") +
+      (clash.length ? '<div class="fwnote">' + clash.length + ' of them already have a status set (' + clash.slice(0, 8).map(function (p) { return QS.lbl(p.c) + " " + QSTEXT[p.cur].toLowerCase(); }).join(", ") + (clash.length > 8 ? ", ..." : "") + ').</div>' +
         '<label class="check"><input type="checkbox" id="qOver"> Overwrite statuses already set</label>' : "") +
-      '<p class="small muted">Notes are copied to an item only where its Notes field is empty. Items marked Not applicable get a placeholder justification that you should replace.</p>' +
+      '<p class="small muted">The document, owner and what is missing are copied to an item\'s notes where they are empty. Items marked Not applicable get the reason you gave as justification.' +
+      (QS.anchor ? "" : ' After applying, you can choose which ISO controls behind these requirements to update; nothing changes there without your confirmation.') + '</p>' +
       '<div class="toolbar"><button class="btn" id="qGo"' + (change.length ? "" : " disabled") + '>Apply</button><button class="btn ghost" id="qNo">Cancel</button></div>', function (body) {
       $("#qNo", body).addEventListener("click", closePanel);
       $("#qGo", body).addEventListener("click", function () {
-        var over = $("#qOver", body) ? $("#qOver", body).checked : true, n = 0;
+        var over = $("#qOver", body) ? $("#qOver", body).checked : true, n = 0, touched = [];
         plan.forEach(function (p) {
-          if (QS.ai) {
+          var a = p.a, why = a.gap || "", detail = [a.doc ? "Document: " + a.doc : "", a.owner ? "Owner: " + a.owner : "", a.when ? "Approved or reviewed: " + a.when : "", a.gap && a.a !== "na" ? "Missing: " + a.gap : ""].filter(Boolean).join("; ");
+          var noteTxt = [detail, p.note].filter(Boolean).join(" | ");
+          if (!QS.ctl) {
             var o = S.reqs[p.c] || {};
-            if (p.note && !o.note) setReq(p.c, "note", "Questionnaire: " + p.note);
+            if (noteTxt && !o.note) setReq(p.c, "note", "Questionnaire: " + noteTxt);
+            if (a.owner && !o.owner) setReq(p.c, "owner", a.owner);
             if (p.cur === p.to || (p.set && !over)) return;
-            setReq(p.c, "status", { impl: "covered", prog: "partial", none: "gap", na: "na" }[p.to]);
-            if (p.to === "na" && !(S.reqs[p.c] || {}).justification) setReq(p.c, "justification", "Not applicable (questionnaire answer); add the reason.");
-            n++; return;
+            setReq(p.c, "status", QCOV[p.to]);
+            if (p.to === "na" && !(S.reqs[p.c] || {}).justification) setReq(p.c, "justification", why || "Not applicable (questionnaire answer); add the reason.");
+            n++; touched.push(p); return;
           }
           var r = ctl(p.c);
-          if (p.note && !r.notes) r.notes = "Questionnaire: " + p.note;
+          if (noteTxt && !r.notes) r.notes = "Questionnaire: " + noteTxt;
+          if (a.owner && !r.owner) r.owner = a.owner;
           if (p.cur === p.to || (p.set && !over)) return;
-          if (p.to === "na") { r.applicable = false; if (!r.justification) r.justification = "Not applicable (questionnaire answer); add the reason."; }
+          if (p.to === "na") { r.applicable = false; if (!r.justification) r.justification = why || "Not applicable (questionnaire answer); add the reason."; }
           else { r.applicable = true; r.status = p.to; }
           n++;
         });
-        S.quest[QS.key] = today(); save(); closePanel(); toast(n + " " + QS.std + " item" + (n === 1 ? "" : "s") + " updated"); render(current);
+        S.quest[QS.appliedKey] = today(); save(); toast(n + " " + QS.std + " item" + (n === 1 ? "" : "s") + " updated");
+        if (!QS.anchor && touched.length) { qIsoSuggest(QS, touched); return; }
+        closePanel(); render(current);
+      });
+    });
+  }
+  /* After a framework questionnaire: propose updating the ISO items behind the requirements. Never automatic. */
+  function qIsoSuggest(QS, touched) {
+    var byIso = {};
+    touched.forEach(function (p) {
+      if (p.to === "na") return;
+      supIds(p.c).forEach(function (c) { (byIso[c] = byIso[c] || []).push(p); });
+    });
+    var rows = Object.keys(byIso).filter(function (c) { var st = supSt(c); return st !== "na" && st !== "impl" && byIso[c].some(function (p) { return p.to === "impl" || p.to === "prog"; }); });
+    if (!rows.length) { closePanel(); render(current); return; }
+    var hubN = hubOf(touched[0].c);
+    var h = '<p>The requirements you just updated rely on these ' + hubN + ' items. Do you want to update them too? Their status then flows to every other framework they support.</p>' +
+      '<p class="small muted">A requirement often covers only part of an ISO control, so nothing is ticked: tick only what is really in place for the whole control.</p><ul class="maplist">' +
+      rows.map(function (c) {
+        var ps = byIso[c], allOk = ps.every(function (p) { return p.to === "impl"; }), sug = allOk ? "impl" : ps.some(function (p) { return p.to === "impl" || p.to === "prog"; }) ? "prog" : "";
+        if (!sug) return "";
+        return '<li><label class="check"><input type="checkbox" value="' + esc(c) + '"> <strong>' + esc(supLbl(c)) + '</strong> ' + esc(supName(c)) + ' <span class="pill s-' + supSt(c) + '">' + statusText(supSt(c)) + '</span></label> ' +
+          '<select data-to="' + esc(c) + '" aria-label="New status for ' + esc(supLbl(c)) + '"><option value="impl"' + (sug === "impl" ? " selected" : "") + '>Implemented</option><option value="prog"' + (sug === "prog" ? " selected" : "") + '>In progress</option></select>' +
+          '<div class="small muted">From: ' + esc(ps.map(function (p) { return QS.lbl(p.c); }).filter(function (x, i, arr) { return arr.indexOf(x) === i; }).join(", ")) + '</div></li>';
+      }).join("") + '</ul><div class="toolbar"><button class="btn" id="qiApply">Update selected</button><button class="btn ghost" id="qiSkip">Skip</button></div>';
+    openPanel("Update " + hubN + " too?", h, function (body) {
+      $("#qiSkip", body).addEventListener("click", function () { closePanel(); render(current); });
+      $("#qiApply", body).addEventListener("click", function () {
+        var picked = $all("input:checked", body).map(function (x) { return x.value; });
+        picked.forEach(function (c) {
+          var to = $('select[data-to="' + c + '"]', body).value;
+          if (ISO[c]) { var r = ctl(c); r.applicable = true; r.status = to; }
+          else setReq(c, "status", QCOV[to]);
+        });
+        save(); closePanel(); render(current); toast(picked.length + " " + hubN + " item" + (picked.length === 1 ? "" : "s") + " updated");
       });
     });
   }
@@ -2676,13 +2827,18 @@
     sheets.push({ name: "Actions", rows: rowsOf(exportActions), widths: [44, 40, 18, 12, 12, 12, 12, 30] });
     sheets.push({ name: "Risks", rows: rowsOf(exportRisks), widths: [36, 30, 24, 24, 10, 10, 8, 10, 12, 24, 18, 12, 10] });
     sheets.push({ name: "Evidence", rows: rowsOf(exportEvidence), widths: [40, 34, 18, 13, 13, 40] });
-    [[D.questions, "Questionnaire", "ISO 27001 items", function (x) { return x.controls.map(function (c) { return label(ISO[c]); }); }],
-     [D.aiQuestions, "AI questionnaire", "ISO 42001 items", function (x) { return x.items.map(function (c) { return REQ[c].item.ref; }); }]].forEach(function (QQ) {
-      if (!QQ[0].some(function (x) { return S.quest[x.id] && S.quest[x.id].a; })) return;
-      var q = [["Area", "Question", "Answer", "Notes", QQ[2], "Answered on"]];
-      QQ[0].forEach(function (x) { var a = S.quest[x.id] || {}; q.push([x.area, x.text, a.a ? QANS.filter(function (y) { return y[0] === a.a; })[0][1] : "", a.note || "", QQ[3](x).join("; "), a.date || ""]); });
-      sheets.push({ name: QQ[1], rows: q, widths: [16, 70, 13, 40, 30, 12] });
-    });
+    var savedSel = JSON.stringify(qsel), savedCat = S.cat, doneSets = {};
+    try {
+      catList().forEach(function (c) {
+        S.cat = c.id;
+        qSets(c.id).forEach(function (st) {
+          if (doneSets[st.key]) return;      // GDPR is in both categories: one sheet only
+          if (!st.Q.some(function (x) { return S.quest[x.id] && S.quest[x.id].a; })) return;
+          qsel[c.id] = st.key; var QS = qSet();
+          if (QS && QS.key === st.key) { doneSets[st.key] = true; sheets.push({ name: ("Q " + st.label).slice(0, 31), rows: qRows(QS), widths: [16, 14, 60, 11, 26, 16, 12, 30, 30, 30, 24, 12] }); }
+        });
+      });
+    } finally { S.cat = savedCat; qsel = JSON.parse(savedSel); }
     if (S.aiSystems.length) sheets.push({ name: "AI systems", rows: rowsOf(exportAiSystems), widths: [28, 34, 16, 24, 10, 18, 20, 30, 26, 34, 20, 12, 12, 12, 40] });
     sheets.push({ name: "Notice", rows: [["Notice"], [NOTICE.replace(/^Notice: /, "")], ["Organisation: " + (S.org || projName()) + ". Exported " + today() + " from EU GRC Workbench " + D.version + "."]], widths: [120] });
     downloadBlob("eu-grc-workbench-" + stamp() + ".xlsx", xlsxBlob(sheets));
