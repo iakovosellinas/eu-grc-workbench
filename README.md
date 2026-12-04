@@ -1,12 +1,20 @@
 # EU GRC Workbench
 
-A free, browser-only GRC tool for organisations in the EU. ISO/IEC 27001:2022 is the anchor, mapped to:
+A free, browser-only GRC tool for organisations in the EU, in two categories.
+
+**Information security & resilience.** ISO/IEC 27001:2022 is the anchor, mapped to:
 
 - **DORA** (Regulation (EU) 2022/2554) and its **RTS on ICT risk management** (Delegated Regulation (EU) 2024/1774)
 - **NIS2** (Directive (EU) 2022/2555) and its **Implementing Regulation (EU) 2024/2690**
 - **GDPR** (Regulation (EU) 2016/679)
 - **Central Bank of Cyprus** Directive on the Internal Governance of Credit Institutions (ICT-relevant paragraphs)
-- **ISO/IEC 42001:2023** (AI management system)
+
+**AI governance.** ISO/IEC 42001:2023 (AI management system) is the anchor, linked to:
+
+- the **EU AI Act** (Regulation (EU) 2024/1689, consolidated text of 27 July 2026 with the dates of Regulation (EU) 2026/1744)
+- the **NIST AI Risk Management Framework 1.0** (all 72 subcategories)
+- the AI-relevant **GDPR** articles (one shared record with the security category)
+- a **register of AI systems** with an indicative AI Act classification, the articles and dates that apply to each system, impact assessments and AI risks
 
 Record each control once (status, owner, evidence, applicability) and see the coverage of every framework, open gaps, risks, assets and KPIs. Export a Statement of Applicability, gap reports, the risk register and the full mapping table as CSV for Excel.
 
@@ -28,18 +36,20 @@ A full user manual is in the **Guide** tab of the tool.
 - **Actions:** owners and due dates, created from any gap, control or requirement, or in bulk for all gaps of a framework.
 - **Risks and assets:** 5x5 risk register with heat map, asset inventory with CIA ratings and DORA critical-function flag.
 - **Dashboard, KPIs and a one-page board report** (print or PDF).
-- **Two categories:** Information security & resilience (anchor ISO 27001: DORA, DORA RTS, NIS2, NIS2 IR, GDPR, CBC) and AI governance (anchor ISO 42001, with the AI-relevant GDPR articles). Switch at the top; *Choose standards* sets what each project covers. GDPR is one record shown in both.
-- **Questionnaire:** 33 plain-language questions that cover every ISO 27001 clause and control, for self-assessment or workshops; answers are applied to the controls in one step.
+- **Two categories:** Information security & resilience (anchor ISO 27001: DORA, DORA RTS, NIS2, NIS2 IR, GDPR, CBC) and AI governance (anchor ISO 42001: EU AI Act, NIST AI RMF, the AI-relevant GDPR articles). Switch at the top; *Choose standards* sets what each project covers. GDPR is one record shown in both.
+- **AI systems register:** for each AI system or general-purpose AI model, your role (provider, deployer, importer, distributor, authorised representative) and a classification helper (prohibited practices, Annex I, Annex III with the Art. 6(3) exception, transparency). You get an indicative class, the key date and the AI Act articles that apply; the AI Act view keeps only those. Fields for the impact assessment follow Art. 27(1) where a fundamental rights impact assessment is required. Indicative, not legal advice.
+- **AI Act coverage from ISO 42001:** AI Act articles and NIST subcategories take their coverage from the linked ISO 42001 items; AI Act articles with legal specifics stay partial until you assess them directly.
+- **Questionnaires:** 33 plain-language questions that cover every ISO 27001 clause and control, and 17 that cover every ISO 42001 item, for self-assessment or workshops; answers are applied in one step.
 - **Quick editing** of status and owner in the controls table, an owner filter, typical evidence examples, a Next steps list and progress snapshots.
 - **Gap assessment report per framework** (print, PDF, Word .docx or CSV): executive summary, coverage by area, key findings, a detailed table with gap / finding, recommendation, owner and target date, remediation plan, and method. Findings you leave empty are generated from your data and marked auto.
-- **Excel workbook (.xlsx)** with summary, SoA, gap assessment, actions, risks, evidence and questionnaire in one file.
+- **Excel workbook (.xlsx)** with summary, SoA, gap assessment, actions, risks, evidence, questionnaires and the AI systems register in one file.
 - **Backups:** full backup of all projects, a reminder when the last one is old, and auto-save to a file in Chrome and Edge.
 - **Search** across controls, articles, evidence, actions, risks and assets (press `/`).
-- **Exports** to Excel (CSV): SoA, ISO 42001 SoA, gap reports, evidence register, actions, risk register, mapping table. JSON backup and restore. Fictional demo company.
+- **Exports** to Excel (CSV): SoA, ISO 42001 SoA, gap reports, evidence register, actions, risk register, AI systems register, mapping table. JSON backup and restore. Fictional demo company.
 
 ## Keeping up to date
 
-`.github/workflows/check-sources.yml` runs every Monday. `tools/check_sources.py` asks the EU Publications Office (Cellar SPARQL, with the EUR-Lex page as fallback) for amending acts, corrigenda and consolidated versions of each EU act, and checks iso.org for new editions or amendments of ISO 27001 and ISO 42001. Results go to `sources.js` (shown in the app under *About*). When something changes, the workflow opens an issue. Mappings are never changed automatically: an amendment has to be read before a mapping can be trusted. After review, update `data.js` (including `version` and `changelog`) and set the source's status back to `unchanged`. Users see a short "what changed" note the next time they open the tool; their own data is untouched.
+`.github/workflows/check-sources.yml` runs every Monday. `tools/check_sources.py` asks the EU Publications Office (Cellar SPARQL, with the EUR-Lex page as fallback) for amending acts, corrigenda and consolidated versions of each EU act, and checks iso.org for new editions or amendments of ISO 27001 and ISO 42001. The EU AI Act is monitored like the other EU acts; the NIST AI RMF is checked by hand. Results go to `sources.js` (shown in the app under *About*). When something changes, the workflow opens an issue. Mappings are never changed automatically: an amendment has to be read before a mapping can be trusted. After review, update `data.js` (including `version` and `changelog`) and set the source's status back to `unchanged`. Users see a short "what changed" note the next time they open the tool; their own data is untouched.
 
 For the Central Bank of Cyprus, the script watches the announcements page and opens an issue for each new announcement about directives, circulars, governance, ICT, outsourcing or cyber topics (English and Greek keywords).
 
