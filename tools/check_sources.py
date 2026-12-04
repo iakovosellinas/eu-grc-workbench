@@ -4,7 +4,8 @@ Weekly source monitor for the EU GRC Workbench.
 
 For each source in sources.js it builds a fingerprint of what is currently
 published (EU acts: amending acts, corrigenda and consolidated versions on
-EUR-Lex; ISO standards: editions, amendments and status on iso.org).
+EUR-Lex; ISO standards: editions, amendments and status on iso.org; NIST AI RMF:
+the text of every Core subcategory on airc.nist.gov and the revision news on nist.gov).
 When a fingerprint changes, the source is marked "changed" and listed in
 changes.md so the GitHub workflow can open an issue for review.
 
@@ -158,6 +159,62 @@ def check_cbc(item, get=http_get):
     return hits, "centralbank.cy announcements"
 
 
+# ---------- NIST AI RMF ----------
+
+NIST_SUB = re.compile(r"^(Govern|Map|Measure|Manage)\s*(\d+)\.(\d+)\s*:\s*(.+)$", re.I)
+NIST_NEWS = re.compile(r"revis|draft|AI RMF\s*\d+\.\d+|AI\s*100-1", re.I)
+
+
+def html_text(fragment):
+    import html as _html
+    return re.sub(r"\s+", " ", _html.unescape(re.sub(r"<[^>]+>", " ", fragment))).strip()
+
+
+def nist_core(html):
+    """One entry per Core subcategory: its reference and a hash of its official text."""
+    import hashlib
+    out = {}
+    for cell in re.findall(r"<t[hd][^>]*>([\s\S]*?)</t[hd]>", html, re.I):
+        m = NIST_SUB.match(html_text(cell))
+        if m:
+            ref = "%s %s.%s" % (m.group(1).upper(), m.group(2), m.group(3))
+            out[ref] = hashlib.sha256(m.group(4).encode("utf-8")).hexdigest()[:12]
+    return out
+
+
+def nist_news(html):
+    """Sentences on the NIST AI RMF page that mention a revision, a draft or a version."""
+    body = re.sub(r"<(script|style)[\s\S]*?</\1>", " ", html, flags=re.I)
+    sents = re.split(r"(?<=[.!?])\s+", html_text(body))
+    return sorted({s[:200] for s in sents if NIST_NEWS.search(s)})
+
+
+def check_nist(item, get=http_get):
+    core = None
+    for g in ((get,) if get is not http_get else (http_get, browser_get)):
+        try:
+            core = nist_core(g(item["url"]))
+            if core:
+                break
+        except Exception:  # noqa: BLE001 - try the next way, report below
+            core = None
+    if not core or len(core) < 60:
+        raise ValueError("Core subcategories not found on %s (page layout changed or blocked)" % item["url"])
+    fp = ["core: %s #%s" % (k, v) for k, v in sorted(core.items())]
+    if item.get("page"):
+        page = None
+        for g in ((get,) if get is not http_get else (http_get, browser_get)):
+            try:
+                page = g(item["page"])
+                break
+            except Exception:  # noqa: BLE001
+                page = None
+        if page is None:
+            raise RuntimeError("cannot read %s" % item["page"])
+        fp += ["news: " + s for s in nist_news(page)]
+    return fp, "airc.nist.gov (%d subcategories) and nist.gov" % len(core)
+
+
 # ---------- Run ----------
 
 def run(path, get=http_get, today=None):
@@ -174,6 +231,8 @@ def run(path, get=http_get, today=None):
                 fp, how = check_iso(it, get)
             elif it.get("watch") == "cbc-announcements":
                 fp, how = check_cbc(it, get)
+            elif it.get("watch") == "nist-airmf":
+                fp, how = check_nist(it, get)
             else:
                 continue
         except Exception as e:  # noqa: BLE001
