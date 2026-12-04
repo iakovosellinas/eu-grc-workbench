@@ -37,7 +37,9 @@ How we read "non-commercial", to make it clear:
 
 ISO/IEC 27001 and ISO/IEC 42001 are copyrighted by ISO and IEC. The workbench uses only clause
 and control numbers with their official short titles, for identification. It contains no text
-of the standards. EU acts are cited from EUR-Lex. Central Bank of Cyprus material is summarised
+of the standards. EU acts are cited from EUR-Lex. The NIST AI RMF subcategory text is quoted from
+NIST AI 100-1, a work of the U.S. Government; the short titles and the links to ISO/IEC 42001 are
+the author's own judgement. Central Bank of Cyprus material is summarised
 in English and is not an official translation.
 
 This tool is not legal advice or an audit opinion. Nothing here is legal advice either.
