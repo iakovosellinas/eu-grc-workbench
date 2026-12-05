@@ -387,3 +387,9 @@ dl.gloss dt.flash, dl.gloss dt.flash + dd { background: var(--tint); }
 }
 .qex { margin: .2rem 0 .6rem; } .qex summary { cursor: pointer; color: var(--accent); font-weight: 600; } .qex p { margin: .35rem 0; }
 @media screen and (max-width: 720px) { .menucur { max-width: 9rem; } }
+/* Questionnaire groups (1.19) */
+details.qgrp { margin: .6rem 0; border: 1px solid var(--line); border-radius: var(--radius); background: #fff; }
+details.qgrp > summary { cursor: pointer; padding: .7rem .9rem; display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
+details.qgrp > summary .qarea { font-size: 1.05rem; font-weight: 700; }
+details.qgrp > .toolbar, details.qgrp > .qlist { padding: 0 .9rem .6rem; }
+.qtools { margin-top: .6rem; }
