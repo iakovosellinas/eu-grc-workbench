@@ -315,3 +315,6 @@ input.inl-ow:hover, input.inl-ow:focus { border-color: var(--line); background: 
 @media screen and (max-width: 640px) { .qdet { grid-template-columns: 1fr; } }
 .gapline { font-size: .78rem; color: var(--bad); margin-top: .2rem; }
 .gaptext { white-space: pre-line; }
+.profcard summary { cursor: pointer; }
+.profgrid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: .8rem; margin: .6rem 0; }
+.profgrid .field { display: flex; flex-direction: column; gap: .25rem; }
