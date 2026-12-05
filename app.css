@@ -326,3 +326,19 @@ input.inl-ow:hover, input.inl-ow:focus { border-color: var(--line); background: 
 .qreusel { margin: .3rem 0 .6rem; padding-left: 1.1rem; }
 .qreusecard details { margin-top: .5rem; }
 .qreusecard details ul { margin: .3rem 0; padding-left: 1.1rem; }
+/* Guided path (1.15) */
+.pathcard summary { cursor: pointer; }
+.pathcard .bar { margin: .6rem 0 .4rem; }
+.path { list-style: none; padding: 0; margin: .4rem 0 .6rem; }
+.path li { display: flex; gap: .7rem; padding: .55rem 0; border-bottom: 1px dashed var(--line); }
+.path li:last-child { border-bottom: 0; }
+.path li p { margin: .2rem 0 .35rem; }
+.pmark { flex: none; width: 1.7rem; height: 1.7rem; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; font-weight: 700; font-size: .85rem; border: 1.5px solid var(--line); color: var(--muted); }
+.path li.done .pmark { background: var(--ok-bg); border-color: var(--ok); color: var(--ok); }
+.path li.now .pmark { background: var(--gold); border-color: var(--gold); color: #1d2b45; }
+.path li.now { background: var(--tint); margin: 0 -.6rem; padding: .55rem .6rem; border-radius: 6px; }
+.profgrid .pfield label { display: flex; flex-direction: column; gap: .25rem; }
+.profgrid .pfield details summary { cursor: pointer; }
+dl.gloss dt { font-weight: 700; margin-top: .8rem; scroll-margin-top: 5rem; }
+dl.gloss dd { margin: .15rem 0 0; }
+dl.gloss dt.flash, dl.gloss dt.flash + dd { background: var(--tint); }

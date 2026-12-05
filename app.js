@@ -72,6 +72,7 @@
     st.org = String(st.org || ""); st.scope = String(st.scope || "");
     if (!st.quest || typeof st.quest !== "object" || Array.isArray(st.quest)) st.quest = {};
     if (!Array.isArray(st.snapshots)) st.snapshots = [];
+    if (!st.reported || typeof st.reported !== "object" || Array.isArray(st.reported)) st.reported = {};
     return st;
   }
   var META = load(META_KEY, null);
@@ -456,6 +457,7 @@
       '<p>' + (S.scope ? esc(S.scope) : (isAi ? "Status of ISO 42001 and coverage of the AI governance frameworks, based on what you record under Controls." : "Implementation status of ISO 27001 and coverage of each framework, based on what you record under Controls.")) + '</p>' +
       '<p class="small"><span class="catchip">' + esc(CAT[cat].name) + '</span></p></div>' +
       '<div class="toolbar">' + (isAi ? '<button class="btn ghost" data-goto="aisystems">AI systems</button>' : "") + '<button class="btn ghost" data-goto="questionnaire">Questionnaire</button><button class="btn ghost" id="catPick2">Choose standards</button><button class="btn ghost" id="openWiz">Setup wizard</button><button class="btn ghost" id="editOrg">Organisation and scope</button></div></div>';
+    h += pathCard();
     if (empty && isAi) {
       h += '<div class="card fwnote"><strong>Start here.</strong> 1. List your AI systems in the <a href="#" data-goto="aisystems">AI systems register</a>: you get an indicative AI Act classification and the articles that apply to you. ' +
         '2. Set the status of each ISO 42001 control under <a href="#" data-goto="controls">Controls</a>, or answer the <a href="#" data-goto="questionnaire">questionnaire</a> (' + D.aiQuestions.length + ' questions); the EU AI Act and NIST AI RMF views build on it. ' +
@@ -606,7 +608,7 @@
       $("#csSave", body).addEventListener("click", function () {
         var e = readPicker(body); Object.keys(e).forEach(function (k) { S.enabled[k] = e[k]; });
         if (!catOn(S.cat)) S.cat = curCat();
-        save(); closePanel(); render(current); toast("Standards saved");
+        S.chosen = true; save(); closePanel(); render(current); toast("Standards saved");
       });
     });
   }
@@ -864,9 +866,11 @@
   function profCard(pfr) {
     var d = pfr.def, v = profVals(pfr.key), n = profAnswered(pfr.key), open = n < d.fields.length;
     return '<details class="card profcard"' + (open ? " open" : "") + '><summary><strong>' + esc(d.title) + '</strong> <span class="small muted">' + n + ' of ' + d.fields.length + ' answered' + (open ? " (unanswered questions exclude nothing)" : "") + '</span></summary>' +
-      '<p class="small">' + esc(d.intro) + '</p><div class="profgrid">' + d.fields.map(function (fl) {
-        return '<label class="field"><span>' + esc(fl.label) + '</span><select data-prof="' + esc(pfr.key) + '" data-pf="' + esc(fl.id) + '"><option value="">Not answered</option>' +
-          fl.options.map(function (o) { return '<option value="' + esc(o[0]) + '"' + (v[fl.id] === o[0] ? " selected" : "") + '>' + esc(o[1]) + '</option>'; }).join("") + '</select><span class="small muted">' + esc(fl.help) + '</span></label>';
+      '<p class="small">' + esc(d.intro) + ' Not sure? Leave a question unanswered: nothing is excluded until you answer. <a href="#" data-gloss="profile">What is a profile?</a></p><div class="profgrid">' + d.fields.map(function (fl) {
+        /* Plain question first; the legal label and the full detail stay one click away. */
+        return '<div class="field pfield"><label><span>' + esc(fl.ask || fl.label) + (fl.ask ? ' <span class="small muted">(' + esc(fl.label) + ')</span>' : "") + '</span><select data-prof="' + esc(pfr.key) + '" data-pf="' + esc(fl.id) + '"><option value="">Not answered</option>' +
+          fl.options.map(function (o) { return '<option value="' + esc(o[0]) + '"' + (v[fl.id] === o[0] ? " selected" : "") + '>' + esc(o[1]) + '</option>'; }).join("") + '</select></label>' +
+          (fl.hint ? '<span class="small">' + esc(fl.hint) + (fl.gloss ? ' <a href="#" data-gloss="' + esc(fl.gloss) + '">What is this?</a>' : "") + '</span><details class="small muted"><summary>Legal detail</summary>' + esc(fl.help) + '</details>' : '<span class="small muted">' + esc(fl.help) + '</span>') + '</div>';
       }).join("") + '</div>' + ((D.infoOnly || {})[activeFw] ? '<p class="small muted">' + esc(D.infoOnly[activeFw]) + '</p>' : "") + '</details>';
   }
   function renderFrameworks() {
@@ -2030,7 +2034,7 @@
     return { t: "Assess " + (it.ref || it.id) + " directly, document how it is met and plan the missing measures.", auto: true };
   }
   function fwScore(s2) { var t = s2.total - s2.na || 1; return Math.round((s2.covered + s2.partial / 2) / t * 100); }
-  function openAssessment(fw) { assessFw = fw; go("assessment"); }
+  function openAssessment(fw) { assessFw = fw; S.reported = S.reported || {}; S.reported[fw] = today(); save(); go("assessment"); }
   function assessData(fw) {
     var items = itemsOf(fw), sum = fwSummary(fw);
     var rows = items.map(function (it) { return { it: it, cov: itemCov(fw, it), o: itemRec(fw, it) }; });
@@ -2218,12 +2222,47 @@
   function renderGuide() {
     var g = [
       ["start", "Getting started", '<ol>' +
+        '<li><strong>Follow the path.</strong> The card <em>Your path to a complete gap assessment</em> on the Dashboard shows each step, what is done and what to do now. Unknown term? See the <a href="#" data-gloss="">Glossary</a>.</li>' +
         '<li><strong>Create a project</strong> for each organisation or certification scope: open the <em>Project</em> selector at the top right and choose <em>+ New project</em>. You can start empty or with the demo company. <em>Manage projects</em> in the same list renames, duplicates or deletes them.</li>' +
         '<li><strong>Choose what the project covers.</strong> Run the setup wizard (Dashboard) or press <em>Choose standards</em> at the top. Pick one or both categories, <em>Information security &amp; resilience</em> and <em>AI governance</em>, and the frameworks inside each. You can change this at any time; data of a category you switch off is kept.</li>' +
         '<li><strong>Fill in the anchor list of the category</strong> under Controls: ISO 27001 for Security (or answer the <a href="#" data-goto="questionnaire">questionnaire</a>, ' + D.questions.length + ' plain-language questions), ISO 42001 for AI governance. Already have a Statement of Applicability? Import it from Reports &amp; data.</li>' +
         '<li><strong>Look at each framework</strong> (Frameworks). Coverage is calculated for you. Assess directly what ISO 27001 does not cover, such as the DORA register of information.</li>' +
         '<li><strong>Record evidence and actions</strong>, then add risks and assets.</li>' +
         '<li><strong>Report</strong>: gap assessment reports per framework, the board report, the Statement of Applicability and the registers. See <a href="#" data-sec="g-reports">What each report contains</a>.</li></ol>'],
+      ["glossary", "Glossary", '<p>Short explanations of the terms used in the tool. Article numbers point to the official text; the wording here is ours.</p><dl class="gloss">' +
+        '<dt id="gl-gap">Gap assessment</dt><dd>A comparison of what your organisation does today with what a standard or law requires. Each difference is a gap; for each gap you name an owner, an action and a date. This tool keeps the result per framework.</dd>' +
+        '<dt id="gl-requirement">Requirement</dt><dd>One obligation you must meet: an article or paragraph of a law, a clause of a standard, or a control. In the Framework view each row is one requirement.</dd>' +
+        '<dt id="gl-control">Control</dt><dd>A measure that manages a risk, such as access reviews, backups or supplier checks. ISO 27001 lists 93 reference controls in Annex A; ISO 42001 lists 38 for AI.</dd>' +
+        '<dt id="gl-annexa">Annex A</dt><dd>The list of reference controls at the end of ISO 27001 and ISO 42001. You decide which apply to you and record why in the Statement of Applicability.</dd>' +
+        '<dt id="gl-soa">Statement of Applicability (SoA)</dt><dd>The document ISO 27001 asks for (clause 6.1.3 d) that lists every Annex A control, whether you apply it, why, and whether it is implemented. The tool builds it from your control statuses.</dd>' +
+        '<dt id="gl-coverage">Covered, Partial, Gap, Not applicable</dt><dd>Covered: the requirement is met and you can show it. Partial: some of it is in place. Gap: nothing is in place yet. Not applicable: it does not apply to you, with the reason.</dd>' +
+        '<dt id="gl-evidence">Evidence</dt><dd>A document, record, log or screenshot that shows a control works in practice, for example an approved policy, a signed review or a test report. An auditor will ask for it.</dd>' +
+        '<dt id="gl-owner">Owner</dt><dd>The person responsible for a control, requirement or action. Every Yes or Partial answer should name one, so that the answer can be checked.</dd>' +
+        '<dt id="gl-profile">Profile</dt><dd>A few questions per law about your organisation (type, size, role). Your answers take out the articles that do not apply to you, with the reason.</dd>' +
+        '<dt id="gl-indicative">Indicative</dt><dd>A judgement made by this tool, such as an article marked not applicable or an AI system classification. Check it before you rely on it; it is not legal advice.</dd>' +
+        '<dt id="gl-proportionality">Proportionality</dt><dd>The rule that you apply a requirement in a way that fits your size, risk profile and the nature, scale and complexity of your services (for example DORA Art. 4, CBC Para. 5). Smaller firms may do less, but not nothing.</dd>' +
+        '<dt id="gl-finentity">Financial entity (DORA)</dt><dd>The types of company DORA applies to, listed in its Art. 2(1): banks, payment and e-money institutions, investment firms, insurers, crypto-asset service providers and others.</dd>' +
+        '<dt id="gl-micro">Microenterprise (DORA)</dt><dd>A financial entity with fewer than 10 staff and an annual turnover or balance sheet of no more than EUR 2 million (DORA Art. 3(60)). Some DORA paragraphs do not apply to it.</dd>' +
+        '<dt id="gl-simplified">Simplified ICT risk management framework (DORA Art. 16)</dt><dd>A lighter set of rules for some small firms, such as small and non-interconnected investment firms and exempted payment or e-money institutions. It replaces DORA Art. 5 to 15.</dd>' +
+        '<dt id="gl-ict3p">ICT third-party service provider</dt><dd>A company that provides you with digital or data services, such as cloud, software or data centre services. DORA Art. 28 to 30 set the rules for using them.</dd>' +
+        '<dt id="gl-register">Register of information (DORA Art. 28(3))</dt><dd>The list of all your contracts with ICT third-party service providers, in the format set by the EU, that you keep up to date and give to your supervisor.</dd>' +
+        '<dt id="gl-ctpp">Critical ICT third-party provider</dt><dd>A provider the European Supervisory Authorities have designated as critical for the financial sector (DORA Art. 31). It is overseen directly at EU level.</dd>' +
+        '<dt id="gl-incident">Major ICT-related incident (DORA)</dt><dd>An ICT incident with a high adverse impact, judged with the criteria of DORA Art. 18. It must be reported to your supervisor (Art. 19).</dd>' +
+        '<dt id="gl-tlpt">Threat-led penetration testing (TLPT)</dt><dd>An advanced test that imitates a real attacker against live production systems (DORA Art. 26 and 27). Only firms selected by their supervisor must do it, at least every 3 years.</dd>' +
+        '<dt id="gl-esas">ESAs</dt><dd>The European Supervisory Authorities: EBA (banking), EIOPA (insurance and pensions) and ESMA (securities and markets). They draft the detailed DORA rules.</dd>' +
+        '<dt id="gl-rts">RTS and ITS</dt><dd>Regulatory and implementing technical standards: detailed rules under a law, drafted by the ESAs and adopted by the Commission as regulations. They are binding like the law itself.</dd>' +
+        '<dt id="gl-ess">Essential and important entity (NIS2)</dt><dd>The two groups of organisations NIS2 covers (Art. 3). The security duties are the same; essential entities are supervised more closely.</dd>' +
+        '<dt id="gl-nis2ir">NIS2 Implementing Regulation (EU) 2024/2690</dt><dd>Detailed security and incident rules under NIS2 for digital service providers, such as cloud, data centre, DNS and managed service providers.</dd>' +
+        '<dt id="gl-ctrl">Controller and processor (GDPR)</dt><dd>The controller decides why and how personal data is used (Art. 4(7)). The processor uses personal data only on the controller\'s instructions (Art. 4(8)). One organisation can be both, for different data.</dd>' +
+        '<dt id="gl-special">Special categories of data (GDPR Art. 9)</dt><dd>Sensitive personal data, such as health, biometric or genetic data, racial or ethnic origin, religion, political opinions, trade union membership and sex life or sexual orientation. Processing it is allowed only under Art. 9(2).</dd>' +
+        '<dt id="gl-dpia">DPIA</dt><dd>Data protection impact assessment (GDPR Art. 35): a documented analysis of a processing that is likely to result in a high risk to people, done before the processing starts.</dd>' +
+        '<dt id="gl-dpo">Data protection officer (DPO)</dt><dd>The person who advises on and monitors GDPR compliance (Art. 37 to 39). Required for public bodies and for some large-scale processing.</dd>' +
+        '<dt id="gl-breach">Personal data breach</dt><dd>A security incident that leads to personal data being lost, destroyed, changed or disclosed without authorisation (GDPR Art. 4(12)). Notify the supervisory authority within 72 hours where required (Art. 33).</dd>' +
+        '<dt id="gl-aisys">AI system (EU AI Act)</dt><dd>A machine-based system that infers from its input how to produce outputs such as predictions, content, recommendations or decisions (Art. 3(1)). Record yours in the AI systems register.</dd>' +
+        '<dt id="gl-provider">Provider and deployer (EU AI Act)</dt><dd>The provider develops an AI system, or has it developed, and places it on the market under its own name (Art. 3(3)). The deployer uses an AI system under its authority (Art. 3(4)). Most companies are deployers.</dd>' +
+        '<dt id="gl-highrisk">High-risk AI system</dt><dd>An AI system used in an area listed in the EU AI Act (Art. 6 with Annex I and III), such as credit scoring of people or recruitment. Strict obligations apply.</dd>' +
+        '<dt id="gl-gpai">General-purpose AI model</dt><dd>An AI model that can perform a wide range of different tasks, such as a large language model (Art. 3(63)). Its providers have their own obligations (Art. 53 to 55).</dd>' +
+        '<dt id="gl-mgmt">Management body</dt><dd>The board of directors or equivalent body. DORA Art. 5, NIS2 Art. 20 and the CBC directive make it responsible for approving and overseeing risk management.</dd>' + '</dl>'],
       ["cats", "Categories: Security and AI governance", '<p>The workbench has two categories. Switch between them with the <em>Category</em> buttons at the top; <em>Choose standards</em> sets which categories and frameworks the project uses.</p><ul>' +
         '<li><strong>Information security &amp; resilience.</strong> Anchor: ISO 27001. Frameworks: DORA, DORA RTS, NIS2, NIS2 Implementing Regulation, GDPR, CBC directive. The questionnaire belongs here.</li>' +
         '<li><strong>AI governance.</strong> Anchor: ISO 42001. Frameworks: EU AI Act, NIST AI RMF and GDPR (the AI-relevant articles first). It also has the <em>AI systems</em> register and its own questionnaire.</li>' +
@@ -2322,6 +2361,14 @@
     $all("[data-sec]", $("#view-guide")).forEach(function (a) {
       a.addEventListener("click", function (e) { e.preventDefault(); var t = document.getElementById(a.dataset.sec); if (t) t.scrollIntoView({ block: "start" }); });
     });
+  }
+
+  function showGloss(id) {
+    go("guide");
+    var t = document.getElementById(id ? "gl-" + id : "g-glossary") || document.getElementById("g-glossary");
+    if (!t) return;
+    t.scrollIntoView({ block: "start" });
+    if (id) { t.classList.add("flash"); setTimeout(function () { t.classList.remove("flash"); }, 2500); }
   }
 
   /* ---------- Panel ---------- */
@@ -2561,7 +2608,7 @@
     var inc = Q.filter(function (q) { return qMissing(A[q.id]).length; }).length;
     var h = '<div class="view-head"><div><h1>Questionnaire: ' + esc(QS.std) + '</h1><p>' + Q.length + ' questions in plain language' +
       (QS.anchor ? ' that cover every ' + QS.std + ' clause and Annex A control' + (QS.key === "iso42001" ? '; the EU AI Act and NIST AI RMF views follow from it.' : '; the frameworks of this category follow from it.') : ' on the requirements of ' + esc(FW[QS.key].name) + '.') +
-      ' Each question lists what your answer must show. Nothing changes until you apply the answers.</p></div>' +
+      ' Each question lists what your answer must show. Nothing changes until you apply the answers. New to the terms? See the <a href="#" data-gloss="">glossary</a>.</p></div>' +
       '<div class="toolbar"><button class="btn" id="qApply">Apply answers to ' + esc(QS.std) + '</button><button class="btn ghost" id="qCsv">Export answers (CSV)</button><button class="btn ghost" id="qClear">Clear answers</button></div></div>';
     if (QS.sets.length > 1) h += '<div class="tabs2 qsets" role="tablist" aria-label="Questionnaire">' + QS.sets.map(function (s) {
       return '<button role="tab" data-qset="' + esc(s.key) + '" aria-selected="' + (s.key === QS.key) + '"' + (s.key === QS.key ? ' class="on"' : "") + '>' + esc(s.label) + '</button>'; }).join("") + '</div>';
@@ -2870,10 +2917,71 @@
     else if (p[0] === "f-direct") { activeFw = p[1]; ff.cov = "direct"; go("frameworks"); }
     else if (p[0] === "f-prof") { activeFw = p[1]; ff.cov = ""; go("frameworks"); }
     else if (p[0] === "f-gap") { activeFw = p[1]; ff.cov = "gap"; go("frameworks"); }
+    else if (p[0] === "report") openAssessment(p[1]);
+    else if (p[0] === "wizard") openWizard();
+    else if (p[0] === "ai-reg-path") go("aisystems");
     else if (p[0] === "a-late") { af.show = "overdue"; go("actions"); }
     else if (p[0] === "evid") go("evidence");
     else if (p[0] === "risks") go("risks");
     else if (p[0] === "backup") downloadFull();
+  }
+  /* ---------- Guided path: the steps of a complete gap assessment, with what is done ---------- */
+  function pathSteps(cat) {
+    var steps = [], A = S.quest || {}, fws = catFws(cat, false), isAi = cat === "ai";
+    steps.push({ t: "Choose what applies to you", d: "Run the setup wizard: a few questions on your organisation suggest the standards and laws that apply.",
+      done: !!(S.wizardDone || S.chosen || S.org), info: fws.length ? fws.map(function (f) { return f.short; }).join(", ") : "Only " + FW[CAT[cat].hub].short, k: "wizard" });
+    var prof = [];
+    Object.keys(D.profiles || {}).forEach(function (pk) {
+      var dp = D.profiles[pk], fv = dp.fws.filter(function (f) { return fws.some(function (x) { return x.id === f; }); })[0];
+      if (fv) prof.push({ n: dp.title, ok: profAnswered(pk) >= dp.fields.length, k: "f-prof:" + fv });
+    });
+    if (isAi && on("aiact")) prof.push({ n: "AI systems register", ok: S.aiSystems.length > 0, k: "ai-reg-path" });
+    var pOpen = prof.filter(function (x) { return !x.ok; });
+    steps.push({ t: "Describe your organisation", d: "Short questions per law (for example: are you a microenterprise?). They take out the articles that do not apply to you, so you answer only what matters.",
+      done: !pOpen.length, skip: !prof.length, info: prof.length ? prof.map(function (x) { return x.n + (x.ok ? " done" : " open"); }).join(", ") : "Nothing to describe for these standards", k: pOpen.length ? pOpen[0].k : "" });
+    var sets = [], saved = JSON.stringify(qsel);
+    try {
+      qSets(cat).forEach(function (st) {
+        qsel[cat] = st.key; var QS = qSet(); if (!QS || QS.key !== st.key) return;
+        var n = QS.Q.filter(function (q) { return A[q.id] && A[q.id].a; }).length;
+        sets.push({ key: st.key, lbl: st.label, n: n, t: QS.Q.length, applied: !!A[QS.appliedKey] });
+      });
+    } finally { qsel = JSON.parse(saved); }
+    var qOpen = sets.filter(function (x) { return x.n < x.t; });
+    steps.push({ t: "Answer the questionnaires", d: "Plain-language questions with guidance on what a good answer must show. Answers you already gave in another questionnaire are offered again, so you do not start from zero.",
+      done: sets.length > 0 && !qOpen.length, info: sets.map(function (x) { return x.lbl + " " + x.n + "/" + x.t; }).join(", "), k: "quest:" + (qOpen[0] || sets[0] || {}).key });
+    var notApplied = sets.filter(function (x) { return x.n && !x.applied; });
+    steps.push({ t: "Apply the answers", d: "Press Apply in each questionnaire. Your answers then set the status of every control and article they cover; you see the change before it is saved.",
+      done: sets.some(function (x) { return x.applied; }) && !notApplied.length, info: notApplied.length ? "Not applied yet: " + notApplied.map(function (x) { return x.lbl; }).join(", ") : sets.some(function (x) { return x.applied; }) ? "All answered questionnaires applied" : "Nothing applied yet", k: "quest:" + (notApplied[0] || qOpen[0] || sets[0] || {}).key });
+    var gaps = 0, noAct = 0, gfw = "", direct = 0;
+    catFws(cat, isAi).forEach(function (f) {
+      (itemsIn(f.id, cat) || []).forEach(function (it) {
+        var cv = reqCoverage(it.id);
+        if (cv.v === "gap") { gaps++; if (!S.actions.some(function (a) { return a.link === it.id && a.status !== "Done"; })) { noAct++; if (!gfw) gfw = f.id; } }
+        if ((it.beyond || !(REV[it.id] || []).length) && !cv.manual && cv.v !== "na") direct++;
+      });
+    });
+    var applied = steps[3].done;
+    steps.push({ t: "Review the gaps and plan actions", d: "In each framework view, check the result, assess directly what the questions could not decide, and create an action with an owner and a date for every gap.",
+      done: applied && !noAct, info: gaps + " gap" + (gaps === 1 ? "" : "s") + ", " + noAct + " without an action" + (direct ? ", " + direct + " item" + (direct === 1 ? "" : "s") + " to assess directly" : ""), k: noAct ? (gfw === "iso42001" ? "ai-gap" : "f-gap:" + gfw) : fws.length ? "f-direct:" + fws[0].id : isAi ? "ai-gap" : "c-none" });
+    var rep = fws.filter(function (f) { return (S.reported || {})[f.id]; });
+    steps.push({ t: "Produce the report", d: "Open the gap assessment report of each framework: findings, evidence, owners and actions, ready to print or export.",
+      done: fws.length ? rep.length === fws.length : !!(S.reported || {})[CAT[cat].hub], info: fws.length ? rep.length + " of " + fws.length + " framework reports opened" : "", k: "report:" + (fws.filter(function (f) { return !(S.reported || {})[f.id]; })[0] || fws[0] || FW[CAT[cat].hub]).id });
+    return steps;
+  }
+  function pathCard() {
+    var cat = curCat(), st = pathSteps(cat), done = st.filter(function (x) { return x.done || x.skip; }).length, cur = -1;
+    st.forEach(function (x, i) { if (cur < 0 && !x.done && !x.skip) cur = i; });
+    var all = cur < 0;
+    return '<details class="card pathcard"' + (all ? "" : " open") + '><summary><strong>Your path to a complete gap assessment</strong> <span class="small muted">' + done + ' of ' + st.length + ' steps done</span></summary>' +
+      '<div class="bar" role="img" aria-label="' + done + ' of ' + st.length + ' steps done"><span class="b-ok" data-w="' + Math.round(done / st.length * 100) + '"></span></div>' +
+      '<ol class="path">' + st.map(function (x, i) {
+        var cls = x.done || x.skip ? "done" : i === cur ? "now" : "todo";
+        return '<li class="' + cls + '"><span class="pmark" aria-hidden="true">' + (cls === "done" ? "&#10003;" : i + 1) + '</span><div><strong>' + esc(x.t) + '</strong>' + (cls === "done" ? ' <span class="small muted">' + (x.skip ? "Not needed" : "Done") + '</span>' : "") +
+          (i === cur ? '<p class="small">' + esc(x.d) + '</p>' : "") + (x.info ? '<p class="small muted">' + esc(x.info) + '</p>' : "") +
+          (x.k ? '<button class="btn ' + (i === cur ? "" : "ghost ") + 'small" data-next="' + esc(x.k) + '">' + (i === cur ? "Start this step" : cls === "done" ? "Open" : "Go") + '</button>' : "") + '</div></li>';
+      }).join("") + '</ol>' +
+      (all ? '<p class="small">All steps done. Keep evidence, actions and reviews current, and repeat the questionnaires when something changes.</p>' : '<p class="small muted">New to these terms? See the <a href="#" data-gloss="">glossary</a>. Nothing here is legal advice; results marked indicative need your judgement.</p>') + '</details>';
   }
   function nextCard() {
     var ns = nextSteps();
@@ -3196,6 +3304,7 @@
     var ca = t.closest("[data-catadd]"); if (ca) { addCat(ca.dataset.catadd); return; }
     if (t.closest("#catPick")) { chooseStandards(); return; }
     var gto = t.closest("[data-goto]"); if (gto) { e.preventDefault(); go(gto.dataset.goto); return; }
+    var gl = t.closest("[data-gloss]"); if (gl) { e.preventDefault(); showGloss(gl.dataset.gloss); return; }
     if (t.closest("td.cb, th.cb")) return;
     if (t.closest(".inl")) return;
     var nx = t.closest("[data-next]"); if (nx) { doNext(nx.dataset.next); return; }
