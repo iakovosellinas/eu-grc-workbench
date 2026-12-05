@@ -891,7 +891,7 @@
       (aiView ? '<label class="check small"><input type="checkbox" id="fAll"' + (ff.all ? " checked" : "") + '> Show all GDPR articles (the AI-relevant ones are shown by default)</label>' : "") +
       (app ? (app.known ? '<div class="fwnote small">Applicability comes from your <a href="#" data-goto="aisystems">AI systems register</a>: ' + Object.keys(app.by).length + ' of ' + items.length + ' articles apply to at least one active system; the others count as not applicable. This is indicative; set an article yourself to override it.</div>'
         : '<div class="fwnote small"><strong>Which articles apply to you?</strong> That depends on your role and the risk class of each AI system. Add your systems to the <a href="#" data-goto="aisystems">AI systems register</a> and this view keeps only the articles that apply. Until then all articles are shown.</div>') : "") +
-      (pfr ? profCard(pfr) : "") +
+      (pfr ? profCard(pfr) : (D.infoOnly || {})[activeFw] ? '<details class="card profcard"><summary><strong>Articles not assessed</strong></summary><p class="small muted">' + esc(D.infoOnly[activeFw]) + '</p></details>' : "") +
       '<div class="grid g4">' + stat(sum.covered, "Covered") + stat(sum.partial, "Partial") + stat(sum.gap, "Gap") + stat(sum.na, "Not applicable") + '</div>' +
       '<div class="toolbar" style-free><select id="fCov" aria-label="Filter by coverage"><option value="">All requirements</option>' +
       ["covered", "partial", "gap", "na"].map(function (v) { return '<option value="' + v + '"' + (ff.cov === v ? " selected" : "") + '>' + COVTXT[v] + '</option>'; }).join("") + '<option value="direct"' + (ff.cov === "direct" ? " selected" : "") + '>Needs a direct assessment</option></select>' + ownerSelect("fO") +
@@ -2063,7 +2063,7 @@
   }
   /* Scoping for a framework report: the profile answers and the articles it rules out, with the reason. */
   function profScope(fw) {
-    var pr = profOf(fw); if (!pr) return [];
+    var pr = profOf(fw); if (!pr) return (D.infoOnly || {})[fw] ? [D.infoOnly[fw]] : [];
     var v = profVals(pr.key), ans = pr.def.fields.map(function (f) { var o = f.options.filter(function (x) { return x[0] === v[f.id]; })[0]; return f.label + ": " + (o ? o[1] : "not answered"); });
     var na = D.requirements[fw].filter(function (it) { var c = reqCoverage(it.id); return c.prof; }).map(function (it) { return it.ref + " (" + reqCoverage(it.id).why + ")"; });
     var out = ["Scope and profile. " + ans.join("; ") + "."];
