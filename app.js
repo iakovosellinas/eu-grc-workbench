@@ -189,7 +189,12 @@
     (it.pnotes || []).forEach(function (n) { if (n[1].indexOf(v[n[0]]) >= 0) out.push(n[2]); });
     return out;
   }
-  function profAnswered(key) { var pr = (D.profiles || {})[key], v = profVals(key); return pr ? pr.fields.filter(function (f) { return v[f.id]; }).length : 0; }
+  /* A field counts as answered when it has a value, when the entity is out of scope, or when it is not needed (needIf). */
+  function profAnswered(key) {
+    var pr = (D.profiles || {})[key], v = profVals(key); if (!pr) return 0;
+    var out = pr.fields.some(function (f) { return v[f.id] === "out"; });
+    return pr.fields.filter(function (f) { return v[f.id] || out || (f.needIf && v[f.needIf[0]] && f.needIf[1].indexOf(v[f.needIf[0]]) < 0); }).length;
+  }
   function reqCoverage(rid) {
     var o = S.reqs[rid];
     if (o && o.status) return { v: o.status, manual: true };
