@@ -30,11 +30,15 @@
  */
 
 window.GRC_DATA = {
-  version: "1.13.1",
+  version: "1.14.0",
   updated: "2026-12-05",
 
   /* Newest first. Shown to returning users when the reference data changes. */
   changelog: [
+    { version: "1.14.0", date: "2026-12-05", items: [
+      "Answer once, reuse it: in the Security category each questionnaire shows what you already answered in another one, through the direct links to ISO 27001 (for example DORA to ISO 27001, or ISO 27001 to NIS2, GDPR or CBC). Take a single answer or all of them; questions answered only in part elsewhere have their covered items prefilled. Nothing is applied until you press Apply answers.",
+      "Each questionnaire lists what is left: the questions no other answer covers. Next steps on the dashboard show how many questions can take an answer from another questionnaire."
+    ] },
     { version: "1.13.1", date: "2026-12-05", items: [
       "Independent check of 1.13.0 against the Greek text of the CBC consolidation: corrected the summaries of Para. 10 (succession only), 11 (observers are board candidates awaiting the CBC decision), 20 (product alignment, not pricing), 30 (central and independent review of the remuneration policy), 35 (beneficial owner), 40 (examples of misconduct), 53 (liquidity recovery plans tested yearly), 61 (opinion on subsidiaries' control heads), 62 (reporting line), 70 (combining the head of risk), 71 (self-assessment results) and 84 (removed a detail not in the text)."
     ] },
