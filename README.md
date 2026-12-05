@@ -4,7 +4,7 @@ A free, browser-only GRC tool for organisations in the EU, in two categories.
 
 **Information security & resilience.** ISO/IEC 27001:2022 is the anchor, mapped to:
 
-- **DORA** (Regulation (EU) 2022/2554) and its **RTS on ICT risk management** (Delegated Regulation (EU) 2024/1774)
+- **DORA** (Regulation (EU) 2022/2554) and its **RTS on ICT risk management** (Delegated Regulation (EU) 2024/1774): every article with an obligation for the financial entity, incl. the simplified framework, with a profile (entity type, microenterprise, Art. 16, TLPT) that marks what does not apply
 - **NIS2** (Directive (EU) 2022/2555) and its **Implementing Regulation (EU) 2024/2690**
 - **GDPR** (Regulation (EU) 2016/679)
 - **Central Bank of Cyprus** Directive on the Internal Governance of Credit Institutions (ICT-relevant paragraphs)
@@ -39,7 +39,7 @@ A full user manual is in the **Guide** tab of the tool.
 - **Two categories:** Information security & resilience (anchor ISO 27001: DORA, DORA RTS, NIS2, NIS2 IR, GDPR, CBC) and AI governance (anchor ISO 42001: EU AI Act, NIST AI RMF, the AI-relevant GDPR articles). Switch at the top; *Choose standards* sets what each project covers. GDPR is one record shown in both.
 - **AI systems register:** for each AI system or general-purpose AI model, your role (provider, deployer, importer, distributor, authorised representative) and a classification helper (prohibited practices, Annex I, Annex III with the Art. 6(3) exception, transparency). You get an indicative class, the key date and the AI Act articles that apply; the AI Act view keeps only those. Fields for the impact assessment follow Art. 27(1) where a fundamental rights impact assessment is required. Indicative, not legal advice.
 - **AI Act coverage from ISO 42001:** AI Act articles and NIST subcategories take their coverage from the linked ISO 42001 items; AI Act articles with legal specifics stay partial until you assess them directly.
-- **Questionnaires:** plain-language questions for self-assessment or workshops, each with what the answer must show and the evidence to keep: ISO 27001 (33), ISO 42001 (17), DORA (22), DORA RTS (16), NIS2 (12), NIS2 Implementing Regulation (13), GDPR (11), CBC (7) and EU AI Act (25, filtered by the AI systems register). Every item is covered; answers are applied in one step, with Partial set item by item.
+- **Questionnaires:** plain-language questions for self-assessment or workshops, each with what the answer must show and the evidence to keep: ISO 27001 (33), ISO 42001 (17), DORA (26), DORA RTS (21), NIS2 (12), NIS2 Implementing Regulation (13), GDPR (11), CBC (7) and EU AI Act (25, filtered by the AI systems register). Every item is covered; answers are applied in one step, with Partial set item by item.
 - **Quick editing** of status and owner in the controls table, an owner filter, typical evidence examples, a Next steps list and progress snapshots.
 - **Gap assessment report per framework** (print, PDF, Word .docx or CSV): executive summary, coverage by area, key findings, a detailed table with gap / finding, recommendation, owner and target date, remediation plan, and method. Findings you leave empty are generated from your data and marked auto.
 - **Excel workbook (.xlsx)** with summary, SoA, gap assessment, actions, risks, evidence, questionnaires and the AI systems register in one file.
