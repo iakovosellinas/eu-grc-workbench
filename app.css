@@ -393,3 +393,12 @@ details.qgrp > summary { cursor: pointer; padding: .7rem .9rem; display: flex; f
 details.qgrp > summary .qarea { font-size: 1.05rem; font-weight: 700; }
 details.qgrp > .toolbar, details.qgrp > .qlist { padding: 0 .9rem .6rem; }
 .qtools { margin-top: .6rem; }
+details.qgrp > summary { list-style: none; }
+details.qgrp > summary::-webkit-details-marker { display: none; }
+details.qgrp > summary::before { content: ""; width: .5rem; height: .5rem; border-right: 2px solid currentColor; border-bottom: 2px solid currentColor; transform: rotate(-45deg); transition: transform .15s; margin-right: .2rem; flex: none; }
+details.qgrp[open] > summary::before { transform: rotate(45deg); }
+details.qgrp > summary .qarea { margin: 0; }
+details.qgrp > summary:focus-visible { outline: 2px solid var(--navy, #0b1f3a); outline-offset: 2px; }
+#view-questionnaire .card.q { scroll-margin-top: 140px; }
+@media print { details.qgrp > .qnabar, .qtools { display: none !important; } }
+@media (prefers-reduced-motion: reduce) { details.qgrp > summary::before { transition: none; } }
