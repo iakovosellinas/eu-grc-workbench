@@ -89,23 +89,36 @@
       });
       delete st.quest[oid];
     });
-    /* 1.20: framework questions that covered several articles now have one question per article. */
-    var LF = D.legacyFwQ || {}, FWIDS = {};
-    Object.keys(D.fwQuestions || {}).forEach(function (k) { D.fwQuestions[k].forEach(function (q) { FWIDS[q.id] = 1; }); });
+    /* 1.20: framework questions that covered several articles now have one question per article.
+       Each old question is carried over once per project (st.migFw), so a question that still exists is never copied again. */
+    var LF = D.legacyFwQ || {}, FWIDS = {}, FWQ = {};
+    if (!st.migFw || typeof st.migFw !== "object" || Array.isArray(st.migFw)) st.migFw = {};
+    Object.keys(D.fwQuestions || {}).forEach(function (k) { D.fwQuestions[k].forEach(function (q) { FWIDS[q.id] = 1; FWQ[q.id] = q; }); });
     Object.keys(LF).forEach(function (oid) {
+      if (st.migFw[oid]) return; st.migFw[oid] = 1;
       var o = st.quest[oid]; if (!o) return;
       Object.keys(LF[oid]).forEach(function (c) {
         var nid = LF[oid][c];
         if (st.quest[nid] && st.quest[nid].a) return;
         var n = {}; ["doc", "owner", "when", "gap", "note", "date", "reused"].forEach(function (k) { if (o[k]) n[k] = o[k]; });
+        if (o.pre && o.pre[c]) { n.pre = {}; n.pre[c] = o.pre[c]; }
         if (o.a) n.a = o.a === "partly" ? (W[(o.per || {})[c] || (o.pre || {})[c] || "prog"] || "partly") : o.a;
         if (o.a === "partly" && n.a !== "partly" && n.a !== "no") delete n.gap;
         if (n.a === "partly") n.gap = n.gap || "Carried over from the earlier combined question: say what is missing for this article.";
         if (n.a === "na" && !n.gap) n.gap = "Carried over from the earlier combined question: confirm why this article does not apply.";
-        if (Object.keys(n).length) st.quest[nid] = n;
+        if (Object.keys(n).length) st.quest[nid] = Object.assign(n, st.quest[nid] || {});
       });
-      if (!FWIDS[oid]) delete st.quest[oid];
-      else if (o.per) Object.keys(LF[oid]).forEach(function (c) { delete o.per[c]; if (o.pre) delete o.pre[c]; });
+      if (!FWIDS[oid]) { delete st.quest[oid]; return; }
+      /* The question stays for its other articles: recompute a Partial answer from the statuses set for those articles. */
+      var left = FWQ[oid].items;
+      if (o.a === "partly" && o.per) {
+        var vs = left.map(function (c) { return o.per[c] || (o.pre || {})[c] || "prog"; });
+        var all = function (v) { return vs.every(function (x) { return x === v; }); };
+        var na2 = all("impl") ? "yes" : all("none") ? "no" : all("na") ? "na" : "partly";
+        if (na2 !== "partly") { o.a = na2; if (na2 !== "no") delete o.gap; if (na2 === "na") o.gap = "Carried over from the earlier combined question: confirm why this article does not apply."; }
+      }
+      Object.keys(LF[oid]).forEach(function (c) { if (o.per) delete o.per[c]; if (o.pre) delete o.pre[c]; });
+      if (left.length < 2) { delete o.per; }
     });
     if (!Array.isArray(st.snapshots)) st.snapshots = [];
     if (!st.reported || typeof st.reported !== "object" || Array.isArray(st.reported)) st.reported = {};
@@ -2332,7 +2345,7 @@
         '<li><strong>Owner filter:</strong> Controls, Frameworks and Actions can show only the items of one owner, so each person sees their own work.</li></ul>'],
       ["quest", "Questionnaires", '<p>Each category has a questionnaire for its anchor standard, and each framework has its own (DORA, DORA RTS, NIS2, NIS2 IR, GDPR, CBC, EU AI Act). Pick one with the tabs at the top of the Questionnaire page. The EU AI Act questionnaire shows only what applies to your AI systems, based on the register.</p><ul>' +
         '<li><strong>Anchor questionnaires.</strong> ' + D.questions.length + ' questions, one per ISO 27001 clause and Annex A control; ' + D.aiQuestions.length + ' questions, one per ISO 42001 item (clauses 4 to 10 and Annex A controls). Each answer belongs to one item only, so the picture stays clear. Questions are grouped by topic; open one group at a time, show only unanswered questions, or mark the unanswered controls of a group Not applicable with one reason (clauses 4 to 10 always apply, so they are left out). Applying them sets the anchor standard, and the frameworks of the category follow from it.</li>' +
-        '<li><strong>Framework questionnaires</strong> ask about the requirements of one framework and set those requirements directly. DORA, DORA RTS, NIS2, NIS2 IR and GDPR have one question per article (DORA Art. 6 and 28 are long, so they have several; the article takes the lowest answer). After applying, you can choose which ISO controls behind them to update too; nothing changes there without your confirmation, because one requirement often covers only part of a control.</li>' +
+        '<li><strong>Framework questionnaires</strong> ask about the requirements of one framework and set those requirements directly. DORA, DORA RTS, NIS2, NIS2 IR and GDPR have one question per article (DORA Art. 6 and 28 are long, so they have several questions; the article takes the lowest answer). After applying, you can choose which ISO controls behind them to update too; nothing changes there without your confirmation, because one requirement often covers only part of a control.</li>' +
         '<li><strong>What your answer must show.</strong> Every question lists, item by item, what has to be in place for the answer to cover it. Read it before answering: if one point is missing, the answer is Partial, not Yes.</li>' +
         '<li><strong>Answers.</strong> <em>Yes</em>: it exists, is approved, is applied in practice and you can show evidence. <em>Partial</em>: some of that is missing; set which items are in place and say what is missing. <em>No</em>: it does not exist. <em>Not applicable</em>: it does not apply to you; give the reason. <em>Not sure</em>: changes nothing.</li>' +
         '<li><strong>Details.</strong> For Yes and Partial, name the document or record and its owner, and when it was approved or last reviewed. The tool shows <em>Add: ...</em> until these are filled in. They are copied to the notes of each item when you apply.</li>' +
@@ -2499,7 +2512,7 @@
       app = aiAppMap();
       if (!app.known) app = null;
     } else if (!anchor && profOf(s.key)) {
-      /* DORA and RTS: questions and articles that the profile rules out are hidden */
+      /* Frameworks with a profile (DORA, RTS, NIS2, GDPR, CBC): questions and articles that the profile rules out are hidden */
       app = { by: {} }; D.requirements[s.key].forEach(function (it) { var pa = profApplies(it.id); if (!pa || pa.on) app.by[it.id] = true; });
     }
     if (app) Q = Q.filter(function (q) { var keep = q.items.some(function (i) { return app.by[i]; }); if (!keep) hidden++; return keep; });
