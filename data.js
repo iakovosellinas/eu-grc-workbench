@@ -30,11 +30,16 @@
  */
 
 window.GRC_DATA = {
-  version: "1.22.0",
+  version: "1.22.1",
   updated: "2026-12-05",
 
   /* Newest first. Shown to returning users when the reference data changes. */
   changelog: [
+    { version: "1.22.1", date: "2026-12-05", items: [
+      "Fixes from the independent check: each history change is recorded once and in local time, history survives a backup restore and Clear all data; review and due dates no longer show one day early in time zones east of UTC, and month ends are handled (31 January + 1 month = end of February).",
+      "Links between frameworks: a No over a partial link counts only as Partial; answers to articles that do not apply to you are not used; NIS2 IR sections 1 and 2 each cover only part of NIS2 Art. 21(2)(a); 28 more links (209 in all). Evidence is no longer shared through links (it stays with its item and is shown next to the link), so reports list only evidence recorded for the item or its ISO controls.",
+      "Due: control reviews only when ISO 27001 is on, no target date for requirements already covered, narrower table for phones; the calendar file uses stable event ids (importing again updates instead of duplicating) and folds long lines."
+    ] },
     { version: "1.22.0", date: "2026-12-05", items: [
       "Direct links between frameworks of the same category (181, indicative): for example DORA Art. 19 and NIS2 Art. 23, NIS2 Art. 21 and the NIS2 Implementing Regulation, DORA and its RTS, CBC and DORA, EU AI Act, NIST AI RMF and GDPR. Each requirement shows them under Linked in other frameworks; questionnaire answers and evidence are shared through them. Most links count a Yes only as Partial, and Not applicable is never carried over. Articles without a link are answered in their own framework.",
       "Due: one list of everything overdue or due soon across all frameworks (evidence and control reviews, requirement reviews and target dates, actions, risk treatment), with the frameworks each item counts for and a calendar file (.ics) with reminders.",
@@ -248,7 +253,7 @@ window.GRC_DATA = {
       note: "Applies to EU financial entities since 17 January 2025.",
       source: "https://eur-lex.europa.eu/eli/reg/2022/2554/oj/eng" },
     { id: "rts", name: "DORA RTS on ICT risk management - Delegated Regulation (EU) 2024/1774", short: "DORA RTS", kind: "eu",
-      note: "Title II (Art. 1-27) for the full framework. Title III (Art. 28-41) is the simplified framework for Art. 16 DORA entities and is not mapped in v1.",
+      note: "Title II (Art. 1-27) for the full framework. Title III (Art. 28-41) is the simplified framework for Art. 16 DORA entities; it is not mapped to ISO 27001 but linked directly to DORA Art. 16.",
       source: "https://eur-lex.europa.eu/eli/reg_del/2024/1774/oj/eng" },
     { id: "nis2", name: "NIS2 - Directive (EU) 2022/2555", short: "NIS2", kind: "eu",
       note: "Every article with an obligation for the entity: registration (Art. 3(4), 26(3), 27), governance (Art. 20), risk-management measures (Art. 21), reporting (Art. 23), certification where required (Art. 24), domain name data (Art. 28) and information-sharing (Art. 29(4)). For financial entities DORA applies instead (Art. 4); set it in the NIS2 profile.",
@@ -1113,8 +1118,8 @@ window.GRC_DATA = {
     ["RTS-22", "NIS2-21.2.b", "part", "part", "Incident handling"],
     ["RTS-24", "NIS2-21.2.c", "part", "part", "Business continuity"],
     ["RTS-26", "NIS2-21.2.c", "part", "part", "Response and recovery"],
-    ["IR-1", "NIS2-21.2.a", "full", "part", "Security policy"],
-    ["IR-2", "NIS2-21.2.a", "full", "part", "Risk management policy"],
+    ["IR-1", "NIS2-21.2.a", "part", "part", "Security policy (Art. 21(2)(a) also asks for risk analysis)"],
+    ["IR-2", "NIS2-21.2.a", "part", "part", "Risk management policy (Art. 21(2)(a) also asks for a security policy)"],
     ["IR-3", "NIS2-21.2.b", "full", "part", "Incident handling"],
     ["IR-4", "NIS2-21.2.c", "full", "part", "Business continuity and crisis management"],
     ["IR-5", "NIS2-21.2.d", "full", "part", "Supply chain security"],
@@ -1216,7 +1221,35 @@ window.GRC_DATA = {
     ["GDPR-25", "RMF-MS-2.10", "part", "part", "Privacy by design"],
     ["GDPR-35", "RMF-MS-2.10", "part", "part", "Assessing privacy risks and impacts"],
     ["GDPR-35", "RMF-MP-5.1", "part", "part", "Assessing privacy risks and impacts"],
-    ["GDPR-22", "RMF-MS-3.3", "part", "part", "Contesting automated decisions"]
+    ["GDPR-22", "RMF-MS-3.3", "part", "part", "Contesting automated decisions"],
+    ["IR-11", "NIS2-21.2.j", "part", "part", "Access control, identities and multi-factor authentication"],
+    ["IR-11", "RTS-20", "part", "part", "Access control, identities and multi-factor authentication"],
+    ["RTS-25", "NIS2-21.2.c", "part", "part", "Testing business continuity plans"],
+    ["RTS-25", "IR-4", "part", "part", "Testing business continuity plans"],
+    ["RTS-26", "IR-4", "part", "part", "Response and recovery plans"],
+    ["IR-6", "RTS-10", "part", "part", "Patching, network security and change management"],
+    ["IR-6", "RTS-13", "part", "part", "Patching, network security and change management"],
+    ["IR-6", "RTS-17", "part", "part", "Patching, network security and change management"],
+    ["IR-3", "RTS-12", "part", "part", "Monitoring, logging and detection"],
+    ["IR-3", "RTS-23", "part", "part", "Monitoring, logging and detection"],
+    ["IR-3", "DORA-10", "part", "part", "Monitoring, logging and detection"],
+    ["IR-9", "RTS-7", "part", "part", "Key management"],
+    ["IR-12", "RTS-5", "part", "part", "Asset inventory and classification"],
+    ["IR-12", "DORA-8", "part", "part", "Asset inventory and classification"],
+    ["IR-8", "DORA-13", "part", "part", "Awareness and training"],
+    ["IR-7", "DORA-24", "part", "part", "Testing that the measures work"],
+    ["IR-7", "DORA-25", "part", "part", "Testing that the measures work"],
+    ["IR-5", "DORA-30", "part", "part", "Security terms in supplier contracts"],
+    ["DORA-12", "IR-4", "part", "part", "Backups and restoration"],
+    ["DORA-14", "IR-4", "part", "part", "Crisis communication"],
+    ["DORA-14", "NIS2-21.2.j", "part", "part", "Crisis communication"],
+    ["RTS-17", "NIS2-21.2.e", "part", "part", "Change management in maintenance"],
+    ["IR-13", "NIS2-21.2.c", "part", "part", "Physical and environmental threats to continuity (all-hazards approach)"],
+    ["CBC-52.4", "DORA-6", "part", "part", "EBA Guidelines on ICT and security risk and the DORA framework"],
+    ["GDPR-34", "DORA-19", "part", "part", "Informing those affected by an incident or breach"],
+    ["GDPR-34", "NIS2-23", "part", "part", "Informing those affected by an incident or breach"],
+    ["AIA-26", "GDPR-13", "part", "part", "Informing people about the use of a high-risk AI system"],
+    ["AIA-26", "GDPR-14", "part", "part", "Informing people about the use of a high-risk AI system"]
   ],
   /* Framework questions that covered several requirements before 1.20 and 1.21: old id -> {article: new question id}. */
   legacyFwQ: {"dora-q-precontract": {"DORA-29": "dora-i-DORA-29"}, "rts-q-assets": {"RTS-4": "rts-i-RTS-4", "RTS-5": "rts-i-RTS-5"}, "rts-q-crypto": {"RTS-6": "rts-i-RTS-6", "RTS-7": "rts-i-RTS-7"}, "rts-q-ops": {"RTS-8": "rts-i-RTS-8", "RTS-9": "rts-i-RTS-9"}, "rts-q-network": {"RTS-13": "rts-i-RTS-13", "RTS-14": "rts-i-RTS-14"}, "rts-q-projects": {"RTS-15": "rts-i-RTS-15", "RTS-16": "rts-i-RTS-16"}, "rts-q-access": {"RTS-19": "rts-i-RTS-19", "RTS-20": "rts-i-RTS-20", "RTS-21": "rts-i-RTS-21"}, "rts-q-incidents": {"RTS-22": "rts-i-RTS-22", "RTS-23": "rts-i-RTS-23"}, "rts-q-bcm": {"RTS-24": "rts-i-RTS-24", "RTS-25": "rts-i-RTS-25", "RTS-26": "rts-i-RTS-26"}, "rts-q-s-gov": {"RTS-28": "rts-i-RTS-28", "RTS-29": "rts-i-RTS-29", "RTS-30": "rts-i-RTS-30", "RTS-31": "rts-i-RTS-31"}, "rts-q-s-controls": {"RTS-32": "rts-i-RTS-32", "RTS-33": "rts-i-RTS-33", "RTS-34": "rts-i-RTS-34", "RTS-35": "rts-i-RTS-35"}, "rts-q-s-change": {"RTS-36": "rts-i-RTS-36", "RTS-37": "rts-i-RTS-37", "RTS-38": "rts-i-RTS-38"}, "rts-q-s-bcm": {"RTS-39": "rts-i-RTS-39", "RTS-40": "rts-i-RTS-40", "RTS-41": "rts-i-RTS-41"}, "nis2-q-register": {"NIS2-3.4": "nis2-i-NIS2-3.4", "NIS2-27": "nis2-i-NIS2-27"}, "gdpr-q-principles": {"GDPR-5": "gdpr-i-GDPR-5", "GDPR-24": "gdpr-i-GDPR-24"}, "gdpr-q-notice": {"GDPR-13": "gdpr-i-GDPR-13", "GDPR-14": "gdpr-i-GDPR-14"}, "gdpr-q-breach": {"GDPR-33": "gdpr-i-GDPR-33", "GDPR-34": "gdpr-i-GDPR-34"}, "gdpr-q-consent": {"GDPR-7": "gdpr-i-GDPR-7", "GDPR-8": "gdpr-i-GDPR-8"}, "gdpr-q-special": {"GDPR-9": "gdpr-i-GDPR-9", "GDPR-10": "gdpr-i-GDPR-10"}, "gdpr-q-requests": {"GDPR-11": "gdpr-i-GDPR-11", "GDPR-12": "gdpr-i-GDPR-12", "GDPR-15": "gdpr-i-GDPR-15", "GDPR-16": "gdpr-i-GDPR-16", "GDPR-18": "gdpr-i-GDPR-18", "GDPR-19": "gdpr-i-GDPR-19"}, "gdpr-q-erasure": {"GDPR-17": "gdpr-i-GDPR-17", "GDPR-20": "gdpr-i-GDPR-20", "GDPR-21": "gdpr-i-GDPR-21"}, "gdpr-q-instr": {"GDPR-29": "gdpr-i-GDPR-29", "GDPR-31": "gdpr-i-GDPR-31"}, "dora-q-tlpt": {"DORA-27": "dora-i-DORA-27"}, "dora-q-ctpp": {"DORA-31": "dora-i-DORA-31"}, "cbc-q-boardrole": {"CBC-6": "cbc-i-CBC-6", "CBC-7": "cbc-i-CBC-7"}, "cbc-q-board": {"CBC-7.16a": "cbc-i-CBC-7.16a", "CBC-7.16b": "cbc-i-CBC-7.16b", "CBC-7.16c": "cbc-i-CBC-7.16c"}, "cbc-q-comp": {"CBC-8": "cbc-i-CBC-8", "CBC-9": "cbc-i-CBC-9", "CBC-10": "cbc-i-CBC-10"}, "cbc-q-meet": {"CBC-11": "cbc-i-CBC-11", "CBC-12": "cbc-i-CBC-12", "CBC-13": "cbc-i-CBC-13"}, "cbc-q-info": {"CBC-14": "cbc-i-CBC-14", "CBC-15": "cbc-i-CBC-15", "CBC-16": "cbc-i-CBC-16"}, "cbc-q-committees": {"CBC-17": "cbc-i-CBC-17", "CBC-18": "cbc-i-CBC-18", "CBC-19": "cbc-i-CBC-19"}, "cbc-q-remnom": {"CBC-22": "cbc-i-CBC-22", "CBC-23": "cbc-i-CBC-23", "CBC-24": "cbc-i-CBC-24"}, "cbc-q-senior": {"CBC-25": "cbc-i-CBC-25", "CBC-26": "cbc-i-CBC-26", "CBC-27": "cbc-i-CBC-27", "CBC-28": "cbc-i-CBC-28", "CBC-29": "cbc-i-CBC-29"}, "cbc-q-rem": {"CBC-30": "cbc-i-CBC-30", "CBC-31": "cbc-i-CBC-31", "CBC-32": "cbc-i-CBC-32"}, "cbc-q-struct": {"CBC-33": "cbc-i-CBC-33", "CBC-34": "cbc-i-CBC-34", "CBC-35": "cbc-i-CBC-35", "CBC-36": "cbc-i-CBC-36"}, "cbc-q-outsourcing": {"CBC-37": "cbc-i-CBC-37", "CBC-38": "cbc-i-CBC-38"}, "cbc-q-culture": {"CBC-39": "cbc-i-CBC-39", "CBC-40": "cbc-i-CBC-40", "CBC-41": "cbc-i-CBC-41", "CBC-42": "cbc-i-CBC-42"}, "cbc-q-specrisk": {"CBC-45": "cbc-i-CBC-45", "CBC-46": "cbc-i-CBC-46", "CBC-47": "cbc-i-CBC-47", "CBC-48": "cbc-i-CBC-48", "CBC-49": "cbc-i-CBC-49", "CBC-50": "cbc-i-CBC-50"}, "cbc-q-oprisk": {"CBC-51": "cbc-i-CBC-51", "CBC-51A": "cbc-i-CBC-51A", "CBC-51B": "cbc-i-CBC-51B"}, "cbc-q-ict": {"CBC-52.1": "cbc-i-CBC-52.1", "CBC-52.2": "cbc-i-CBC-52.2", "CBC-52.4": "cbc-i-CBC-52.4"}, "cbc-q-liq": {"CBC-53": "cbc-i-CBC-53", "CBC-54": "cbc-i-CBC-54"}, "cbc-q-ic": {"CBC-55": "cbc-i-CBC-55", "CBC-56": "cbc-i-CBC-56", "CBC-57": "cbc-i-CBC-57", "CBC-58": "cbc-i-CBC-58"}, "cbc-q-icf": {"CBC-59": "cbc-i-CBC-59", "CBC-60": "cbc-i-CBC-60", "CBC-61": "cbc-i-CBC-61", "CBC-62": "cbc-i-CBC-62", "CBC-63": "cbc-i-CBC-63", "CBC-64": "cbc-i-CBC-64"}, "cbc-q-rmf": {"CBC-65": "cbc-i-CBC-65", "CBC-66": "cbc-i-CBC-66", "CBC-67": "cbc-i-CBC-67", "CBC-68": "cbc-i-CBC-68", "CBC-69": "cbc-i-CBC-69", "CBC-70": "cbc-i-CBC-70", "CBC-71": "cbc-i-CBC-71"}, "cbc-q-compl": {"CBC-72": "cbc-i-CBC-72", "CBC-73": "cbc-i-CBC-73", "CBC-74": "cbc-i-CBC-74"}, "cbc-q-function": {"CBC-75.1": "cbc-i-CBC-75.1", "CBC-75.2": "cbc-i-CBC-75.2", "CBC-76": "cbc-i-CBC-76"}, "cbc-q-audit": {"CBC-77": "cbc-i-CBC-77", "CBC-78": "cbc-i-CBC-78", "CBC-79": "cbc-i-CBC-79", "CBC-80": "cbc-i-CBC-80", "CBC-81": "cbc-i-CBC-81", "CBC-82": "cbc-i-CBC-82"}, "cbc-q-transp": {"CBC-84": "cbc-i-CBC-84", "CBC-85": "cbc-i-CBC-85", "CBC-86": "cbc-i-CBC-86"}, "aia-q-doc": {"AIA-11": "aia-i-AIA-11", "AIA-18": "aia-i-AIA-18"}, "aia-q-logs": {"AIA-12": "aia-i-AIA-12", "AIA-19": "aia-i-AIA-19"}, "aia-q-qms": {"AIA-16": "aia-i-AIA-16", "AIA-17": "aia-i-AIA-17"}, "aia-q-conformity": {"AIA-43": "aia-i-AIA-43", "AIA-47": "aia-i-AIA-47", "AIA-48": "aia-i-AIA-48"}, "aia-q-pmm": {"AIA-72": "aia-i-AIA-72", "AIA-73": "aia-i-AIA-73"}, "aia-q-corrective": {"AIA-20": "aia-i-AIA-20", "AIA-21": "aia-i-AIA-21"}, "aia-q-gpai-rep": {"AIA-54": "aia-i-AIA-54", "AIA-91": "aia-i-AIA-91"}},

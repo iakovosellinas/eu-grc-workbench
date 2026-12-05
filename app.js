@@ -21,7 +21,9 @@
     });
   }
   function uid() { return Math.random().toString(36).slice(2, 10); }
-  function today() { return new Date().toISOString().slice(0, 10); }
+  /* Dates are local calendar days (YYYY-MM-DD), not UTC. */
+  function ymd(x) { var p2 = function (n) { return (n < 10 ? "0" : "") + n; }; return x.getFullYear() + "-" + p2(x.getMonth() + 1) + "-" + p2(x.getDate()); }
+  function today() { return ymd(new Date()); }
   function toast(msg) {
     var t = $("#toast"); t.textContent = msg; t.classList.add("show");
     clearTimeout(toast._t); toast._t = setTimeout(function () { t.classList.remove("show"); }, 2200);
@@ -38,12 +40,15 @@
     return m;
   }
   function trackHistory(st) {
-    var now = histState(st), old = st.histBase || {}, d = new Date().toISOString().slice(0, 16).replace("T", " ");
-    Object.keys(now).concat(Object.keys(old)).forEach(function (id) {
+    if (!st.hist || typeof st.hist !== "object") st.hist = {};
+    var now = histState(st), old = st.histBase || {}, t = new Date(), p2 = function (n) { return (n < 10 ? "0" : "") + n; };
+    var d = ymd(t) + " " + p2(t.getHours()) + ":" + p2(t.getMinutes());
+    Object.keys(Object.assign({}, old, now)).forEach(function (id) {
       var a = old[id] || "", b = now[id] || "";
       if (a === b || (!a && b === "none") || (a === "none" && !b)) return;
-      var hl = st.hist[id] = st.hist[id] || [];
-      hl.push({ d: d, f: a, t: b });
+      var hl = st.hist[id] = st.hist[id] || [], last = hl[hl.length - 1];
+      if (last && last.d === d && last.t === a) { last.t = b; if (last.f === b) hl.pop(); }   // several changes in the same minute count as one
+      else hl.push({ d: d, f: a, t: b });
       if (hl.length > 50) hl.splice(0, hl.length - 50);
     });
     st.histBase = now;
@@ -62,7 +67,7 @@
   /* ---------- State ---------- */
   function allOn() { var e = {}; D.frameworks.forEach(function (f) { e[f.id] = true; }); return e; }
   function blank() {
-    return { org: "", scope: "", enabled: allOn(), settings: { reviewMonths: 12 }, controls: {}, reqs: {}, risks: [], assets: [], evidence: [], actions: [], aiSystems: [], kpis: {}, savedAt: null };
+    return { org: "", scope: "", enabled: allOn(), settings: { reviewMonths: 12 }, controls: {}, reqs: {}, risks: [], assets: [], evidence: [], actions: [], aiSystems: [], kpis: {}, hist: {}, histBase: {}, savedAt: null };
   }
   function normalize(st) {
     st = st && typeof st === "object" ? st : blank();
@@ -417,10 +422,12 @@
   /* ---------- Dates, evidence and review helpers ---------- */
   function addMonths(d, m) {
     if (!d) return "";
-    var x = new Date(d + "T00:00:00"); if (isNaN(x)) return "";
-    x.setMonth(x.getMonth() + Number(m || 12)); return x.toISOString().slice(0, 10);
+    var x = new Date(d + "T00:00:00Z"); if (isNaN(x)) return "";
+    var day = x.getUTCDate(); x.setUTCDate(1); x.setUTCMonth(x.getUTCMonth() + Number(m || 12));
+    var last = new Date(Date.UTC(x.getUTCFullYear(), x.getUTCMonth() + 1, 0)).getUTCDate();   // 31 January + 1 month = 28 or 29 February
+    x.setUTCDate(Math.min(day, last)); return x.toISOString().slice(0, 10);
   }
-  function inDays(n) { var x = new Date(); x.setDate(x.getDate() + n); return x.toISOString().slice(0, 10); }
+  function inDays(n) { var x = new Date(); x.setDate(x.getDate() + n); return ymd(x); }
   function dueState(d) { if (!d) return ""; if (d < today()) return "overdue"; return d <= inDays(30) ? "soon" : ""; }
   function duePill(d) {
     var st = dueState(d); if (!d) return '<span class="muted small">-</span>';
@@ -447,7 +454,6 @@
       // the ISO items behind the requirement, and every other requirement those items support
       supRaw(id).forEach(function (c) { ids.push(c); ids = ids.concat(D.map[c] || [], D.map42 && D.map42[c] || []); });
       if (D.map42 && D.map42[id]) ids = ids.concat(D.map42[id]);   // an ISO 42001 item shares with what it supports
-      (XL[id] || []).forEach(function (x) { ids.push(x.to); });     // and a directly linked requirement of another framework
     }
     return S.evidence.filter(function (e) { return e.items.some(function (x) { return ids.indexOf(x) >= 0; }); });
   }
@@ -1065,9 +1071,12 @@
       return '<li>' + supChip(s2) + ' ' + esc(supName(s2)) + ' <span class="pill s-' + st + '">' + statusText(st) + '</span></li>';
     }).join("") + '</ul>';
     var xls = (XL[rid] || []).filter(function (x) { return vis(REQ[x.to].fw) && catFws(curCat()).some(function (f) { return f.id === REQ[x.to].fw; }); });
-    if (xls.length) h += '<p class="maphead">Linked in other frameworks</p><p class="small muted">Same subject in another law or standard (indicative). Answers and evidence are shared through these links; where the link is partial, a Yes counts only as Partial.</p><ul class="maplist">' + xls.map(function (x) {
+    if (xls.length) h += '<p class="maphead">Linked in other frameworks</p><p class="small muted">Same subject in another law or standard (indicative). Questionnaire answers are offered through these links; where the link is partial, a Yes or a No counts only as Partial. Evidence stays with its own item: open the linked one to reuse it.</p><ul class="maplist">' + xls.map(function (x) {
       var cv = reqCoverage(x.to).v;
-      return '<li>' + itemChip(x.to) + ' ' + esc(REQ[x.to].item.name) + ' <span class="pill s-' + cv + '">' + COVTXT[cv] + '</span><br><span class="small muted">' + esc(x.why) + (x.full ? " · meeting this one meets the other" : " · covers part") + '</span></li>';
+      var nev = S.evidence.filter(function (e) { return e.items.indexOf(x.to) >= 0; }).length;
+      var lex = /^(dora|rts)$/.test(R.fw) && /^(nis2|nis2ir)$/.test(REQ[x.to].fw) || /^(nis2|nis2ir)$/.test(R.fw) && /^(dora|rts)$/.test(REQ[x.to].fw);
+      return '<li>' + itemChip(x.to) + ' ' + esc(REQ[x.to].item.name) + ' <span class="pill s-' + cv + '">' + COVTXT[cv] + '</span><br><span class="small muted">' + esc(x.why) + (x.full ? " · meeting this one meets the other" : " · covers part") +
+        (nev ? " · " + nev + " evidence item" + (nev === 1 ? "" : "s") + " there; check whether it fits here too" : "") + (lex ? " · for financial entities DORA applies instead of NIS2 Art. 21 and 23 (NIS2 Art. 4)" : "") + '</span></li>';
     }).join("") + '</ul>';
     if (D.map42 && D.map42[rid] && catOn("ai")) {
       var down = D.map42[rid].filter(function (x) { return REQ[x] && vis(REQ[x].fw); });
@@ -1590,6 +1599,9 @@
     n.settings = st.settings && typeof st.settings === "object" ? st.settings : { reviewMonths: 12 };
     n.quest = st.quest && typeof st.quest === "object" ? st.quest : {};
     n.snapshots = Array.isArray(st.snapshots) ? st.snapshots : [];
+    n.hist = st.hist && typeof st.hist === "object" && !Array.isArray(st.hist) ? st.hist : {};
+    n.histBase = st.histBase && typeof st.histBase === "object" ? st.histBase : histState(n);
+    if (st.migFw && typeof st.migFw === "object") n.migFw = st.migFw;
     n.wizardDone = !!st.wizardDone; n.chosen = !!st.chosen;
     n.certGoal = st.certGoal && typeof st.certGoal === "object" ? st.certGoal : {};
     n.reported = st.reported && typeof st.reported === "object" ? st.reported : {};
@@ -2306,7 +2318,7 @@
     var out = [];
     var add = function (fw) { if (fw && vis(fw) && out.indexOf(fw) < 0) out.push(fw); };
     if (ISO[id]) { add("iso27001"); (D.map[id] || []).forEach(function (r) { if (REQ[r]) add(REQ[r].fw); }); }
-    else if (REQ[id]) { add(REQ[id].fw); (XL[id] || []).forEach(function (x) { add(REQ[x.to].fw); }); (D.map42 && D.map42[id] || []).forEach(function (r) { if (REQ[r]) add(REQ[r].fw); }); }
+    else if (REQ[id]) { add(REQ[id].fw); (XL[id] || []).forEach(function (x) { if (x.full) add(REQ[x.to].fw); }); (D.map42 && D.map42[id] || []).forEach(function (r) { if (REQ[r]) add(REQ[r].fw); }); }
     return out;
   }
   function dueItems(days) {
@@ -2316,12 +2328,12 @@
       var f = []; e.items.forEach(function (i) { fwsOf(i).forEach(function (x) { if (f.indexOf(x) < 0) f.push(x); }); });
       push({ date: evNext(e), what: "Evidence review", name: e.title, owner: e.owner, fws: f, attr: 'data-ev="' + esc(e.id) + '"' });
     });
-    D.iso27001.forEach(function (c) { var n = ctlNext(c.id); if (n) push({ date: n, what: "Control review", name: label(c) + " " + c.name, owner: (S.controls[c.id] || {}).owner, fws: fwsOf(c.id), attr: 'data-ctl="' + esc(c.id) + '"' }); });
+    if (catOn("sec") && vis("iso27001")) D.iso27001.forEach(function (c) { var n = ctlNext(c.id); if (n) push({ date: n, what: "Control review", name: label(c) + " " + c.name, owner: (S.controls[c.id] || {}).owner, fws: fwsOf(c.id), attr: 'data-ctl="' + esc(c.id) + '"' }); });
     Object.keys(S.reqs || {}).forEach(function (rid) {
       var o = S.reqs[rid], R = REQ[rid]; if (!R || !vis(R.fw)) return;
       var nm = FW[R.fw].short + " " + (R.item.ref || rid) + " " + R.item.name;
       if (o.reviewed && o.status !== "na") push({ date: addMonths(o.reviewed, S.settings.reviewMonths), what: "Requirement review", name: nm, owner: o.owner, fws: fwsOf(rid), attr: 'data-req="' + esc(rid) + '"' });
-      if (o.due && o.status !== "covered" && o.status !== "na") push({ date: o.due, what: "Target date", name: nm, owner: o.owner, fws: fwsOf(rid), attr: 'data-req="' + esc(rid) + '"' });
+      if (o.due && o.status !== "na" && reqCoverage(rid).v !== "covered") push({ date: o.due, what: "Target date", name: nm, owner: o.owner, fws: fwsOf(rid), attr: 'data-req="' + esc(rid) + '"' });
     });
     S.actions.forEach(function (a) { if (a.status !== "Done") push({ date: a.due, what: "Action", name: a.title, owner: a.owner, fws: a.link && !/^risk:/.test(a.link) ? fwsOf(a.link) : [], attr: 'data-act="' + esc(a.id) + '"' }); });
     S.risks.forEach(function (r) { if (r.status !== "Closed") push({ date: r.due, what: "Risk treatment", name: r.title, owner: r.owner, fws: [], attr: 'data-risk="' + esc(r.id) + '"' }); });
@@ -2333,13 +2345,22 @@
     var L = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//EU GRC Workbench//Due list//EN", "CALSCALE:GREGORIAN"];
     list.forEach(function (x, i) {
       var nx = new Date(x.date + "T00:00:00Z"); nx.setUTCDate(nx.getUTCDate() + 1);
-      L.push("BEGIN:VEVENT", "UID:" + d8(x.date) + "-" + i + "-" + Math.random().toString(36).slice(2) + "@eu-grc-workbench", "DTSTAMP:" + now,
+      var key = (x.what + "-" + x.attr.replace(/^data-|="|"$/g, "").replace(/[^A-Za-z0-9.-]/g, "") + "-" + d8(x.date)).replace(/\s+/g, "-"), desc = (x.owner ? "Owner: " + x.owner + ". " : "") + (x.fws.length ? "Counts for: " + x.fws.map(function (f) { return FW[f].short; }).join(", ") + "." : "");
+      L.push("BEGIN:VEVENT", "UID:" + key + "@eu-grc-workbench", "DTSTAMP:" + now,
         "DTSTART;VALUE=DATE:" + d8(x.date), "DTEND;VALUE=DATE:" + d8(nx.toISOString().slice(0, 10)),
-        "SUMMARY:" + icsEsc(x.what + ": " + x.name), "DESCRIPTION:" + icsEsc((x.owner ? "Owner: " + x.owner + ". " : "") + (x.fws.length ? "Counts for: " + x.fws.map(function (f) { return FW[f].short; }).join(", ") + "." : "")),
+        "SUMMARY:" + icsEsc(x.what + ": " + x.name));
+      if (desc) L.push("DESCRIPTION:" + icsEsc(desc));
+      L.push(
         "BEGIN:VALARM", "ACTION:DISPLAY", "DESCRIPTION:" + icsEsc(x.what + ": " + x.name), "TRIGGER:-P7D", "END:VALARM", "END:VEVENT");
     });
     L.push("END:VCALENDAR");
-    return L.join("\r\n") + "\r\n";
+    /* Fold lines longer than 75 octets (RFC 5545 section 3.1), never inside a UTF-8 character. */
+    var fold = function (ln) {
+      var out = [], cur = "", n = 0;
+      Array.from(ln).forEach(function (ch) { var b = unescape(encodeURIComponent(ch)).length; if (n + b > (out.length ? 74 : 75)) { out.push(cur); cur = ""; n = 0; } cur += ch; n += b; });
+      out.push(cur); return out.join("\r\n ");
+    };
+    return L.map(fold).join("\r\n") + "\r\n";
   }
   function renderDue() {
     var el = $("#view-due"), list = dueItems(dueView.days), late = list.filter(function (x) { return x.date < today(); }).length;
@@ -2348,8 +2369,8 @@
       '<button class="btn ghost" id="dueIcs"' + (list.length ? "" : " disabled") + '>Add to my calendar (.ics)</button></div></div>';
     h += '<p class="small"><strong>' + list.length + '</strong> item' + (list.length === 1 ? "" : "s") + (late ? ', <strong>' + late + ' overdue</strong>' : "") + '. Review dates come from the date last reviewed plus the review cycle (every ' + S.settings.reviewMonths + ' months), unless you set a next review date. The calendar file holds one all-day event per item with a reminder a week before; import it into Outlook, Google Calendar or Apple Calendar. Nothing is sent anywhere.</p>';
     if (!list.length) h += '<div class="card"><p class="small muted">Nothing is overdue or due in this period. Dates appear here once you record when evidence, controls or requirements were last reviewed, and give actions and risks a due date.</p></div>';
-    else h += '<div class="tablewrap"><table class="duetbl"><thead><tr><th>Date</th><th>What</th><th>Item</th><th class="hide-sm">Owner</th><th>Counts for</th></tr></thead><tbody>' + list.map(function (x) {
-      return '<tr><td>' + duePill(x.date) + '<div class="small muted">' + esc(x.date) + '</div></td><td class="small">' + esc(x.what) + '</td><td><button class="linkish" ' + x.attr + '>' + esc(x.name) + '</button></td><td class="hide-sm small">' + esc(x.owner || "") + '</td>' +
+    else h += '<div class="tablewrap"><table class="duetbl"><thead><tr><th>Date</th><th>Item</th><th class="hide-sm">Owner</th><th>Counts for</th></tr></thead><tbody>' + list.map(function (x) {
+      return '<tr><td>' + duePill(x.date) + '</td><td><span class="small muted">' + esc(x.what) + '</span><br><button class="linkish" ' + x.attr + '>' + esc(x.name) + '</button></td><td class="hide-sm small">' + esc(x.owner || "") + '</td>' +
         '<td><div class="chips">' + x.fws.map(function (f) { return '<span class="chip fw-' + f + '">' + esc(FW[f].short) + '</span>'; }).join("") + '</div></td></tr>';
     }).join("") + '</tbody></table></div>';
     el.innerHTML = h;
@@ -2450,7 +2471,7 @@
         '<li><strong>Answers.</strong> <em>Yes</em>: it exists, is approved, is applied in practice and you can show evidence. <em>Partial</em>: some of that is missing; set which items are in place and say what is missing. <em>No</em>: it does not exist. <em>Not applicable</em>: it does not apply to you; give the reason. <em>Not sure</em>: changes nothing.</li>' +
         '<li><strong>Details.</strong> For Yes and Partial, name the document or record and its owner, and when it was approved or last reviewed. The tool shows <em>Add: ...</em> until these are filled in. They are copied to the notes of each item when you apply.</li>' +
         '<li><strong>Evidence.</strong> <em>Add evidence</em> on a question records it once, linked to all the items the question covers; it then shows on every requirement of the other frameworks that those items support. Keep it simple: the name of the document or record and where it is kept is enough.</li>' +
-        '<li><strong>Direct links between frameworks.</strong> Requirements on the same subject in different laws of one category are linked directly (for example DORA Art. 19 and NIS2 Art. 23, NIS2 Art. 21 and the NIS2 Implementing Regulation, EU AI Act Art. 27 and the GDPR DPIA). Each requirement shows its links under <em>Linked in other frameworks</em>; answers and evidence are shared through them. Most links cover only part of the other requirement, so a Yes counts as Partial; Not applicable is never carried over. The links are indicative.</li>' +
+        '<li><strong>Direct links between frameworks.</strong> Requirements on the same subject in different laws of one category are linked directly (for example DORA Art. 19 and NIS2 Art. 23, NIS2 Art. 21 and the NIS2 Implementing Regulation, EU AI Act Art. 27 and the GDPR DPIA). Each requirement shows its links under <em>Linked in other frameworks</em>, with any evidence recorded on the linked item. Questionnaire answers are offered through them. Most links cover only part of the other requirement, so a Yes or a No counts as Partial; Not applicable is never carried over, and answers to articles that do not apply to you (profile or AI systems register) are not used. Articles without a link are answered in their own framework. For financial entities DORA applies instead of NIS2 Art. 21 and 23 (NIS2 Art. 4). The links are indicative.</li>' +
         '<li><strong>Answer once, reuse it.</strong> An answer in one questionnaire is offered in the others through the direct links: in Security through ISO 27001 (for example, after DORA the ISO 27001 questionnaire shows which questions you already answered, which only in part, and what is left); in AI governance through ISO 42001 (EU AI Act answers feed ISO 42001, as Partial at most, and ISO 42001 answers feed the EU AI Act; ISO 27001 answers are never used for ISO 42001). Take one answer or all of them, check them, then apply. Where an item asks for more than its source, a Yes is offered only as Partial.</li>' +
         '<li><strong>Nothing changes until you apply.</strong> You see how many items will change first; statuses you already set are kept unless you choose to overwrite them.</li>' +
         '<li><strong>Example of a good answer</strong> (access rights): Yes · Document: Access Management Procedure v2 · Owner: IT Manager · Reviewed: 2026-09-15 · Evidence: quarterly access review reports Q1-Q3 2026. <strong>Not enough</strong>: "Yes, we review access" with no document, owner or record.</li>' +
@@ -2654,9 +2675,8 @@
     return S.evidence.filter(function (e) { return e.items.some(function (x) { return its.indexOf(x) >= 0; }); });
   }
   /* ---------- Reuse of answers between questionnaires ----------
-     Security category only, and only through direct links: an ISO 27001 question can take an answer given in a
-     DORA, RTS, NIS2, NIS2 IR, GDPR or CBC question whose items are linked to its controls, and the other way
-     round. Nothing is applied by itself: the user takes a suggestion, then applies the questionnaire as usual. */
+     Through the hub (ISO 27001 controls or ISO 42001 items) and through direct links between frameworks of the
+     same category (xlinks). Nothing is applied by itself: the user takes a suggestion, then applies the questionnaire as usual. */
   var QWORD = { impl: "yes", prog: "partly", none: "no", na: "na" };
   /* Questionnaires that can lend answers to each other in the current category.
      kind: c27 = ISO 27001, c42 = ISO 42001, fw = a framework. In AI governance ISO 27001 lends answers to GDPR only, never to ISO 42001. */
@@ -2677,6 +2697,12 @@
     if (sKind === "fw") return (XL[c] || []).map(function (x) { return x.to; });   // direct link between two frameworks
     return AIFW[R.fw] ? (sKind === "c42" ? REV42[c] || [] : []) : (sKind === "c27" ? REV[c] || [] : []);
   }
+  /* A source item counts only if it applies to you: not ruled out by the profile or the AI systems register. */
+  function srcOn(i) {
+    if (!REQ[i]) return true;
+    if (REQ[i].fw === "aiact") { var am = aiAppMap(); return !am.known || !!am.by[i]; }
+    var pa = profApplies(i); return !pa || pa.on;
+  }
   /* For one question: what the answered questions of the other side say about its items. */
   function qReuse(QS, q) {
     var tKind = qKind(QS.key), its = QS.items(q), A = S.quest || {}, per = {}, src = [];
@@ -2684,7 +2710,8 @@
       if (s.key === QS.key) return;
       s.Q.forEach(function (oq) {
         var a = A[oq.id]; if (!a || !QMAP[a.a] || a.reused) return;   // an answer that was itself taken from elsewhere is not a source
-        var oits = oq.controls || oq.items, used = false;
+        var oits = (oq.controls || oq.items).filter(srcOn), used = false;
+        if (!oits.length) return;
         its.forEach(function (c) {
           var links = qLinks(tKind, c, s.kind);
           oits.forEach(function (oi) {
@@ -2696,7 +2723,7 @@
               /* Framework to framework: Not applicable in one law says nothing about the other; a "part" link counts at most as Partial. */
               if (to === "na") return;
               var xl = (XL[oi] || []).filter(function (x) { return x.to === c; })[0];
-              if (to === "impl" && !(xl && xl.full)) to = "prog";
+              if ((to === "impl" || to === "none") && !(xl && xl.full)) to = "prog";   // a partial link says only that part is in place or missing
             }
             else if (tKind !== "c27" && to === "impl" && REQ[c] && REQ[c].item.beyond) to = "prog";   // the item asks for more than the source covers
             var p = per[c];
