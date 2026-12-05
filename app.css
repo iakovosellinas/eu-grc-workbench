@@ -318,3 +318,11 @@ input.inl-ow:hover, input.inl-ow:focus { border-color: var(--line); background: 
 .profcard summary { cursor: pointer; }
 .profgrid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: .8rem; margin: .6rem 0; }
 .profgrid .field { display: flex; flex-direction: column; gap: .25rem; }
+/* v1.14 reuse of answers between questionnaires */
+.qreuse { border: 1px dashed var(--navy); border-radius: 8px; padding: .45rem .7rem; margin: .4rem 0 .5rem; background: var(--tint); }
+.qreuse p { margin: .15rem 0 .35rem; }
+.qreused { margin: .3rem 0; color: var(--navy); }
+.qreusecard p { margin-top: 0; }
+.qreusel { margin: .3rem 0 .6rem; padding-left: 1.1rem; }
+.qreusecard details { margin-top: .5rem; }
+.qreusecard details ul { margin: .3rem 0; padding-left: 1.1rem; }

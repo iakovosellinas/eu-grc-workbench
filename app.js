@@ -2248,6 +2248,7 @@
         '<li><strong>Answers.</strong> <em>Yes</em>: it exists, is approved, is applied in practice and you can show evidence. <em>Partial</em>: some of that is missing; set which items are in place and say what is missing. <em>No</em>: it does not exist. <em>Not applicable</em>: it does not apply to you; give the reason. <em>Not sure</em>: changes nothing.</li>' +
         '<li><strong>Details.</strong> For Yes and Partial, name the document or record and its owner, and when it was approved or last reviewed. The tool shows <em>Add: ...</em> until these are filled in. They are copied to the notes of each item when you apply.</li>' +
         '<li><strong>Evidence.</strong> <em>Add evidence</em> on a question records it once, linked to all the items the question covers; it then shows on every requirement of the other frameworks that those items support. Keep it simple: the name of the document or record and where it is kept is enough.</li>' +
+        '<li><strong>Answer once, reuse it.</strong> In the Security category, an answer in one questionnaire is offered in the others through the direct links to ISO 27001: for example, after DORA, the ISO 27001 questionnaire shows which questions you already answered, which only in part, and what is left. Take one answer or all of them, check them, then apply. Where a requirement asks for more than ISO, an ISO Yes is offered only as Partial.</li>' +
         '<li><strong>Nothing changes until you apply.</strong> You see how many items will change first; statuses you already set are kept unless you choose to overwrite them.</li>' +
         '<li><strong>Example of a good answer</strong> (access rights): Yes · Document: Access Management Procedure v2 · Owner: IT Manager · Reviewed: 2026-09-15 · Evidence: quarterly access review reports Q1-Q3 2026. <strong>Not enough</strong>: "Yes, we review access" with no document, owner or record.</li>' +
         '<li>Export the answers to CSV as a record of the workshop. They are also in the Excel workbook and the backup.</li></ul>'],
@@ -2424,6 +2425,104 @@
     var its = QS.items(q);
     return S.evidence.filter(function (e) { return e.items.some(function (x) { return its.indexOf(x) >= 0; }); });
   }
+  /* ---------- Reuse of answers between questionnaires ----------
+     Security category only, and only through direct links: an ISO 27001 question can take an answer given in a
+     DORA, RTS, NIS2, NIS2 IR, GDPR or CBC question whose items are linked to its controls, and the other way
+     round. Nothing is applied by itself: the user takes a suggestion, then applies the questionnaire as usual. */
+  var QWORD = { impl: "yes", prog: "partly", none: "no", na: "na" };
+  function qReuseSets() {
+    if (curCat() !== "sec") return [];
+    var out = []; if (vis("iso27001")) out.push({ key: "iso27001", label: "ISO 27001", ctl: true, Q: D.questions });
+    catFws("sec").forEach(function (f) { var Q = (D.fwQuestions || {})[f.id]; if (Q && Q.length) out.push({ key: f.id, label: f.short, ctl: false, Q: Q }); });
+    return out;
+  }
+  /* For one question: what the answered questions of the other side say about its items. */
+  function qReuse(QS, q) {
+    if (curCat() !== "sec") return null;
+    var its = QS.items(q), A = S.quest || {}, per = {}, src = [];
+    qReuseSets().forEach(function (s) {
+      if (s.key === QS.key || s.ctl === QS.ctl) return;          // ISO <-> framework only
+      s.Q.forEach(function (oq) {
+        var a = A[oq.id]; if (!a || !QMAP[a.a]) return;
+        var oits = oq.controls || oq.items, used = false;
+        its.forEach(function (c) {
+          var links = QS.ctl ? (D.map[c] || []) : (REV[c] || []);
+          oits.forEach(function (oi) {
+            if (links.indexOf(oi) < 0) return;
+            var to = a.a === "partly" ? ((a.per || {})[oi] || (a.pre || {})[oi] || "prog") : QMAP[a.a];
+            if (!QS.ctl && to === "impl" && REQ[c] && REQ[c].item.beyond) to = "prog";   // the requirement asks for more than ISO
+            var p = per[c];
+            if (!p) per[c] = to;
+            else if (p === "na" || (to !== "na" && QRANK[to] < QRANK[p])) per[c] = to;
+            used = true;
+          });
+        });
+        if (used) src.push({ set: s.label, q: oq, a: a });
+      });
+    });
+    if (!src.length) return null;
+    var reached = its.filter(function (c) { return per[c]; }), full = reached.length === its.length;
+    var vals = reached.map(function (c) { return per[c]; }), same = vals.every(function (v) { return v === vals[0]; });
+    var ans = full ? (same ? QWORD[vals[0]] : "partly") : "";
+    var withDoc = src.filter(function (x) { return x.a.doc || x.a.owner; })[0];
+    return { src: src, per: per, reached: reached, full: full, ans: ans, doc: withDoc ? withDoc.a : null,
+      sets: src.map(function (x) { return x.set; }).filter(function (x, i, arr) { return arr.indexOf(x) === i; }) };
+  }
+  function qReuseTake(QS, q, r) {
+    S.quest = S.quest || {};
+    var o = S.quest[q.id] || {};
+    if (r.ans) {
+      o.a = r.ans; o.date = today();
+      if (r.ans === "partly") { o.per = {}; QS.items(q).forEach(function (c) { o.per[c] = r.per[c] || "prog"; }); }
+      if (r.ans === "na" && !o.gap) { var g = r.src.map(function (x) { return x.a.gap; }).filter(Boolean)[0]; if (g) o.gap = g; }
+      if (r.ans === "partly" && !o.gap) o.gap = "Check against " + QS.std + ": parts reused from " + r.sets.join(", ") + ".";
+    }
+    if (!r.ans) o.pre = r.per;   // partly answered elsewhere: the covered items are prefilled when the user picks Partial
+    if (r.doc) { if (!o.doc && r.doc.doc) o.doc = r.doc.doc; if (!o.owner && r.doc.owner) o.owner = r.doc.owner; if (!o.when && r.doc.when) o.when = r.doc.when; }
+    o.reused = r.sets.join(", ");
+    S.quest[q.id] = o;
+  }
+  function qReuseBox(QS, q, a) {
+    if (a.a) return a.reused ? '<p class="small qreused">Answer taken from ' + esc(a.reused) + '. Check that it holds for ' + esc(QS.std) + ' too before you apply.</p>' : "";
+    var r = qReuse(QS, q); if (!r) return "";
+    var srcTxt = r.src.slice(0, 3).map(function (x) { return esc(x.set) + ' "' + esc(x.q.text.slice(0, 80)) + (x.q.text.length > 80 ? "..." : "") + '": <strong>' + esc(qAnsText(x.a)) + '</strong>'; }).join("<br>");
+    return '<div class="qreuse"><p class="small"><strong>Already answered in ' + esc(r.sets.join(", ")) + '</strong> for ' + r.reached.length + ' of ' + QS.items(q).length + ' items of this question.</p><p class="small">' + srcTxt + (r.src.length > 3 ? "<br>+" + (r.src.length - 3) + " more" : "") + '</p>' +
+      (r.ans ? '<button class="btn small" data-qreuse="' + esc(q.id) + '">Use this answer: ' + esc(qAnsText({ a: r.ans })) + '</button>'
+        : (a.pre ? '<span class="small muted">Taken: pick Partial (or Yes) and the covered items are prefilled; set the other items yourself.</span>' : '<button class="btn ghost small" data-qreuse="' + esc(q.id) + '">Prefill the ' + r.reached.length + ' covered item' + (r.reached.length === 1 ? "" : "s") + (r.doc ? ", document and owner" : "") + '</button> <span class="small muted">Then pick Partial and set the other items yourself.</span>')) + '</div>';
+  }
+  /* Number of unanswered questions per questionnaire that can take a full answer from another one (for Next steps). */
+  function qReuseCount() {
+    var A = S.quest || {}, out = [];
+    qReuseSets().forEach(function (s) {
+      var QS = { key: s.key, ctl: s.ctl, std: s.label, Q: s.Q, items: function (q) { return q.controls || q.items; } };
+      if (!s.ctl && profOf(s.key)) QS.Q = s.Q.filter(function (q) { return q.items.some(function (i) { var pa = profApplies(i); return !pa || pa.on; }); });
+      var n = QS.Q.filter(function (q) { if (A[q.id] && A[q.id].a) return false; var r = qReuse(QS, q); return r && r.ans; }).length;
+      if (n) out.push({ key: s.key, std: s.label, n: n });
+    });
+    return out;
+  }
+  /* Summary at the top of a questionnaire: what can be reused and what is still to answer. */
+  function qReuseSummary(QS) {
+    if (curCat() !== "sec") return "";
+    var A = S.quest || {}, can = [], part = [], left = [];
+    QS.Q.forEach(function (q) {
+      if (A[q.id] && A[q.id].a) return;
+      var r = qReuse(QS, q);
+      if (r && r.ans) can.push(q); else if (r) part.push(q); else left.push(q);
+    });
+    var partNew = part.filter(function (q) { return !(A[q.id] || {}).pre; }).length;
+    var other = qReuseSets().some(function (s) { return s.ctl !== QS.ctl && s.Q.some(function (x) { return A[x.id] && A[x.id].a; }); });
+    if (!other) return "";
+    var link = function (q) { return '<li><a href="#q-' + esc(q.id) + '" data-qjump="' + esc(q.id) + '">' + esc(q.text.slice(0, 110)) + (q.text.length > 110 ? "..." : "") + '</a></li>'; };
+    return '<div class="card qreusecard"><p><strong>Reuse what you already answered.</strong> ' +
+      (QS.ctl ? 'Your answers in the framework questionnaires are linked to ISO 27001 controls where a control requires the same activity.' : 'Your ISO 27001 answers are linked to these requirements where a control requires the same activity; where the requirement asks for more than ISO, a Yes counts only as Partial.') + '</p>' +
+      '<ul class="small qreusel"><li><strong>' + can.length + '</strong> unanswered question' + (can.length === 1 ? "" : "s") + ' can take an answer from another questionnaire.</li>' +
+      '<li><strong>' + part.length + '</strong> are answered elsewhere only for some of their items.</li>' +
+      '<li><strong>' + left.length + '</strong> are not covered by any other answer: still to answer for ' + esc(QS.std) + '.</li></ul>' +
+      (can.length || partNew ? '<button class="btn small" id="qReuseAll">' + (can.length ? 'Use ' + can.length + ' answer' + (can.length === 1 ? "" : "s") + (partNew ? ' and prefill ' + partNew + ' in part' : '') : 'Prefill ' + partNew + ' question' + (partNew === 1 ? "" : "s") + ' in part') + '</button> <span class="small muted">You can change any of them; nothing is applied until you press Apply answers.</span>' : "") +
+      (left.length ? '<details class="small"><summary>What is left for ' + esc(QS.std) + ' (' + left.length + ')</summary><ul>' + left.map(link).join("") + '</ul></details>' : "") +
+      (part.length ? '<details class="small"><summary>Answered only in part elsewhere (' + part.length + ')</summary><ul>' + part.map(link).join("") + '</ul></details>' : "") + '</div>';
+  }
   function qCard(QS, q, n) {
     var a = (S.quest || {})[q.id] || {}, its = QS.items(q), now = { impl: 0, prog: 0, none: 0, na: 0 };
     its.forEach(function (c) { now[QS.st(c)]++; });
@@ -2436,9 +2535,9 @@
     h += '<p class="small qev"><strong>Evidence to keep:</strong> ' + esc((q.ev && q.ev.length ? q.ev.join("; ") : q.good) || "") + '</p>' +
       '<div class="qans" role="radiogroup" aria-label="Answer to question ' + n + '">' + QANS.map(function (x) {
         return '<label class="qopt' + (a.a === x[0] ? " on" : "") + '"><input type="radio" name="qa-' + esc(q.id) + '" value="' + x[0] + '" data-q="' + esc(q.id) + '"' + (a.a === x[0] ? " checked" : "") + '> ' + x[1] + '</label>';
-      }).join("") + '</div>';
+      }).join("") + '</div>' + qReuseBox(QS, q, a);
     if (a.a === "partly") h += '<div class="qper"><p class="small"><strong>Which parts are in place?</strong> Set each item; they are applied one by one.</p>' + its.map(function (c) {
-      var v = per[c] || "prog";
+      var v = per[c] || (a.pre || {})[c] || "prog";
       return '<div class="qperrow"><span class="qref">' + esc(QS.lbl(c)) + '</span> <select data-qp="' + esc(q.id) + '" data-it="' + esc(c) + '" aria-label="Status of ' + esc(QS.lbl(c)) + '">' +
         ["impl", "prog", "none", "na"].map(function (k) { return '<option value="' + k + '"' + (v === k ? " selected" : "") + '>' + QSTEXT[k] + '</option>'; }).join("") + '</select></div>';
     }).join("") + '</div>';
@@ -2475,6 +2574,7 @@
       '<p class="small"><strong>How to answer.</strong> <strong>Yes</strong>: it exists, is approved, is applied in practice and you can show evidence. <strong>Partial</strong>: some of that is missing; set which parts are in place and say what is missing. ' +
       '<strong>No</strong>: it does not exist. <strong>Not applicable</strong>: it does not apply to you; give the reason. <strong>Not sure</strong>: changes nothing. ' +
       'For Yes and Partial, name the document or record and its owner, so that the answer can be checked.</p></div>';
+    h += qReuseSummary(QS);
     var area = "", n = 0;
     Q.forEach(function (q) {
       n++;
@@ -2485,8 +2585,18 @@
     el.innerHTML = h; setWidths(el);
     el.onchange = qChange;
     el.onclick = function (e) {
-      var t = e.target.closest("[data-qset],[data-qev]"); if (!t) return;
+      var t = e.target.closest("[data-qset],[data-qev],[data-qreuse],[data-qjump],#qReuseAll"); if (!t) return;
       if (t.dataset.qset) { qsel[curCat()] = t.dataset.qset; renderQuestionnaire(); return; }
+      if (t.dataset.qjump) { e.preventDefault(); var tg = $("#q-" + t.dataset.qjump); if (tg) { tg.scrollIntoView({ block: "start" }); var r0 = tg.querySelector("input[data-q]"); if (r0) r0.focus({ preventScroll: true }); } return; }
+      if (t.id === "qReuseAll") {
+        var nU = 0, nP = 0; QS.Q.forEach(function (x) { var ax = (S.quest || {})[x.id]; if (ax && (ax.a || ax.pre)) return; var rx = qReuse(QS, x); if (!rx) return; qReuseTake(QS, x, rx); if (rx.ans) nU++; else nP++; });
+        save(); renderQuestionnaire(); toast(nU + " answer" + (nU === 1 ? "" : "s") + " taken" + (nP ? ", " + nP + " prefilled in part" : "") + "; check them, then apply"); return;
+      }
+      if (t.dataset.qreuse) {
+        var qx = QS.Q.filter(function (x) { return x.id === t.dataset.qreuse; })[0], rr = qx && qReuse(QS, qx);
+        if (rr) { qReuseTake(QS, qx, rr); save(); renderQuestionnaire(); var cd = $("#q-" + qx.id); if (cd) cd.scrollIntoView({ block: "center" }); }
+        return;
+      }
       var q = QS.Q.filter(function (x) { return x.id === t.dataset.qev; })[0]; if (!q) return;
       openEvidence(null, QS.items(q), function () { closePanel(); renderQuestionnaire(); });
     };
@@ -2504,7 +2614,7 @@
     QS.Q.forEach(function (q) {
       var a = (S.quest || {})[q.id] || {};
       rows.push([q.area, q.refs || "", q.text, qAnsText(a), a.doc || "", a.owner || "", a.when || "", a.gap || "",
-        a.a === "partly" ? QS.items(q).map(function (c) { return QS.lbl(c) + ": " + QSTEXT[(a.per || {})[c] || "prog"]; }).join("; ") : "",
+        a.a === "partly" ? QS.items(q).map(function (c) { return QS.lbl(c) + ": " + QSTEXT[(a.per || {})[c] || (a.pre || {})[c] || "prog"]; }).join("; ") : "",
         a.note || "", QS.items(q).map(QS.lbl).join("; "), a.date || ""]);
     });
     return rows;
@@ -2513,7 +2623,7 @@
     var t = e.target, QS = qSet(); if (!QS) return; S.quest = S.quest || {};
     var qid = t.dataset.q || t.dataset.qp || t.dataset.qid || t.dataset.qn; if (!qid) return;
     var o = S.quest[qid] || {};
-    if (t.dataset.q) { o.a = t.value; o.date = today(); }
+    if (t.dataset.q) { o.a = t.value; o.date = today(); delete o.reused; }
     else if (t.dataset.qp) { o.per = o.per || {}; o.per[t.dataset.it] = t.value; }
     else if (t.dataset.qf) o[t.dataset.qf] = t.value.trim().slice(0, 500);
     else if (t.dataset.qn) o.note = t.value.trim().slice(0, 4000);
@@ -2543,7 +2653,7 @@
     QS.Q.forEach(function (q) {
       var a = (S.quest || {})[q.id]; if (!a || !QMAP[a.a]) return;
       QS.items(q).forEach(function (c) {
-        var to = a.a === "partly" ? ((a.per || {})[c] || "prog") : QMAP[a.a];
+        var to = a.a === "partly" ? ((a.per || {})[c] || (a.pre || {})[c] || "prog") : QMAP[a.a];
         var p = by[c];
         if (!p) { by[c] = { c: c, to: to, cur: QS.st(c), set: QS.isSet(c), note: a.note || "", a: a, q: q, parts: [{ q: q, a: a, to: to }] }; order.push(c); return; }
         p.parts.push({ q: q, a: a, to: to });
@@ -2679,6 +2789,8 @@
     var applicable = items.filter(function (c) { return ctlStatus(c.id) !== "na"; });
     var answered = D.questions.filter(function (q) { return S.quest[q.id] && S.quest[q.id].a; }).length;
     if (!items.some(function (c) { return isSetCtl(c.id); }) && !answered) out.push({ n: D.questions.length, t: "questions in the questionnaire fill in all controls quickly, also in a workshop", k: "quest" });
+    var reuse = qReuseCount();
+    reuse.forEach(function (r) { out.push({ n: r.n, t: r.std + " questions can take an answer you already gave in another questionnaire", k: "quest:" + r.key }); });
     var ns = applicable.filter(function (c) { return ctlStatus(c.id) === "none"; }).length;
     if (ns) out.push({ n: ns, t: "applicable controls not started yet", k: "c-none" });
     var no = applicable.filter(function (c) { return !(S.controls[c.id] || {}).owner; }).length;
@@ -2747,7 +2859,7 @@
   }
   function doNext(k) {
     var p = k.split(":");
-    if (p[0] === "quest") go("questionnaire");
+    if (p[0] === "quest") { if (p[1]) qsel[curCat()] = p[1]; go("questionnaire"); }
     else if (p[0] === "ai-reg") go("aisystems");
     else if (p[0] === "ai-gap") { acf = { q: "", group: "", status: "gap", x: "" }; go("controls"); }
     else if (p[0] === "ai-direct") { acf = { q: "", group: "", status: "", x: "direct" }; go("controls"); }
