@@ -174,7 +174,7 @@
   function profApplies(rid) {
     var R = REQ[rid], pr = R && profOf(R.fw); if (!pr) return null;
     var v = profVals(pr.key), why = [], unknown = false;
-    if (v.etype === "out") return { known: true, on: false, why: "your entity is not in scope (Art. 2)" };
+    if (pr.def.fields.some(function (f) { return v[f.id] === "out"; })) return { known: true, on: false, why: "your entity is not in scope (Art. 2)" };
     (R.item.when || []).forEach(function (w) {
       var f = w[0], cur = v[f];
       if (!cur) { unknown = true; return; }
@@ -186,9 +186,15 @@
     var v = profVals(pr.key), out = [];
     if (it.micro && v.micro === "yes") out.push("Microenterprise: " + it.micro);
     if (it.snote && v.simplified === "yes") out.push("Simplified framework (Art. 16): " + it.snote);
+    (it.pnotes || []).forEach(function (n) { if (n[1].indexOf(v[n[0]]) >= 0) out.push(n[2]); });
     return out;
   }
-  function profAnswered(key) { var pr = (D.profiles || {})[key], v = profVals(key); return pr ? pr.fields.filter(function (f) { return v[f.id]; }).length : 0; }
+  /* A field counts as answered when it has a value, when the entity is out of scope, or when it is not needed (needIf). */
+  function profAnswered(key) {
+    var pr = (D.profiles || {})[key], v = profVals(key); if (!pr) return 0;
+    var out = pr.fields.some(function (f) { return v[f.id] === "out"; });
+    return pr.fields.filter(function (f) { return v[f.id] || out || (f.needIf && v[f.needIf[0]] && f.needIf[1].indexOf(v[f.needIf[0]]) < 0); }).length;
+  }
   function reqCoverage(rid) {
     var o = S.reqs[rid];
     if (o && o.status) return { v: o.status, manual: true };
@@ -2229,8 +2235,8 @@
         '<li><strong>Coverage rule:</strong> a requirement is <em>Covered</em> when all its applicable linked controls are Implemented, <em>Partial</em> when some are started, <em>Gap</em> when none are. Controls marked not applicable are left out.</li>' +
         '<li><strong>Direct assessment:</strong> open a requirement to set your own assessment, owner, review and target dates. Your assessment overrides the calculation. If you mark it Covered or Partial, the tool offers to update the ISO controls behind it; nothing changes unless you tick them.</li>' +
         '<li><strong>+ regulatory specifics</strong> marks requirements with obligations that no ISO control covers (deadlines, registers, notifications). Covered there means the ISO side is in place; check the rest directly.</li>' +
-        '<li><strong>Requirements with no ISO link</strong> (for example DORA Art. 4, 31(12) and 42(3), and AI-specific items in ISO 42001) are always assessed directly.</li>' +
-        '<li><strong>Each framework stands on its own.</strong> It holds every article that sets an obligation for the organisation, linked to ISO or not, so a framework gap assessment is complete. DORA and its RTS have a <em>profile</em> at the top of the Framework view (entity type, microenterprise, simplified framework of Art. 16, TLPT, third-country critical providers); articles that do not apply show as <em>Not applicable (per profile)</em> with the reason, and paragraphs that do not apply to microenterprises are noted under each article. Articles addressed only to authorities are listed there as information.</li>' +
+        '<li><strong>Requirements with no ISO link</strong> (for example DORA Art. 4, 31(12) and 42(3), NIS2 Art. 3(4), 27 and 28, and AI-specific items in ISO 42001) are always assessed directly.</li>' +
+        '<li><strong>Each framework stands on its own.</strong> It holds every article that sets an obligation for the organisation, linked to ISO or not, so a framework gap assessment is complete. DORA and its RTS have a <em>profile</em> at the top of the Framework view (entity type, microenterprise, simplified framework of Art. 16, TLPT, third-country critical providers), and NIS2 and its Implementing Regulation share one (essential or important entity, financial entity under DORA, type of digital entity, established in the EU); articles that do not apply show as <em>Not applicable (per profile)</em> with the reason, and paragraphs that do not apply to microenterprises are noted under each article. Articles addressed only to authorities are listed there as information.</li>' +
         '<li><strong>In AI governance the hub is ISO 42001.</strong> The EU AI Act articles and NIST AI RMF subcategories are linked to the ISO 42001 items that support them, with the same coverage rule. <em>+ more than ISO 42001</em> marks NIST subcategories that ask for more than the linked items.</li>' +
         '<li><strong>Quick editing:</strong> change status and owner straight in the Controls table; click the number or name to open all details. Tick several controls to bulk edit status, applicability, owner or justification.</li>' +
         '<li><strong>Typical evidence:</strong> each control shows examples of evidence auditors usually ask for, in our own words.</li>' +
@@ -2463,7 +2469,7 @@
     if (QS.key === "gdpr" && curCat() === "ai") h += '<p class="fwnote small">This is the full GDPR questionnaire, the same as in the Security category; answers are shared. Questions on Art. 5, 13, 14, 22, 25, 28, 30, 35 and 44-49 are the most relevant to AI systems.</p>';
     if (QS.hidden) h += '<p class="fwnote small">' + QS.hidden + ' question' + (QS.hidden === 1 ? " is" : "s are") + ' hidden because ' + (QS.key === "aiact" ? 'the articles do not apply to any active system in your <a href="#" data-goto="aisystems">AI systems register</a>.' : 'the articles do not apply according to the ' + esc(FW[QS.key].short) + ' profile in the Framework view.') + '</p>';
     var qpf = !QS.anchor && profOf(QS.key);
-    if (qpf && profAnswered(qpf.key) < qpf.def.fields.length) h += '<p class="fwnote small">Answer the ' + esc(qpf.def.title) + ' in the <a href="#" data-goto="frameworks">Framework view</a> first: questions on articles that do not apply to you are then hidden (for example Art. 16 or Art. 5 to 14, depending on the simplified framework).</p>';
+    if (qpf && profAnswered(qpf.key) < qpf.def.fields.length) h += '<p class="fwnote small">Answer the ' + esc(qpf.def.title) + ' in the <a href="#" data-goto="frameworks">Framework view</a> first: questions on articles that do not apply to you are then hidden (' + esc(qpf.def.qhint || "for example Art. 16 or Art. 5 to 14, depending on the simplified framework") + ').</p>';
     h += '<div class="card qprog"><strong id="qDone">' + done + ' of ' + Q.length + ' answered</strong>' + (inc ? ' <span class="small qmiss">' + inc + ' answer' + (inc === 1 ? " needs" : "s need") + ' details</span>' : "") + (A[QS.appliedKey] ? ' <span class="small muted">Last applied ' + esc(A[QS.appliedKey]) + '</span>' : "") +
       '<div class="bar" role="img" aria-label="' + done + ' of ' + Q.length + ' answered"><span class="b-ok" data-w="' + (Q.length ? Math.round(done / Q.length * 100) : 0) + '"></span></div>' +
       '<p class="small"><strong>How to answer.</strong> <strong>Yes</strong>: it exists, is approved, is applied in practice and you can show evidence. <strong>Partial</strong>: some of that is missing; set which parts are in place and say what is missing. ' +
@@ -2679,8 +2685,10 @@
     if (no) out.push({ n: no, t: "applicable controls without an owner", k: "c-noowner" });
     var ne = items.filter(function (c) { return ctlStatus(c.id) === "impl" && !hasEv(c.id); }).length;
     if (ne) out.push({ n: ne, t: "implemented controls without evidence", k: "c-noev" });
-    var dpr = (D.profiles || {}).dora;
-    if (dpr && (vis("dora") || vis("rts")) && profAnswered("dora") < dpr.fields.length) out.push({ n: dpr.fields.length - profAnswered("dora"), t: "DORA profile questions unanswered: answer them so articles that do not apply (e.g. Art. 16 or Art. 5 to 14) drop out", k: "f-prof:" + (vis("dora") ? "dora" : "rts") });
+    Object.keys(D.profiles || {}).forEach(function (pk) {
+      var dpr = D.profiles[pk], fv = dpr.fws.filter(vis)[0];
+      if (fv && profAnswered(pk) < dpr.fields.length) out.push({ n: dpr.fields.length - profAnswered(pk), t: dpr.todo || "DORA profile questions unanswered: answer them so articles that do not apply (e.g. Art. 16 or Art. 5 to 14) drop out", k: "f-prof:" + fv });
+    });
     var direct = [], noAct = [];
     catFws("sec", false).forEach(function (f) {
       D.requirements[f.id].forEach(function (it) {
