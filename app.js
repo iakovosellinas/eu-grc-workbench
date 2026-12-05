@@ -89,6 +89,24 @@
       });
       delete st.quest[oid];
     });
+    /* 1.20: framework questions that covered several articles now have one question per article. */
+    var LF = D.legacyFwQ || {}, FWIDS = {};
+    Object.keys(D.fwQuestions || {}).forEach(function (k) { D.fwQuestions[k].forEach(function (q) { FWIDS[q.id] = 1; }); });
+    Object.keys(LF).forEach(function (oid) {
+      var o = st.quest[oid]; if (!o) return;
+      Object.keys(LF[oid]).forEach(function (c) {
+        var nid = LF[oid][c];
+        if (st.quest[nid] && st.quest[nid].a) return;
+        var n = {}; ["doc", "owner", "when", "gap", "note", "date", "reused"].forEach(function (k) { if (o[k]) n[k] = o[k]; });
+        if (o.a) n.a = o.a === "partly" ? (W[(o.per || {})[c] || (o.pre || {})[c] || "prog"] || "partly") : o.a;
+        if (o.a === "partly" && n.a !== "partly" && n.a !== "no") delete n.gap;
+        if (n.a === "partly") n.gap = n.gap || "Carried over from the earlier combined question: say what is missing for this article.";
+        if (n.a === "na" && !n.gap) n.gap = "Carried over from the earlier combined question: confirm why this article does not apply.";
+        if (Object.keys(n).length) st.quest[nid] = n;
+      });
+      if (!FWIDS[oid]) delete st.quest[oid];
+      else if (o.per) Object.keys(LF[oid]).forEach(function (c) { delete o.per[c]; if (o.pre) delete o.pre[c]; });
+    });
     if (!Array.isArray(st.snapshots)) st.snapshots = [];
     if (!st.reported || typeof st.reported !== "object" || Array.isArray(st.reported)) st.reported = {};
     return st;
@@ -2314,7 +2332,7 @@
         '<li><strong>Owner filter:</strong> Controls, Frameworks and Actions can show only the items of one owner, so each person sees their own work.</li></ul>'],
       ["quest", "Questionnaires", '<p>Each category has a questionnaire for its anchor standard, and each framework has its own (DORA, DORA RTS, NIS2, NIS2 IR, GDPR, CBC, EU AI Act). Pick one with the tabs at the top of the Questionnaire page. The EU AI Act questionnaire shows only what applies to your AI systems, based on the register.</p><ul>' +
         '<li><strong>Anchor questionnaires.</strong> ' + D.questions.length + ' questions, one per ISO 27001 clause and Annex A control; ' + D.aiQuestions.length + ' questions, one per ISO 42001 item (clauses 4 to 10 and Annex A controls). Each answer belongs to one item only, so the picture stays clear. Questions are grouped by topic; open one group at a time, show only unanswered questions, or mark the unanswered controls of a group Not applicable with one reason (clauses 4 to 10 always apply, so they are left out). Applying them sets the anchor standard, and the frameworks of the category follow from it.</li>' +
-        '<li><strong>Framework questionnaires</strong> ask about the requirements of one framework and set those requirements directly. After applying, you can choose which ISO controls behind them to update too; nothing changes there without your confirmation, because one requirement often covers only part of a control.</li>' +
+        '<li><strong>Framework questionnaires</strong> ask about the requirements of one framework and set those requirements directly. DORA, DORA RTS, NIS2, NIS2 IR and GDPR have one question per article (DORA Art. 6 and 28 are long, so they have several; the article takes the lowest answer). After applying, you can choose which ISO controls behind them to update too; nothing changes there without your confirmation, because one requirement often covers only part of a control.</li>' +
         '<li><strong>What your answer must show.</strong> Every question lists, item by item, what has to be in place for the answer to cover it. Read it before answering: if one point is missing, the answer is Partial, not Yes.</li>' +
         '<li><strong>Answers.</strong> <em>Yes</em>: it exists, is approved, is applied in practice and you can show evidence. <em>Partial</em>: some of that is missing; set which items are in place and say what is missing. <em>No</em>: it does not exist. <em>Not applicable</em>: it does not apply to you; give the reason. <em>Not sure</em>: changes nothing.</li>' +
         '<li><strong>Details.</strong> For Yes and Partial, name the document or record and its owner, and when it was approved or last reviewed. The tool shows <em>Add: ...</em> until these are filled in. They are copied to the notes of each item when you apply.</li>' +
@@ -2691,12 +2709,14 @@
     Q.forEach(function (q, i) { if (!byArea[q.area]) { byArea[q.area] = []; areas.push(q.area); } byArea[q.area].push({ q: q, n: i + 1 }); });
     var isAns = function (q) { return A[q.id] && A[q.id].a; };
     var naN = function (list) { return list.filter(function (x) { return !isAns(x.q) && !qIsClause(QS, x.q); }).length; };
+    /* Many small groups (e.g. one article each): show them all open, so nobody has to open each one. */
+    var smallGroups = areas.length && Q.length / areas.length < 3;
     var firstOpen = areas.filter(function (ar) { return byArea[ar].some(function (x) { return !isAns(x.q); }); })[0];
     h += '<div class="toolbar qtools"><label class="check small"><input type="checkbox" id="qOnly"' + (qview.only ? " checked" : "") + '> Show only unanswered questions</label>' +
       '<button class="btn ghost small" id="qOpenAll">Open all groups</button><button class="btn ghost small" id="qCloseAll">Close all groups</button></div>';
     areas.forEach(function (ar, ai) {
       var list = byArea[ar], dn = list.filter(function (x) { return isAns(x.q); }).length, key = QS.key + "|" + ar;
-      var open = qview.open[key] != null ? qview.open[key] : ar === firstOpen;
+      var open = qview.open[key] != null ? qview.open[key] : (smallGroups || ar === firstOpen);
       var shown = list.filter(function (x) { return !qview.only || !isAns(x.q); });
       h += '<details class="qgrp" data-area="' + esc(key) + '"' + (open ? " open" : "") + '><summary><span class="qarea">' + esc(ar) + '</span> <span class="small muted qgcount">' + dn + ' of ' + list.length + ' answered</span>' + (dn === list.length ? ' <span class="pill s-impl">Done</span>' : "") + '</summary>' +
         (naN(list) ? '<div class="toolbar qnabar"><button class="btn ghost small" data-qna="' + esc(ar) + '">Mark the ' + naN(list) + ' unanswered here Not applicable</button></div>' : "") +
