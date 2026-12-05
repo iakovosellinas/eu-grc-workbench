@@ -457,7 +457,7 @@
     var h = '<div class="view-head"><div><h1>' + (S.org ? esc(S.org) : "Dashboard") + '</h1>' +
       '<p>' + (S.scope ? esc(S.scope) : (isAi ? "Status of ISO 42001 and coverage of the AI governance frameworks, based on what you record under Controls." : "Implementation status of ISO 27001 and coverage of each framework, based on what you record under Controls.")) + '</p>' +
       '<p class="small"><span class="catchip">' + esc(CAT[cat].name) + '</span></p></div>' +
-      '<div class="toolbar">' + pathContinue() + '<button class="btn ghost" id="openWiz">Setup wizard</button><button class="btn ghost" id="editOrg">Organisation and scope</button></div></div>';
+      '<div class="toolbar">' + pathContinue() + '<button class="btn ghost" id="openWiz"' + (pathContinue().indexOf('data-next="wizard"') >= 0 ? " hidden" : "") + '>Setup wizard</button><button class="btn ghost" id="editOrg">Organisation and scope</button></div></div>';
     h += pathCard();
     if (empty && isAi) {
       h += '<div class="card fwnote"><strong>Start here.</strong> 1. List your AI systems in the <a href="#" data-goto="aisystems">AI systems register</a>: you get an indicative AI Act classification and the articles that apply to you. ' +
@@ -930,7 +930,9 @@
       sel.addEventListener("change", function () {
         var k = this.getAttribute("data-prof"); S.profile = S.profile || {}; S.profile[k] = S.profile[k] || {};
         if (this.value) S.profile[k][this.getAttribute("data-pf")] = this.value; else delete S.profile[k][this.getAttribute("data-pf")];
+        var pf = this.getAttribute("data-pf");
         save(); renderFrameworks(); var p = $(".profcard", el); if (p) p.open = true;
+        var s2 = $('select[data-pf="' + pf + '"]', el); if (s2) s2.focus({ preventScroll: true });
       });
     });
     bindOwner(el, "fO", renderFrameworks);
@@ -2229,7 +2231,7 @@
         '<li><strong>Follow the path.</strong> The card <em>Your path to a complete gap assessment</em> on the Dashboard shows each step, what is done and what to do now. Unknown term? See the <a href="#" data-gloss="">Glossary</a>.</li>' +
         '<li><strong>Create a project</strong> for each organisation or certification scope: open the <em>Project</em> selector at the top right and choose <em>+ New project</em>. You can start empty or with the demo company. <em>Manage projects</em> in the same list renames, duplicates or deletes them.</li>' +
         '<li><strong>Choose what the project covers.</strong> Run the setup wizard (Dashboard) or press <em>Choose standards</em> at the top. Pick one or both categories, <em>Information security &amp; resilience</em> and <em>AI governance</em>, and the frameworks inside each. You can change this at any time; data of a category you switch off is kept.</li>' +
-        '<li><strong>Fill in the anchor list of the category</strong> under Controls: ISO 27001 for Security (or answer the <a href="#" data-goto="questionnaire">questionnaire</a>, ' + D.questions.length + ' plain-language questions), ISO 42001 for AI governance. Already have a Statement of Applicability? Import it from Reports.</li>' +
+        '<li><strong>Fill in the anchor list of the category</strong> under Controls: ISO 27001 for Security (or answer the <a href="#" data-goto="questionnaire">questionnaire</a>, ' + D.questions.length + ' plain-language questions), ISO 42001 for AI governance. Already have a Statement of Applicability? Import it from Data.</li>' +
         '<li><strong>Look at each framework</strong> (Frameworks). Coverage is calculated for you. Assess directly what ISO 27001 does not cover, such as the DORA register of information.</li>' +
         '<li><strong>Record evidence and actions</strong>, then add risks and assets.</li>' +
         '<li><strong>Report</strong>: gap assessment reports per framework, the board report, the Statement of Applicability and the registers. See <a href="#" data-sec="g-reports">What each report contains</a>.</li></ol>'],
@@ -2279,7 +2281,7 @@
         '<li><strong>Direct assessment:</strong> open a requirement to set your own assessment, owner, review and target dates. Your assessment overrides the calculation. If you mark it Covered or Partial, the tool offers to update the ISO controls behind it; nothing changes unless you tick them.</li>' +
         '<li><strong>+ regulatory specifics</strong> marks requirements with obligations that no ISO control covers (deadlines, registers, notifications). Covered there means the ISO side is in place; check the rest directly.</li>' +
         '<li><strong>Requirements with no ISO link</strong> (for example DORA Art. 4, 31(12) and 42(3), NIS2 Art. 3(4), 27 and 28, GDPR Art. 6, 30, 35 and 44-49, and AI-specific items in ISO 42001) are always assessed directly.</li>' +
-        '<li><strong>Each framework stands on its own.</strong> It holds every article that sets an obligation for the organisation, linked to ISO or not, so a framework gap assessment is complete. DORA and its RTS have a <em>profile</em> at the top of the Framework view (entity type, microenterprise, simplified framework of Art. 16, TLPT, third-country critical providers). NIS2 and its Implementing Regulation share one (essential or important entity, financial entity under DORA, type of digital entity, established in the EU). GDPR has one in both categories (controller or processor, special categories, DPO and more). The CBC directive has one too (scope, group position, committees, securitisation, government intervention). The EU AI Act takes applicability from the AI systems register instead. Articles that do not apply show as <em>Not applicable (per profile)</em> with the reason, and paragraphs that do not apply to microenterprises are noted under each article. Articles addressed only to authorities are listed there as information.</li>' +
+        '<li><strong>Each framework stands on its own.</strong> It holds every article that sets an obligation for the organisation, linked to ISO or not, so a framework gap assessment is complete. DORA and its RTS have a <em>profile</em> at the top of the Framework view and of their questionnaires (entity type, microenterprise, simplified framework of Art. 16, TLPT, third-country critical providers). NIS2 and its Implementing Regulation share one (essential or important entity, financial entity under DORA, type of digital entity, established in the EU). GDPR has one in both categories (controller or processor, special categories, DPO and more). The CBC directive has one too (scope, group position, committees, securitisation, government intervention). The EU AI Act takes applicability from the AI systems register instead. Articles that do not apply show as <em>Not applicable (per profile)</em> with the reason, and paragraphs that do not apply to microenterprises are noted under each article. Articles addressed only to authorities are listed there as information.</li>' +
         '<li><strong>In AI governance the hub is ISO 42001.</strong> The EU AI Act articles and NIST AI RMF subcategories are linked to the ISO 42001 items that support them, with the same coverage rule. <em>+ more than ISO 42001</em> marks NIST subcategories that ask for more than the linked items.</li>' +
         '<li><strong>Quick editing:</strong> change status and owner straight in the Controls table; click the number or name to open all details. Tick several controls to bulk edit status, applicability, owner or justification.</li>' +
         '<li><strong>Typical evidence:</strong> each control shows examples of evidence auditors usually ask for, in our own words.</li>' +
@@ -2341,12 +2343,12 @@
         '<tr><td><strong>AI systems register</strong><br><span class="small muted">CSV</span></td><td>AI systems; Reports</td><td>Each AI system or model: purpose, type, role, status, owner, supplier, indicative classification, key date, AI Act articles that apply, impact assessment status and dates, personal data, notes.</td><td>AI inventory for management, auditors and the DPO; first view of AI Act obligations.</td></tr>' +
         '<tr><td><strong>Backup</strong><br><span class="small muted">JSON</span></td><td>Data</td><td>Full backup: every project. Single backup: the open project. Statuses, findings, questionnaires, evidence, actions, risks, assets, AI systems, KPIs, snapshots. Not the licensed texts.</td><td>Moving to another device; keeping a copy.</td></tr>' +
         '</tbody></table></div>' +
-        '<h3>Import from Excel</h3><p>Save your sheet as CSV. First column: the ISO 27001 control number (A.5.1 or 5.1). Optional columns, recognised by their headers: <em>Status</em> (Implemented, In progress, Not started, Not applicable), <em>Applicable</em> (Yes/No), <em>Justification</em>, <em>Owner</em>, <em>Evidence</em>, <em>Last reviewed</em> (YYYY-MM-DD). Commas or semicolons both work. You see a preview before anything changes; empty cells keep the current value. The SoA exported by this tool can be imported back.</p><p>ISO 42001 has its own import on the Reports page: first column the clause or Annex A number (6.1.2, Cl. 9 or A.6.2.4). Keep a Name column: ISO 42001 shares numbers with ISO 27001 and, for 6.1.2 to 6.1.4, between its clauses and Annex A, so the name decides; rows whose name fits neither are skipped, not guessed. Sub-clause rows such as 9.1, 9.2 and 9.3 count towards their clause, and the weakest status is used. A file that looks like the other standard is refused, so one SoA never overwrites the other.</p>'],
+        '<h3>Import from Excel</h3><p>Save your sheet as CSV. First column: the ISO 27001 control number (A.5.1 or 5.1). Optional columns, recognised by their headers: <em>Status</em> (Implemented, In progress, Not started, Not applicable), <em>Applicable</em> (Yes/No), <em>Justification</em>, <em>Owner</em>, <em>Evidence</em>, <em>Last reviewed</em> (YYYY-MM-DD). Commas or semicolons both work. You see a preview before anything changes; empty cells keep the current value. The SoA exported by this tool can be imported back.</p><p>ISO 42001 has its own import on the Data page: first column the clause or Annex A number (6.1.2, Cl. 9 or A.6.2.4). Keep a Name column: ISO 42001 shares numbers with ISO 27001 and, for 6.1.2 to 6.1.4, between its clauses and Annex A, so the name decides; rows whose name fits neither are skipped, not guessed. Sub-clause rows such as 9.1, 9.2 and 9.3 count towards their clause, and the weakest status is used. A file that looks like the other standard is refused, so one SoA never overwrites the other.</p>'],
       ["data", "Your data, projects and backups", '<ul>' +
         '<li>Everything is stored in this browser on this device. Nothing is sent to a server; the page cannot make network calls.</li>' +
         '<li>Another browser, another device or clearing browser data means an empty workbench. <strong>Download a full backup</strong> (all projects) from Data regularly and restore it wherever you need it. A reminder appears when the last backup is older than 14 days.</li>' +
         '<li><strong>Auto-save to a file</strong> (Chrome and Edge on a computer): choose a file once, for example in a synced folder, and every change is written to it. After a browser restart, press <em>Resume auto-save</em> once.</li>' +
-        '<li>Each project is a separate workspace with its own frameworks and data. Switch, create or manage projects with the <em>Project</em> selector at the top right.</li>' +
+        '<li>Each project is a separate workspace with its own frameworks and data. Switch, create or manage projects with the <em>Project</em> selector at the top right (on phones, under Menu).</li>' +
         '<li>Licensed standard texts you load yourself stay in this browser and are never exported.</li></ul>'],
       ["updates", "Keeping up to date", '<p>Every Monday a script checks EUR-Lex (including the EU AI Act), iso.org, the Central Bank of Cyprus announcements and NIST (AI RMF) for new amendments, versions, revisions, directives or circulars. Changes are reviewed by hand before the mappings are updated. When the reference data changes you see a short note on what changed; your own data is not touched. The status of each source is under About.</p>'],
       ["copyright", "Copyright and licensing", '<ul>' +
@@ -2622,7 +2624,7 @@
     if (QS.sets.length > 1) h += '<div class="tabs2 qsets" role="tablist" aria-label="Questionnaire">' + QS.sets.map(function (s) {
       return '<button role="tab" data-qset="' + esc(s.key) + '" aria-selected="' + (s.key === QS.key) + '"' + (s.key === QS.key ? ' class="on"' : "") + '>' + esc(s.label) + '</button>'; }).join("") + '</div>';
     if (QS.key === "gdpr" && curCat() === "ai") h += '<p class="fwnote small">This is the full GDPR questionnaire, the same as in the Security category; answers are shared. Questions on Art. 5, 6, 7, 9, 13 to 15, 17, 21, 22, 25, 28, 30, 35, 36 and 44-49 are the most relevant to AI systems.</p>';
-    if (QS.hidden) h += '<p class="fwnote small">' + QS.hidden + ' question' + (QS.hidden === 1 ? " is" : "s are") + ' hidden because ' + (QS.key === "aiact" ? 'the articles do not apply to any active system in your <a href="#" data-goto="aisystems">AI systems register</a>.' : 'the articles do not apply according to the ' + esc(FW[QS.key].short) + ' profile in the Framework view.') + '</p>';
+    if (QS.hidden) h += '<p class="fwnote small">' + QS.hidden + ' question' + (QS.hidden === 1 ? " is" : "s are") + ' hidden because ' + (QS.key === "aiact" ? 'the articles do not apply to any active system in your <a href="#" data-goto="aisystems">AI systems register</a>.' : 'the articles do not apply according to the ' + esc(FW[QS.key].short) + ' profile above (also in the Framework view).') + '</p>';
     var qpf = !QS.anchor && profOf(QS.key);
     /* The profile sits here too, so profile, questions and Apply are one page. */
     if (qpf) h += (profAnswered(qpf.key) < qpf.def.fields.length ? '<p class="fwnote small"><strong>Step 1: answer the ' + esc(qpf.def.title) + ' below.</strong> Questions on articles that do not apply to you are then hidden (' + esc(qpf.def.qhint || "for example Art. 16 or Art. 5 to 14, depending on the simplified framework") + ').</p>' : "") + profCard(qpf, QS.key);
@@ -2662,7 +2664,9 @@
       sel.addEventListener("change", function () {
         var k = this.getAttribute("data-prof"); S.profile = S.profile || {}; S.profile[k] = S.profile[k] || {};
         if (this.value) S.profile[k][this.getAttribute("data-pf")] = this.value; else delete S.profile[k][this.getAttribute("data-pf")];
+        var pf = this.getAttribute("data-pf");
         save(); var y = window.scrollY; renderQuestionnaire(); var p = $(".profcard", el); if (p) p.open = true; window.scrollTo(0, y);
+        var s2 = $('select[data-pf="' + pf + '"]', el); if (s2) s2.focus({ preventScroll: true });
       });
     });
     $("#qCsv", el).addEventListener("click", function () { download("questionnaire-" + QS.key + "-" + stamp() + ".csv", csv(qRows(QS))); });
@@ -3333,7 +3337,7 @@
     var nav = t.closest(".tabs button"); if (nav) { setMenu(false); go(nav.dataset.view); return; }
     var cb = t.closest("[data-cat]"); if (cb) { setMenu(false); setCat(cb.dataset.cat); return; }
     var ca = t.closest("[data-catadd]"); if (ca) { addCat(ca.dataset.catadd); return; }
-    if (t.closest("#catPick")) { chooseStandards(); return; }
+    if (t.closest("#catPick")) { setMenu(false); chooseStandards(); return; }
     var gto = t.closest("[data-goto]"); if (gto) { e.preventDefault(); go(gto.dataset.goto); return; }
     var gl = t.closest("[data-gloss]"); if (gl) { e.preventDefault(); showGloss(gl.dataset.gloss); return; }
     if (t.closest("td.cb, th.cb")) return;
@@ -3350,8 +3354,8 @@
     var ac = t.closest("[data-act]"); if (ac) { openAction(ac.dataset.act); return; }
   });
   document.addEventListener("keydown", function (e) {
-    if (e.key === "/" && !/input|textarea|select/i.test((e.target.tagName || ""))) { e.preventDefault(); $("#gSearch").focus(); return; }
-    if (e.key === "Escape") { closePanel(); setMenu(false); $("#gResults").hidden = true; }
+    if (e.key === "/" && !/input|textarea|select/i.test((e.target.tagName || ""))) { e.preventDefault(); setMenu(true); $("#gSearch").focus(); return; }
+    if (e.key === "Escape") { var tm = $("#topMenu"), inM = tm && tm.classList.contains("open") && tm.contains(document.activeElement); closePanel(); setMenu(false); if (inM) $("#menuBtn").focus(); $("#gResults").hidden = true; }
     if ((e.key === "Enter" || e.key === " ") && e.target.matches && e.target.matches("tr.click")) { e.preventDefault(); e.target.click(); }
   });
   $("#panelClose").addEventListener("click", closePanel);

@@ -364,3 +364,7 @@ dl.gloss dt.flash, dl.gloss dt.flash + dd { background: var(--tint); }
 .grid.only-reports { grid-template-columns: 1fr; }
 @media screen and (max-width: 720px) { .top .brand { flex: 1 1 auto; min-width: 0; } .tgrp { align-self: flex-start; } }
 @media screen and (min-width: 721px) { .tabs button { padding: .45rem .55rem; } .tgrp { padding-left: .45rem; margin-left: .2rem; } }
+.vh { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+.tabs .tg { display: flex; gap: .15rem; flex-wrap: nowrap; }
+@media screen and (max-width: 720px) { .tabs .tg { display: contents; } }
+@media print { .bkbanner, .updbanner, .menubtn { display: none !important; } }

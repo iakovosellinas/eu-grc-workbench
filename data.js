@@ -30,11 +30,14 @@
  */
 
 window.GRC_DATA = {
-  version: "1.16.0",
+  version: "1.16.1",
   updated: "2026-12-05",
 
   /* Newest first. Shown to returning users when the reference data changes. */
   changelog: [
+    { version: "1.16.1", date: "2026-12-05", items: [
+      "Fixes from the independent check: menu groups stay together when the menu wraps, keyboard focus is kept after Esc, after / on phones and after a profile change, the phone menu button names itself to screen readers, Choose standards closes the phone menu, the Setup wizard button is hidden when Continue already opens it, banners are not printed, and texts point to the new Data page."
+    ] },
     { version: "1.16.0", date: "2026-12-05", items: [
       "Menu grouped by the way you work: Dashboard, Assess (Questionnaire, Frameworks, Controls), Manage (Evidence, Actions, Risks, Assets, AI systems), Output (Reports, Data) and Help. The questionnaire is now in the menu.",
       "On phones the header folds into one Menu button that shows where you are; search, project, category and all sections open from it.",
