@@ -1487,7 +1487,8 @@
     n.settings = st.settings && typeof st.settings === "object" ? st.settings : { reviewMonths: 12 };
     n.quest = st.quest && typeof st.quest === "object" ? st.quest : {};
     n.snapshots = Array.isArray(st.snapshots) ? st.snapshots : [];
-    n.wizardDone = !!st.wizardDone;
+    n.wizardDone = !!st.wizardDone; n.chosen = !!st.chosen;
+    n.reported = st.reported && typeof st.reported === "object" ? st.reported : {};
     n.cat = st.cat;
     n.savedAt = new Date().toISOString().slice(0, 16).replace("T", " ");
     return normalize(n);
@@ -2247,21 +2248,21 @@
         '<dt id="gl-ict3p">ICT third-party service provider</dt><dd>A company that provides you with digital or data services, such as cloud, software or data centre services. DORA Art. 28 to 30 set the rules for using them.</dd>' +
         '<dt id="gl-register">Register of information (DORA Art. 28(3))</dt><dd>The list of all your contracts with ICT third-party service providers, in the format set by the EU, that you keep up to date and give to your supervisor.</dd>' +
         '<dt id="gl-ctpp">Critical ICT third-party provider</dt><dd>A provider the European Supervisory Authorities have designated as critical for the financial sector (DORA Art. 31). It is overseen directly at EU level.</dd>' +
-        '<dt id="gl-incident">Major ICT-related incident (DORA)</dt><dd>An ICT incident with a high adverse impact, judged with the criteria of DORA Art. 18. It must be reported to your supervisor (Art. 19).</dd>' +
+        '<dt id="gl-incident">Major ICT-related incident (DORA)</dt><dd>An ICT incident with a high adverse impact on the network and information systems that support critical or important functions, judged with the criteria of DORA Art. 18. It must be reported to your supervisor (Art. 19).</dd>' +
         '<dt id="gl-tlpt">Threat-led penetration testing (TLPT)</dt><dd>An advanced test that imitates a real attacker against live production systems (DORA Art. 26 and 27). Only firms selected by their supervisor must do it, at least every 3 years.</dd>' +
         '<dt id="gl-esas">ESAs</dt><dd>The European Supervisory Authorities: EBA (banking), EIOPA (insurance and pensions) and ESMA (securities and markets). They draft the detailed DORA rules.</dd>' +
         '<dt id="gl-rts">RTS and ITS</dt><dd>Regulatory and implementing technical standards: detailed rules under a law, drafted by the ESAs and adopted by the Commission as regulations. They are binding like the law itself.</dd>' +
         '<dt id="gl-ess">Essential and important entity (NIS2)</dt><dd>The two groups of organisations NIS2 covers (Art. 3). The security duties are the same; essential entities are supervised more closely.</dd>' +
         '<dt id="gl-nis2ir">NIS2 Implementing Regulation (EU) 2024/2690</dt><dd>Detailed security and incident rules under NIS2 for digital service providers, such as cloud, data centre, DNS and managed service providers.</dd>' +
         '<dt id="gl-ctrl">Controller and processor (GDPR)</dt><dd>The controller decides why and how personal data is used (Art. 4(7)). The processor uses personal data only on the controller\'s instructions (Art. 4(8)). One organisation can be both, for different data.</dd>' +
-        '<dt id="gl-special">Special categories of data (GDPR Art. 9)</dt><dd>Sensitive personal data, such as health, biometric or genetic data, racial or ethnic origin, religion, political opinions, trade union membership and sex life or sexual orientation. Processing it is allowed only under Art. 9(2).</dd>' +
+        '<dt id="gl-special">Special categories of data (GDPR Art. 9)</dt><dd>Sensitive personal data, such as health or genetic data, biometric data used to identify people, racial or ethnic origin, religious or philosophical beliefs, political opinions, trade union membership and sex life or sexual orientation. Processing it is allowed only under Art. 9(2).</dd>' +
         '<dt id="gl-dpia">DPIA</dt><dd>Data protection impact assessment (GDPR Art. 35): a documented analysis of a processing that is likely to result in a high risk to people, done before the processing starts.</dd>' +
         '<dt id="gl-dpo">Data protection officer (DPO)</dt><dd>The person who advises on and monitors GDPR compliance (Art. 37 to 39). Required for public bodies and for some large-scale processing.</dd>' +
-        '<dt id="gl-breach">Personal data breach</dt><dd>A security incident that leads to personal data being lost, destroyed, changed or disclosed without authorisation (GDPR Art. 4(12)). Notify the supervisory authority within 72 hours where required (Art. 33).</dd>' +
-        '<dt id="gl-aisys">AI system (EU AI Act)</dt><dd>A machine-based system that infers from its input how to produce outputs such as predictions, content, recommendations or decisions (Art. 3(1)). Record yours in the AI systems register.</dd>' +
-        '<dt id="gl-provider">Provider and deployer (EU AI Act)</dt><dd>The provider develops an AI system, or has it developed, and places it on the market under its own name (Art. 3(3)). The deployer uses an AI system under its authority (Art. 3(4)). Most companies are deployers.</dd>' +
-        '<dt id="gl-highrisk">High-risk AI system</dt><dd>An AI system used in an area listed in the EU AI Act (Art. 6 with Annex I and III), such as credit scoring of people or recruitment. Strict obligations apply.</dd>' +
-        '<dt id="gl-gpai">General-purpose AI model</dt><dd>An AI model that can perform a wide range of different tasks, such as a large language model (Art. 3(63)). Its providers have their own obligations (Art. 53 to 55).</dd>' +
+        '<dt id="gl-breach">Personal data breach</dt><dd>A security incident that leads to personal data being lost, destroyed, changed, disclosed or accessed without authorisation (GDPR Art. 4(12)). Notify the supervisory authority without undue delay and, where feasible, within 72 hours of becoming aware, unless it is unlikely to result in a risk to people (Art. 33).</dd>' +
+        '<dt id="gl-aisys">AI system (EU AI Act)</dt><dd>A machine-based system, designed to operate with some autonomy, that infers from its input how to produce outputs such as predictions, content, recommendations or decisions (Art. 3(1)). Record yours in the AI systems register.</dd>' +
+        '<dt id="gl-provider">Provider and deployer (EU AI Act)</dt><dd>The provider develops an AI system, or has it developed, and places it on the market or puts it into service under its own name or trademark (Art. 3(3)). Building an AI system for your own use also makes you a provider. The deployer uses an AI system under its authority (Art. 3(4)). Many companies are only deployers.</dd>' +
+        '<dt id="gl-highrisk">High-risk AI system</dt><dd>An AI system that is a safety component of, or itself is, a product under the EU laws listed in Annex I and needs a third-party conformity assessment, or that is used for a purpose listed in Annex III, such as assessing the creditworthiness of people or recruitment (Art. 6). An Annex III system is not high-risk if it poses no significant risk (Art. 6(3)). Strict obligations apply.</dd>' +
+        '<dt id="gl-gpai">General-purpose AI model</dt><dd>An AI model that can perform a wide range of different tasks, such as a large language model (Art. 3(63)). Its providers have their own obligations (Art. 53 and 54; Art. 55 adds more for models with systemic risk).</dd>' +
         '<dt id="gl-mgmt">Management body</dt><dd>The board of directors or equivalent body. DORA Art. 5, NIS2 Art. 20 and the CBC directive make it responsible for approving and overseeing risk management.</dd>' + '</dl>'],
       ["cats", "Categories: Security and AI governance", '<p>The workbench has two categories. Switch between them with the <em>Category</em> buttons at the top; <em>Choose standards</em> sets which categories and frameworks the project uses.</p><ul>' +
         '<li><strong>Information security &amp; resilience.</strong> Anchor: ISO 27001. Frameworks: DORA, DORA RTS, NIS2, NIS2 Implementing Regulation, GDPR, CBC directive. The questionnaire belongs here.</li>' +
@@ -2947,26 +2948,34 @@
         sets.push({ key: st.key, lbl: st.label, n: n, t: QS.Q.length, applied: !!A[QS.appliedKey] });
       });
     } finally { qsel = JSON.parse(saved); }
-    var qOpen = sets.filter(function (x) { return x.n < x.t; });
+    var qOpen = sets.filter(function (x) { return x.n < x.t; }), anyAns = sets.some(function (x) { return x.n; });
+    /* Statuses set by hand or imported (SoA) also count: the questionnaires are then optional. */
+    var manual = isAi ? D.requirements.iso42001.some(function (r) { return (S.reqs[r.id] || {}).status; }) : D.iso27001.some(function (c) { return isSetCtl(c.id); });
+    var qSkip = manual && !anyAns;
     steps.push({ t: "Answer the questionnaires", d: "Plain-language questions with guidance on what a good answer must show. Answers you already gave in another questionnaire are offered again, so you do not start from zero.",
-      done: sets.length > 0 && !qOpen.length, info: sets.map(function (x) { return x.lbl + " " + x.n + "/" + x.t; }).join(", "), k: "quest:" + (qOpen[0] || sets[0] || {}).key });
+      done: sets.length > 0 && !qOpen.length, skip: qSkip, info: (qSkip ? "Statuses were set directly; the questionnaires are optional. " : "") + sets.map(function (x) { return x.lbl + " " + x.n + "/" + x.t; }).join(", "), k: "quest:" + (qOpen[0] || sets[0] || {}).key });
     var notApplied = sets.filter(function (x) { return x.n && !x.applied; });
     steps.push({ t: "Apply the answers", d: "Press Apply in each questionnaire. Your answers then set the status of every control and article they cover; you see the change before it is saved.",
-      done: sets.some(function (x) { return x.applied; }) && !notApplied.length, info: notApplied.length ? "Not applied yet: " + notApplied.map(function (x) { return x.lbl; }).join(", ") : sets.some(function (x) { return x.applied; }) ? "All answered questionnaires applied" : "Nothing applied yet", k: "quest:" + (notApplied[0] || qOpen[0] || sets[0] || {}).key });
+      done: sets.some(function (x) { return x.applied; }) && !notApplied.length, skip: qSkip, info: notApplied.length ? "Not applied yet: " + notApplied.map(function (x) { return x.lbl; }).join(", ") : sets.some(function (x) { return x.applied; }) ? "All answered questionnaires applied" : "Nothing applied yet", k: "quest:" + (notApplied[0] || qOpen[0] || sets[0] || {}).key });
     var gaps = 0, noAct = 0, gfw = "", direct = 0;
+    function hasAct(id) { return S.actions.some(function (a) { return a.link === id && a.status !== "Done"; }); }
+    if (!isAi && vis("iso27001")) D.iso27001.forEach(function (c) {
+      if (c.type === "clause" || ctlStatus(c.id) !== "none") return;
+      gaps++; if (!hasAct(c.id)) { noAct++; if (!gfw) gfw = "c-none"; }
+    });
     catFws(cat, isAi).forEach(function (f) {
       (itemsIn(f.id, cat) || []).forEach(function (it) {
         var cv = reqCoverage(it.id);
-        if (cv.v === "gap") { gaps++; if (!S.actions.some(function (a) { return a.link === it.id && a.status !== "Done"; })) { noAct++; if (!gfw) gfw = f.id; } }
-        if ((it.beyond || !(REV[it.id] || []).length) && !cv.manual && cv.v !== "na") direct++;
+        if (cv.v === "gap") { gaps++; if (!hasAct(it.id)) { noAct++; if (!gfw) gfw = f.id; } }
+        if (f.id !== CAT[cat].hub && (it.beyond || !supRaw(it.id).length) && !cv.manual && cv.v !== "na") direct++;
       });
     });
-    var applied = steps[3].done;
+    var applied = steps[3].done || manual;
     steps.push({ t: "Review the gaps and plan actions", d: "In each framework view, check the result, assess directly what the questions could not decide, and create an action with an owner and a date for every gap.",
-      done: applied && !noAct, info: gaps + " gap" + (gaps === 1 ? "" : "s") + ", " + noAct + " without an action" + (direct ? ", " + direct + " item" + (direct === 1 ? "" : "s") + " to assess directly" : ""), k: noAct ? (gfw === "iso42001" ? "ai-gap" : "f-gap:" + gfw) : fws.length ? "f-direct:" + fws[0].id : isAi ? "ai-gap" : "c-none" });
-    var rep = fws.filter(function (f) { return (S.reported || {})[f.id]; });
-    steps.push({ t: "Produce the report", d: "Open the gap assessment report of each framework: findings, evidence, owners and actions, ready to print or export.",
-      done: fws.length ? rep.length === fws.length : !!(S.reported || {})[CAT[cat].hub], info: fws.length ? rep.length + " of " + fws.length + " framework reports opened" : "", k: "report:" + (fws.filter(function (f) { return !(S.reported || {})[f.id]; })[0] || fws[0] || FW[CAT[cat].hub]).id });
+      done: applied && !noAct, info: gaps + " gap" + (gaps === 1 ? "" : "s") + ", " + noAct + " without an action" + (direct ? ", " + direct + " item" + (direct === 1 ? "" : "s") + " to assess directly" : ""), k: noAct ? (gfw === "iso42001" ? "ai-gap" : gfw === "c-none" ? "c-none" : "f-gap:" + gfw) : fws.length ? "f-direct:" + fws[0].id : isAi ? "ai-gap" : "c-none" });
+    var rf = catFws(cat, true), rep = rf.filter(function (f) { return (S.reported || {})[f.id]; });
+    steps.push({ t: "Produce the report", d: "Open the gap assessment report of each standard and framework: findings, evidence, owners and actions, ready to print or export.",
+      done: rep.length === rf.length, info: rep.length + " of " + rf.length + " reports opened", k: "report:" + (rf.filter(function (f) { return !(S.reported || {})[f.id]; })[0] || rf[0]).id });
     return steps;
   }
   function pathCard() {
