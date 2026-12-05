@@ -30,7 +30,26 @@
     try { var v = localStorage.getItem(key); return v ? JSON.parse(v) : fallback; } catch (e) { return fallback; }
   }
   function pKey(id) { return "eugrc.p." + id; }
+  /* Change history (1.22): the status of each ISO control and your assessment of each requirement, compared at every save. */
+  function histState(st) {
+    var m = {};
+    Object.keys(st.controls || {}).forEach(function (id) { var c = st.controls[id]; m[id] = c.applicable === false ? "na" : c.status || "none"; });
+    Object.keys(st.reqs || {}).forEach(function (id) { if (st.reqs[id].status) m[id] = st.reqs[id].status; });
+    return m;
+  }
+  function trackHistory(st) {
+    var now = histState(st), old = st.histBase || {}, d = new Date().toISOString().slice(0, 16).replace("T", " ");
+    Object.keys(now).concat(Object.keys(old)).forEach(function (id) {
+      var a = old[id] || "", b = now[id] || "";
+      if (a === b || (!a && b === "none") || (a === "none" && !b)) return;
+      var hl = st.hist[id] = st.hist[id] || [];
+      hl.push({ d: d, f: a, t: b });
+      if (hl.length > 50) hl.splice(0, hl.length - 50);
+    });
+    st.histBase = now;
+  }
   function save() {
+    try { trackHistory(S); } catch (e) { /* history is a convenience; never block saving */ }
     try { localStorage.setItem(pKey(META.active), JSON.stringify(S)); }
     catch (e) { toast("Could not save in this browser. Export a backup from Reports."); }
     if (typeof autoWrite === "function") autoWrite();
@@ -121,6 +140,8 @@
       if (left.length < 2) { delete o.per; }
     });
     if (!Array.isArray(st.snapshots)) st.snapshots = [];
+    if (!st.hist || typeof st.hist !== "object" || Array.isArray(st.hist)) st.hist = {};
+    if (!st.histBase || typeof st.histBase !== "object") st.histBase = histState(st);   // start of the history: today's statuses
     if (!st.reported || typeof st.reported !== "object" || Array.isArray(st.reported)) st.reported = {};
     return st;
   }
@@ -190,6 +211,13 @@
       if (!REQ[rid]) { console.warn("Unknown requirement in map42:", rid); return; }
       (REV42[rid] = REV42[rid] || []).push(id42);
     });
+  });
+  /* Direct links between frameworks of the same category (data.js xlinks): XL[id] -> [{to, full, why}]. */
+  var XL = {};
+  (D.xlinks || []).forEach(function (x) {
+    if (!REQ[x[0]] || !REQ[x[1]]) { console.warn("Unknown requirement in xlinks:", x[0], x[1]); return; }
+    (XL[x[0]] = XL[x[0]] || []).push({ to: x[1], full: x[2] === "full", why: x[4] });
+    (XL[x[1]] = XL[x[1]] || []).push({ to: x[0], full: x[3] === "full", why: x[4] });
   });
   /* Items that support a requirement: ISO 42001 items for AI frameworks, ISO 27001 controls otherwise.
      supIds follows the categories that are switched on; supRaw ignores them (data links only). */
@@ -419,6 +447,7 @@
       // the ISO items behind the requirement, and every other requirement those items support
       supRaw(id).forEach(function (c) { ids.push(c); ids = ids.concat(D.map[c] || [], D.map42 && D.map42[c] || []); });
       if (D.map42 && D.map42[id]) ids = ids.concat(D.map42[id]);   // an ISO 42001 item shares with what it supports
+      (XL[id] || []).forEach(function (x) { ids.push(x.to); });     // and a directly linked requirement of another framework
     }
     return S.evidence.filter(function (e) { return e.items.some(function (x) { return ids.indexOf(x) >= 0; }); });
   }
@@ -433,6 +462,14 @@
     if (LABELMAP[k]) return LABELMAP[k];
     for (var id in REQ) if (id.toLowerCase() === k) return id;
     return null;
+  }
+  function histText(v, ctl) { return !v ? (ctl ? "Not started" : "Not assessed") : COVTXT[v] || statusText(v); }
+  function historyBlock(id) {
+    var hl = (S.hist || {})[id] || [];
+    if (!hl.length) return '<p class="maphead">History</p><p class="small muted">No change recorded yet. Every change of status is kept here with its date.</p>';
+    return '<p class="maphead">History (' + hl.length + ')</p><ul class="maplist small">' + hl.slice().reverse().map(function (x) {
+      return '<li><span class="muted">' + esc(x.d) + '</span> ' + esc(histText(x.f, !!ISO[id])) + ' &rarr; <strong>' + esc(histText(x.t, !!ISO[id])) + '</strong></li>';
+    }).join("") + '</ul>';
   }
   function evidenceBlock(id) {
     var list = evShared(id);
@@ -478,7 +515,7 @@
     if (aiNav) aiNav.hidden = curCat() !== "ai";
     if (view === "aisystems" && curCat() !== "ai") { go("dashboard"); return; }
     ({ aisystems: renderAiSystems, dashboard: renderDashboard, controls: renderControls, frameworks: renderFrameworks, evidence: renderEvidence, actions: renderActions,
-       risks: renderRisks, assets: renderAssets, reports: renderReports, data: function () { renderReports("data"); }, report: renderReport, assessment: renderAssessment, questionnaire: renderQuestionnaire, guide: renderGuide, about: renderAbout }[view] || renderDashboard)();
+       risks: renderRisks, assets: renderAssets, due: renderDue, reports: renderReports, data: function () { renderReports("data"); }, report: renderReport, assessment: renderAssessment, questionnaire: renderQuestionnaire, guide: renderGuide, about: renderAbout }[view] || renderDashboard)();
     $("#orgLabel").textContent = CAT[curCat()].short + ": " + catFws(curCat(), true).map(function (f) { return f.short; }).join(" · ");
     renderCatSwitch();
     renderBackupBanner();
@@ -581,7 +618,7 @@
     h += '<div class="card"><h2>Open risks by likelihood and impact</h2>' + heatMap() + '<p class="small muted">Count of open risks in each cell. Score = likelihood × impact (1-25).</p></div></div>';
     var due = reviewList().filter(function (x) { return dueState(x.next); });
     var lateActs = S.actions.filter(function (a) { return a.status !== "Done" && dueState(a.due); }).sort(function (a, b) { return a.due < b.due ? -1 : 1; });
-    h += '<div class="grid g2"><div class="card"><h2>Due for review (' + due.length + ')</h2>' + (due.length ? '<ul class="maplist">' + due.slice(0, 10).map(function (x) {
+    h += '<div class="grid g2"><div class="card"><h2>Due for review (' + due.length + ')</h2><p class="small"><a href="#" data-goto="due">See everything due across all frameworks</a>, and add it to your calendar.</p>' + (due.length ? '<ul class="maplist">' + due.slice(0, 10).map(function (x) {
       return '<li>' + duePill(x.next) + ' <span class="small muted">' + esc(x.kind) + '</span> ' + (x.ref.indexOf("ev:") === 0 ? '<button class="linkish" data-ev="' + esc(x.ref.slice(3)) + '">' + esc(x.name) + '</button>' : '<button class="linkish" data-ctl="' + esc(x.ref.slice(4)) + '">' + esc(x.name) + '</button>') + '</li>';
     }).join("") + '</ul>' : '<p class="small muted">Nothing overdue or due in the next 30 days. Review dates come from the evidence register and from each control\'s last review (every ' + S.settings.reviewMonths + ' months).</p>') + '</div>' +
       '<div class="card"><h2>Actions due soon or overdue (' + lateActs.length + ')</h2>' + (lateActs.length ? '<ul class="maplist">' + lateActs.slice(0, 10).map(function (a) {
@@ -889,7 +926,7 @@
       '<div class="field"><label for="pRec">Recommendation</label><textarea id="pRec" placeholder="What should be done">' + esc(r.rec || "") + '</textarea></div>' +
       '<div class="field"><label for="pNotes">Notes</label><textarea id="pNotes">' + esc(r.notes) + '</textarea></div>' +
       '<button class="btn" id="pSave">Save</button>';
-    h += evidenceBlock(id);
+    h += evidenceBlock(id) + historyBlock(id);
     if (TX[id]) h += '<p class="maphead">Your licensed text</p><div class="licensed">' + esc(TX[id]) + '</div>';
     h += '<p class="maphead">Mapped requirements</p>';
     if (!maps.length) h += '<p class="small muted">No direct mapping in v1.</p>';
@@ -1018,7 +1055,7 @@
       '<div class="field"><label for="rRec">Recommendation</label><textarea id="rRec" placeholder="What should be done">' + esc(o.rec || "") + '</textarea></div>' +
       '<div class="field"><label for="rNote">Notes</label><textarea id="rNote">' + esc(o.note || "") + '</textarea></div>' +
       '<button class="btn" id="rSave">Save</button>';
-    h += evidenceBlock(rid);
+    h += evidenceBlock(rid) + historyBlock(rid);
     if (TX[rid]) h += '<p class="maphead">Your text</p><div class="licensed">' + esc(TX[rid]) + '</div>';
     if (R.fw !== "iso42001") h += '<p class="maphead">Supported by ' + hub + '</p>';
     if (R.fw === "iso42001") { /* independent: nothing supports it */ }
@@ -1026,6 +1063,11 @@
     else h += '<ul class="maplist">' + sup.map(function (s2) {
       var st = supSt(s2);
       return '<li>' + supChip(s2) + ' ' + esc(supName(s2)) + ' <span class="pill s-' + st + '">' + statusText(st) + '</span></li>';
+    }).join("") + '</ul>';
+    var xls = (XL[rid] || []).filter(function (x) { return vis(REQ[x.to].fw) && catFws(curCat()).some(function (f) { return f.id === REQ[x.to].fw; }); });
+    if (xls.length) h += '<p class="maphead">Linked in other frameworks</p><p class="small muted">Same subject in another law or standard (indicative). Answers and evidence are shared through these links; where the link is partial, a Yes counts only as Partial.</p><ul class="maplist">' + xls.map(function (x) {
+      var cv = reqCoverage(x.to).v;
+      return '<li>' + itemChip(x.to) + ' ' + esc(REQ[x.to].item.name) + ' <span class="pill s-' + cv + '">' + COVTXT[cv] + '</span><br><span class="small muted">' + esc(x.why) + (x.full ? " · meeting this one meets the other" : " · covers part") + '</span></li>';
     }).join("") + '</ul>';
     if (D.map42 && D.map42[rid] && catOn("ai")) {
       var down = D.map42[rid].filter(function (x) { return REQ[x] && vis(REQ[x].fw); });
@@ -2257,6 +2299,64 @@
     return out.sort(function (a, b) { return a.next < b.next ? -1 : 1; });
   }
 
+  /* ---------- Due: one list of what is overdue or due soon, across all frameworks (1.22) ---------- */
+  var dueView = { days: 30 };
+  /* Frameworks an item counts for: the item itself, the requirements an ISO control supports, and direct links. */
+  function fwsOf(id) {
+    var out = [];
+    var add = function (fw) { if (fw && vis(fw) && out.indexOf(fw) < 0) out.push(fw); };
+    if (ISO[id]) { add("iso27001"); (D.map[id] || []).forEach(function (r) { if (REQ[r]) add(REQ[r].fw); }); }
+    else if (REQ[id]) { add(REQ[id].fw); (XL[id] || []).forEach(function (x) { add(REQ[x.to].fw); }); (D.map42 && D.map42[id] || []).forEach(function (r) { if (REQ[r]) add(REQ[r].fw); }); }
+    return out;
+  }
+  function dueItems(days) {
+    var lim = inDays(days), out = [];
+    var push = function (o) { if (o.date && o.date <= lim) out.push(o); };
+    S.evidence.forEach(function (e) {
+      var f = []; e.items.forEach(function (i) { fwsOf(i).forEach(function (x) { if (f.indexOf(x) < 0) f.push(x); }); });
+      push({ date: evNext(e), what: "Evidence review", name: e.title, owner: e.owner, fws: f, attr: 'data-ev="' + esc(e.id) + '"' });
+    });
+    D.iso27001.forEach(function (c) { var n = ctlNext(c.id); if (n) push({ date: n, what: "Control review", name: label(c) + " " + c.name, owner: (S.controls[c.id] || {}).owner, fws: fwsOf(c.id), attr: 'data-ctl="' + esc(c.id) + '"' }); });
+    Object.keys(S.reqs || {}).forEach(function (rid) {
+      var o = S.reqs[rid], R = REQ[rid]; if (!R || !vis(R.fw)) return;
+      var nm = FW[R.fw].short + " " + (R.item.ref || rid) + " " + R.item.name;
+      if (o.reviewed && o.status !== "na") push({ date: addMonths(o.reviewed, S.settings.reviewMonths), what: "Requirement review", name: nm, owner: o.owner, fws: fwsOf(rid), attr: 'data-req="' + esc(rid) + '"' });
+      if (o.due && o.status !== "covered" && o.status !== "na") push({ date: o.due, what: "Target date", name: nm, owner: o.owner, fws: fwsOf(rid), attr: 'data-req="' + esc(rid) + '"' });
+    });
+    S.actions.forEach(function (a) { if (a.status !== "Done") push({ date: a.due, what: "Action", name: a.title, owner: a.owner, fws: a.link && !/^risk:/.test(a.link) ? fwsOf(a.link) : [], attr: 'data-act="' + esc(a.id) + '"' }); });
+    S.risks.forEach(function (r) { if (r.status !== "Closed") push({ date: r.due, what: "Risk treatment", name: r.title, owner: r.owner, fws: [], attr: 'data-risk="' + esc(r.id) + '"' }); });
+    return out.sort(function (a, b) { return a.date < b.date ? -1 : a.date > b.date ? 1 : 0; });
+  }
+  function icsEsc(t) { return String(t || "").replace(/\\/g, "\\\\").replace(/[,;]/g, "\\$&").replace(/\r?\n/g, " "); }
+  function dueIcs(list) {
+    var d8 = function (d) { return d.replace(/-/g, ""); }, now = new Date().toISOString().replace(/[-:]/g, "").slice(0, 15) + "Z";
+    var L = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//EU GRC Workbench//Due list//EN", "CALSCALE:GREGORIAN"];
+    list.forEach(function (x, i) {
+      var nx = new Date(x.date + "T00:00:00Z"); nx.setUTCDate(nx.getUTCDate() + 1);
+      L.push("BEGIN:VEVENT", "UID:" + d8(x.date) + "-" + i + "-" + Math.random().toString(36).slice(2) + "@eu-grc-workbench", "DTSTAMP:" + now,
+        "DTSTART;VALUE=DATE:" + d8(x.date), "DTEND;VALUE=DATE:" + d8(nx.toISOString().slice(0, 10)),
+        "SUMMARY:" + icsEsc(x.what + ": " + x.name), "DESCRIPTION:" + icsEsc((x.owner ? "Owner: " + x.owner + ". " : "") + (x.fws.length ? "Counts for: " + x.fws.map(function (f) { return FW[f].short; }).join(", ") + "." : "")),
+        "BEGIN:VALARM", "ACTION:DISPLAY", "DESCRIPTION:" + icsEsc(x.what + ": " + x.name), "TRIGGER:-P7D", "END:VALARM", "END:VEVENT");
+    });
+    L.push("END:VCALENDAR");
+    return L.join("\r\n") + "\r\n";
+  }
+  function renderDue() {
+    var el = $("#view-due"), list = dueItems(dueView.days), late = list.filter(function (x) { return x.date < today(); }).length;
+    var h = '<div class="view-head"><div><h1>Due</h1><p>Everything that is overdue or due soon, in one list for all your frameworks: evidence and control reviews, requirement reviews and target dates, actions and risk treatment. "Counts for" shows which frameworks each item affects.</p></div>' +
+      '<div class="toolbar"><label class="small" for="dueDays">Show</label><select id="dueDays">' + [30, 60, 90, 365].map(function (d) { return '<option value="' + d + '"' + (dueView.days === d ? " selected" : "") + '>Overdue and next ' + (d === 365 ? "12 months" : d + " days") + '</option>'; }).join("") + '</select>' +
+      '<button class="btn ghost" id="dueIcs"' + (list.length ? "" : " disabled") + '>Add to my calendar (.ics)</button></div></div>';
+    h += '<p class="small"><strong>' + list.length + '</strong> item' + (list.length === 1 ? "" : "s") + (late ? ', <strong>' + late + ' overdue</strong>' : "") + '. Review dates come from the date last reviewed plus the review cycle (every ' + S.settings.reviewMonths + ' months), unless you set a next review date. The calendar file holds one all-day event per item with a reminder a week before; import it into Outlook, Google Calendar or Apple Calendar. Nothing is sent anywhere.</p>';
+    if (!list.length) h += '<div class="card"><p class="small muted">Nothing is overdue or due in this period. Dates appear here once you record when evidence, controls or requirements were last reviewed, and give actions and risks a due date.</p></div>';
+    else h += '<div class="tablewrap"><table class="duetbl"><thead><tr><th>Date</th><th>What</th><th>Item</th><th class="hide-sm">Owner</th><th>Counts for</th></tr></thead><tbody>' + list.map(function (x) {
+      return '<tr><td>' + duePill(x.date) + '<div class="small muted">' + esc(x.date) + '</div></td><td class="small">' + esc(x.what) + '</td><td><button class="linkish" ' + x.attr + '>' + esc(x.name) + '</button></td><td class="hide-sm small">' + esc(x.owner || "") + '</td>' +
+        '<td><div class="chips">' + x.fws.map(function (f) { return '<span class="chip fw-' + f + '">' + esc(FW[f].short) + '</span>'; }).join("") + '</div></td></tr>';
+    }).join("") + '</tbody></table></div>';
+    el.innerHTML = h;
+    $("#dueDays", el).addEventListener("change", function () { dueView.days = Number(this.value) || 30; renderDue(); var dd = $("#dueDays"); if (dd) dd.focus(); });
+    $("#dueIcs", el).addEventListener("click", function () { download("grc-due-" + stamp() + ".ics", dueIcs(list), "text/calendar;charset=utf-8"); });
+  }
+
   /* ---------- Global search ---------- */
   function searchAll(q) {
     q = q.trim().toLowerCase(); if (q.length < 2) return [];
@@ -2350,6 +2450,7 @@
         '<li><strong>Answers.</strong> <em>Yes</em>: it exists, is approved, is applied in practice and you can show evidence. <em>Partial</em>: some of that is missing; set which items are in place and say what is missing. <em>No</em>: it does not exist. <em>Not applicable</em>: it does not apply to you; give the reason. <em>Not sure</em>: changes nothing.</li>' +
         '<li><strong>Details.</strong> For Yes and Partial, name the document or record and its owner, and when it was approved or last reviewed. The tool shows <em>Add: ...</em> until these are filled in. They are copied to the notes of each item when you apply.</li>' +
         '<li><strong>Evidence.</strong> <em>Add evidence</em> on a question records it once, linked to all the items the question covers; it then shows on every requirement of the other frameworks that those items support. Keep it simple: the name of the document or record and where it is kept is enough.</li>' +
+        '<li><strong>Direct links between frameworks.</strong> Requirements on the same subject in different laws of one category are linked directly (for example DORA Art. 19 and NIS2 Art. 23, NIS2 Art. 21 and the NIS2 Implementing Regulation, EU AI Act Art. 27 and the GDPR DPIA). Each requirement shows its links under <em>Linked in other frameworks</em>; answers and evidence are shared through them. Most links cover only part of the other requirement, so a Yes counts as Partial; Not applicable is never carried over. The links are indicative.</li>' +
         '<li><strong>Answer once, reuse it.</strong> An answer in one questionnaire is offered in the others through the direct links: in Security through ISO 27001 (for example, after DORA the ISO 27001 questionnaire shows which questions you already answered, which only in part, and what is left); in AI governance through ISO 42001 (EU AI Act answers feed ISO 42001, as Partial at most, and ISO 42001 answers feed the EU AI Act; ISO 27001 answers are never used for ISO 42001). Take one answer or all of them, check them, then apply. Where an item asks for more than its source, a Yes is offered only as Partial.</li>' +
         '<li><strong>Nothing changes until you apply.</strong> You see how many items will change first; statuses you already set are kept unless you choose to overwrite them.</li>' +
         '<li><strong>Example of a good answer</strong> (access rights): Yes · Document: Access Management Procedure v2 · Owner: IT Manager · Reviewed: 2026-09-15 · Evidence: quarterly access review reports Q1-Q3 2026. <strong>Not enough</strong>: "Yes, we review access" with no document, owner or record.</li>' +
@@ -2378,7 +2479,9 @@
       ["evidence", "Evidence and reviews", '<ul>' +
         '<li>Record each document or record once (Evidence) and link it to controls or requirements. It then shows on every linked item, and on the requirements of other frameworks that share the same ISO controls.</li>' +
         '<li>Attach evidence straight from any control or requirement.</li>' +
-        '<li>Next review defaults to the review cycle after the last review (12 months unless changed under Organisation and scope). Controls use their last review date the same way. The Dashboard lists what is overdue or due within 30 days.</li></ul>'],
+        '<li>Next review defaults to the review cycle after the last review (12 months unless changed under Organisation and scope). Controls use their last review date the same way. The Dashboard lists what is overdue or due within 30 days.</li>' +
+        '<li><strong>Due</strong> (under Manage) shows everything overdue or due soon in one list for all frameworks: evidence and control reviews, requirement reviews and target dates, actions and risk treatment, each with the frameworks it counts for. <em>Add to my calendar</em> downloads an .ics file with a reminder a week before each date.</li>' +
+        '<li><strong>History.</strong> Every change of a control\'s status or of your assessment of a requirement is kept with its date and shown in the item\'s panel (last 50 changes per item).</li></ul>'],
       ["actions", "Actions", '<ul><li>Add actions with an owner and due date from any control or requirement, from the Actions tab, or in bulk for the open gaps of a framework.</li>' +
         '<li>Overdue actions are highlighted on the Dashboard and counted in the board report.</li></ul>'],
       ["risks", "Risks and assets", '<ul><li>Risks use a 5 by 5 scale: score = likelihood × impact.</li>' +
@@ -2571,6 +2674,7 @@
     if (tKind === "c27") return sKind === "fw" ? (D.map[c] || []) : [];
     if (tKind === "c42") return sKind === "fw" ? (FWD42[c] || []) : [];   // ISO 27001 does not count for ISO 42001
     var R = REQ[c]; if (!R) return [];
+    if (sKind === "fw") return (XL[c] || []).map(function (x) { return x.to; });   // direct link between two frameworks
     return AIFW[R.fw] ? (sKind === "c42" ? REV42[c] || [] : []) : (sKind === "c27" ? REV[c] || [] : []);
   }
   /* For one question: what the answered questions of the other side say about its items. */
@@ -2588,6 +2692,12 @@
             var to = a.a === "partly" ? qPartOf(oits, a, oi) : QMAP[a.a];
             /* An EU AI Act duty applies per system and role, not to the whole AI management system: never more than Partial for ISO 42001. */
             if (tKind === "c42" && s.kind === "fw" && to === "impl") to = "prog";
+            else if (tKind === "fw" && s.kind === "fw") {
+              /* Framework to framework: Not applicable in one law says nothing about the other; a "part" link counts at most as Partial. */
+              if (to === "na") return;
+              var xl = (XL[oi] || []).filter(function (x) { return x.to === c; })[0];
+              if (to === "impl" && !(xl && xl.full)) to = "prog";
+            }
             else if (tKind !== "c27" && to === "impl" && REQ[c] && REQ[c].item.beyond) to = "prog";   // the item asks for more than the source covers
             var p = per[c];
             if (!p) per[c] = to;
@@ -2654,8 +2764,8 @@
     var link = function (q) { return '<li><a href="#q-' + esc(q.id) + '" data-qjump="' + esc(q.id) + '">' + esc(q.text.slice(0, 110)) + (q.text.length > 110 ? "..." : "") + '</a></li>'; };
     return '<div class="card qreusecard"><p><strong>Reuse what you already answered.</strong> ' +
       (QS.key === "iso42001" ? 'Your EU AI Act answers are linked to these ISO 42001 items where an item supports the article. They count at most as Partial: an AI Act duty covers single systems, not the whole AI management system. ISO 27001 answers are not used here: the AI management system is separate.' :
-       AIFW[QS.key] ? 'Your ISO 42001 answers are linked to these requirements where an item supports them; where the requirement asks for more, a Yes counts only as Partial.' :
-       QS.ctl ? 'Your answers in the framework questionnaires are linked to ISO 27001 controls where a control requires the same activity.' : 'Your ISO 27001 answers are linked to these requirements where a control requires the same activity; where the requirement asks for more than ISO, a Yes counts only as Partial.') + '</p>' +
+       AIFW[QS.key] ? 'Your ISO 42001 answers, and your answers in the other questionnaires of this category through direct links between laws, are linked to these requirements; where the requirement asks for more, a Yes counts only as Partial, and Not applicable elsewhere is never carried over.' :
+       QS.ctl ? 'Your answers in the framework questionnaires are linked to ISO 27001 controls where a control requires the same activity.' : 'Your ISO 27001 answers, and your answers in the other frameworks of this category through direct links (for example DORA Art. 19 and NIS2 Art. 23), are linked to these requirements; where the requirement asks for more, a Yes counts only as Partial, and Not applicable elsewhere is never carried over.') + '</p>' +
       '<ul class="small qreusel"><li><strong>' + can.length + '</strong> unanswered question' + (can.length === 1 ? "" : "s") + ' can take an answer from another questionnaire.</li>' +
       '<li><strong>' + part.length + '</strong> are answered elsewhere only for some of their items.</li>' +
       '<li><strong>' + left.length + '</strong> are not covered by any other answer: still to answer for ' + esc(QS.std) + '.</li></ul>' +
@@ -3605,10 +3715,10 @@
   var qPrintClosed = [];
   window.addEventListener("beforeprint", function () { qPrintClosed = $all("details.qgrp:not([open])"); qPrintClosed.forEach(function (d) { d.open = true; }); });
   window.addEventListener("afterprint", function () { qPrintClosed.forEach(function (d) { d.open = false; }); qPrintClosed = []; });
-  go(["dashboard", "controls", "frameworks", "aisystems", "evidence", "actions", "risks", "assets", "reports", "data", "report", "assessment", "questionnaire", "guide", "about"].indexOf(start) >= 0 ? start : "dashboard");
+  go(["dashboard", "controls", "frameworks", "aisystems", "evidence", "actions", "risks", "assets", "due", "reports", "data", "report", "assessment", "questionnaire", "guide", "about"].indexOf(start) >= 0 ? start : "dashboard");
   window.addEventListener("load", function () { window.scrollTo(0, 0); });
   window.addEventListener("hashchange", function () {
     var v = (location.hash || "").replace("#", "");
-    if (v !== current && ["dashboard", "controls", "frameworks", "aisystems", "evidence", "actions", "risks", "assets", "reports", "data", "report", "assessment", "questionnaire", "guide", "about"].indexOf(v) >= 0) go(v);
+    if (v !== current && ["dashboard", "controls", "frameworks", "aisystems", "evidence", "actions", "risks", "assets", "due", "reports", "data", "report", "assessment", "questionnaire", "guide", "about"].indexOf(v) >= 0) go(v);
   });
 })();
