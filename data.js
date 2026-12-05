@@ -30,11 +30,18 @@
  */
 
 window.GRC_DATA = {
-  version: "1.15.1",
+  version: "1.16.0",
   updated: "2026-12-05",
 
   /* Newest first. Shown to returning users when the reference data changes. */
   changelog: [
+    { version: "1.16.0", date: "2026-12-05", items: [
+      "Menu grouped by the way you work: Dashboard, Assess (Questionnaire, Frameworks, Controls), Manage (Evidence, Actions, Risks, Assets, AI systems), Output (Reports, Data) and Help. The questionnaire is now in the menu.",
+      "On phones the header folds into one Menu button that shows where you are; search, project, category and all sections open from it.",
+      "Each framework questionnaire starts with its profile, so profile, questions and Apply are on one page.",
+      "The Dashboard has one main button, Continue, that takes you to the next step of your path.",
+      "Reports and Data are separate pages: exports on one, import, backup, projects and start over on the other."
+    ] },
     { version: "1.15.1", date: "2026-12-05", items: [
       "Fixes from the independent check: the guided path now counts ISO 27001 control gaps, accepts statuses set by hand or imported, counts direct assessments correctly in AI governance, includes the ISO 27001 or ISO 42001 report, and keeps its progress after a backup restore.",
       "Glossary and profile help made more precise: high-risk AI system (Art. 6 and 6(3)), provider (also when you put a system into service for your own use), special categories, personal data breach (Art. 33), DPO, the DORA simplified framework (microenterprise alone does not qualify), CBC joint committees and others."
