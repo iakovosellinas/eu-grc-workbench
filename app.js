@@ -144,7 +144,7 @@
   });
   /* Items that support a requirement: ISO 42001 items for AI frameworks, ISO 27001 controls otherwise.
      supIds follows the categories that are switched on; supRaw ignores them (data links only). */
-  function supRaw(rid) { var R = REQ[rid]; if (!R) return []; return AIFW[R.fw] ? (REV42[rid] || []) : (REV[rid] || []); }
+  function supRaw(rid) { var R = REQ[rid]; if (!R || R.fw === "iso42001") return []; return AIFW[R.fw] ? (REV42[rid] || []) : (REV[rid] || []); }
   function supIds(rid) { var R = REQ[rid]; if (!R) return []; return catOn(AIFW[R.fw] ? "ai" : "sec") ? supRaw(rid) : []; }
   function hubOf(rid) { var R = REQ[rid]; return R && AIFW[R.fw] ? "ISO 42001" : "ISO 27001"; }
   function supSt(id) { return ISO[id] ? ctlStatus(id) : { covered: "impl", partial: "prog", gap: "none", na: "na" }[reqCoverage(id).v]; }
@@ -206,7 +206,7 @@
   /* Coverage calculated from the linked ISO 27001 controls (or ISO 42001 items for AI frameworks), ignoring a direct assessment. */
   function reqCalc(rid) {
     if (REQ[rid] && AIFW[REQ[rid].fw]) return calc42(rid);
-    /* ISO 42001 is its own management system: ISO 27001 never sets its status; related controls are shown as a hint only. */
+    /* ISO 42001 is its own management system: ISO 27001 never sets its status. */
     if (REQ[rid] && REQ[rid].fw === "iso42001") return { v: "gap", none: true };
     if (!catOn("sec")) return { v: "gap", none: true, off: true };
     var ids = REV[rid] || [];
@@ -971,8 +971,9 @@
       '<button class="btn" id="rSave">Save</button>';
     h += evidenceBlock(rid);
     if (TX[rid]) h += '<p class="maphead">Your text</p><div class="licensed">' + esc(TX[rid]) + '</div>';
-    h += '<p class="maphead">Supported by ' + hub + '</p>';
-    if (!sup.length) h += '<p class="small muted">' + (supRaw(rid).length ? "The " + (hub === "ISO 42001" ? "AI governance" : "Security") + " category is off, so " + hub + " is not used. Assess it directly." : "No " + hub + " item maps to this requirement. Assess it directly.") + '</p>';
+    if (R.fw !== "iso42001") h += '<p class="maphead">Supported by ' + hub + '</p>';
+    if (R.fw === "iso42001") { /* independent: nothing supports it */ }
+    else if (!sup.length) h += '<p class="small muted">' + (supRaw(rid).length ? "The " + (hub === "ISO 42001" ? "AI governance" : "Security") + " category is off, so " + hub + " is not used. Assess it directly." : "No " + hub + " item maps to this requirement. Assess it directly.") + '</p>';
     else h += '<ul class="maplist">' + sup.map(function (s2) {
       var st = supSt(s2);
       return '<li>' + supChip(s2) + ' ' + esc(supName(s2)) + ' <span class="pill s-' + st + '">' + statusText(st) + '</span></li>';
@@ -1310,7 +1311,7 @@
     download("actions-" + stamp() + ".csv", csv(rows));
   }
   function exportGap(fw) {
-    var hubN = AIFW[fw] ? "ISO 42001" : "ISO 27001";
+    var hubN = AIFW[fw] ? "ISO 42001" : fw === "iso42001" ? "anchor (not used for ISO 42001)" : "ISO 27001";
     var rows = [["Framework", "Reference", "Requirement", "Coverage", "Assessed directly", "Supporting " + hubN + " items", "Their status", "Gap / finding", "Recommendation", "Note", "Beyond " + hubN]];
     D.requirements[fw].forEach(function (it) {
       var cov = reqCoverage(it.id), sup = supIds(it.id), o = S.reqs[it.id] || {};
@@ -1578,7 +1579,7 @@
     var counts = D.frameworks.map(function (f) {
       var n = f.id === "iso27001" ? D.iso27001.length : D.requirements[f.id].length;
       var links = f.id === "iso27001" ? Object.keys(D.map).reduce(function (s, k) { return s + D.map[k].length; }, 0) : Object.keys(AIFW[f.id] ? REV42 : REV).filter(function (r) { return REQ[r].fw === f.id; }).length;
-      return '<tr><td>' + esc(f.name) + '</td><td>' + n + '</td><td>' + (f.id === "iso27001" ? links + " links in total" : links + " mapped") + '</td><td><a href="' + esc(f.source) + '" target="_blank" rel="noopener">Source</a></td></tr>';
+      return '<tr><td>' + esc(f.name) + '</td><td>' + n + '</td><td>' + (f.id === "iso27001" ? links + " links in total" : f.id === "iso42001" ? Object.keys(D.map42 || {}).length + " linked to the EU AI Act and NIST AI RMF" : links + " mapped") + '</td><td><a href="' + esc(f.source) + '" target="_blank" rel="noopener">Source</a></td></tr>';
     }).join("");
     el.innerHTML = '<div class="prose"><h1>About this workbench</h1>' +
       '<p>A free, practical GRC tool for organisations in the EU, in two categories. Information security &amp; resilience is built around ISO/IEC 27001:2022 and mapped to DORA, NIS2, the GDPR and the Central Bank of Cyprus governance directive. ' +
@@ -1587,7 +1588,7 @@
       '<h2>How it works</h2><ul>' +
       '<li><strong>One anchor per category.</strong> ISO 27001 clauses 4-10 and the 93 Annex A controls for security; ISO 42001 clauses and Annex A controls for AI governance. Each links to the requirements it supports in the other frameworks.</li>' +
       '<li><strong>AI systems register.</strong> Gives each AI system an indicative EU AI Act classification (prohibited, high-risk, transparency, minimal, general-purpose AI model) and shows which articles apply and from when. It is a structured first view, not legal advice.</li>' +
-      '<li><strong>Calculated coverage.</strong> A requirement is covered when all linked, applicable ISO items are implemented, partial when some are started, a gap when none are. Requirements with no ISO 27001 equivalent (for example AI impact assessment in ISO 42001) need a direct assessment.</li>' +
+      '<li><strong>Calculated coverage.</strong> A requirement is covered when all linked, applicable ISO items are implemented, partial when some are started, a gap when none are. Requirements with no anchor equivalent (for example the DORA register of information) need a direct assessment.</li>' +
       '<li><strong>Your data stays here.</strong> No server, no account, no tracking. Data is stored in this browser; use Data to back it up or move it.</li>' +
       '<li><strong>Shared evidence and actions.</strong> Evidence recorded once appears on every linked control and requirement; actions carry owners and due dates; reviews come due on a set cycle.</li>' +
       '<li><strong>Exports.</strong> Statements of Applicability (ISO 27001 and ISO 42001), gap reports, evidence register, actions, risk register, the full mapping table and a one-page board report.</li></ul>' +
@@ -2028,7 +2029,7 @@
       var hub = hubOf(it.id), all = supIds(it.id);
       var sup = all.filter(function (s) { var st = supSt(s); return st !== "impl" && st !== "na"; });
       if (sup.length) p.push("Supporting " + hub + " items not in place: " + sup.map(function (s) { return supLbl(s) + " (" + statusText(supSt(s)) + ")"; }).join(", ") + ".");
-      else if (!all.length) p.push("Not assessed yet; no " + hub + " item covers this requirement.");
+      else if (!all.length) p.push(fw === "iso42001" ? "Not assessed yet." : "Not assessed yet; no " + hub + " item covers this requirement.");
     }
     if (fw !== "iso27001" && it.beyond && !cov.manual) p.push("Check directly: " + it.beyond);
     if (!evShared(it.id).length) p.push("No evidence recorded.");
@@ -2089,7 +2090,7 @@
     return out;
   }
   function methodText(fw) {
-    if (fw === "iso27001" || fw === "iso42001") return "Status is taken from each clause and control as recorded in the workbench." + (fw === "iso42001" && catOn("sec") ? " Items not set directly take the status of the ISO 27001 controls linked to them." : "");
+    if (fw === "iso27001" || fw === "iso42001") return "Status is taken from each clause and control as recorded in the workbench." ;
     if (AIFW[fw]) return "Coverage is calculated from the status of the ISO 42001 items linked to each requirement, unless the requirement was assessed directly (\"assessed\"). Requirements that ask for more than ISO 42001 need a direct assessment and are shown as partial at most until assessed." +
       (fw === "aiact" ? " Articles that do not apply to any active system in the AI systems register count as not applicable; this applicability is indicative, not legal advice." : "");
     return "Coverage is calculated from the status of the ISO 27001 controls mapped to each requirement, unless the requirement was assessed directly (\"assessed\"). Requirements with obligations beyond ISO 27001 need a direct assessment and are shown as partial at most until assessed.";
@@ -2157,7 +2158,7 @@
     });
   }
   function exportAssessment(fw) {
-    var hubN = AIFW[fw] ? "ISO 42001" : "ISO 27001";
+    var hubN = AIFW[fw] ? "ISO 42001" : fw === "iso42001" ? "anchor (not used for ISO 42001)" : "ISO 27001";
     var rows = [["Framework", "Reference", "Requirement", "Area", "Status", "Assessed directly", "Gap / finding", "Recommendation", "Text generated", "Owner", "Target date", "Evidence", "Supporting " + hubN + " items", "Beyond " + hubN]];
     itemsOf(fw).forEach(function (it) {
       var cov = itemCov(fw, it), o = itemRec(fw, it), g = gapText(fw, it), rc = recText(fw, it);
@@ -2300,7 +2301,7 @@
         '<li><strong>Answers.</strong> <em>Yes</em>: it exists, is approved, is applied in practice and you can show evidence. <em>Partial</em>: some of that is missing; set which items are in place and say what is missing. <em>No</em>: it does not exist. <em>Not applicable</em>: it does not apply to you; give the reason. <em>Not sure</em>: changes nothing.</li>' +
         '<li><strong>Details.</strong> For Yes and Partial, name the document or record and its owner, and when it was approved or last reviewed. The tool shows <em>Add: ...</em> until these are filled in. They are copied to the notes of each item when you apply.</li>' +
         '<li><strong>Evidence.</strong> <em>Add evidence</em> on a question records it once, linked to all the items the question covers; it then shows on every requirement of the other frameworks that those items support. Keep it simple: the name of the document or record and where it is kept is enough.</li>' +
-        '<li><strong>Answer once, reuse it.</strong> An answer in one questionnaire is offered in the others through the direct links: in Security through ISO 27001 (for example, after DORA the ISO 27001 questionnaire shows which questions you already answered, which only in part, and what is left); in AI governance through ISO 42001 (ISO 27001 and EU AI Act answers feed ISO 42001, and ISO 42001 answers feed the EU AI Act). Take one answer or all of them, check them, then apply. Where an item asks for more than its source, a Yes is offered only as Partial.</li>' +
+        '<li><strong>Answer once, reuse it.</strong> An answer in one questionnaire is offered in the others through the direct links: in Security through ISO 27001 (for example, after DORA the ISO 27001 questionnaire shows which questions you already answered, which only in part, and what is left); in AI governance through ISO 42001 (EU AI Act answers feed ISO 42001, as Partial at most, and ISO 42001 answers feed the EU AI Act; ISO 27001 answers are never used for ISO 42001). Take one answer or all of them, check them, then apply. Where an item asks for more than its source, a Yes is offered only as Partial.</li>' +
         '<li><strong>Nothing changes until you apply.</strong> You see how many items will change first; statuses you already set are kept unless you choose to overwrite them.</li>' +
         '<li><strong>Example of a good answer</strong> (access rights): Yes · Document: Access Management Procedure v2 · Owner: IT Manager · Reviewed: 2026-09-15 · Evidence: quarterly access review reports Q1-Q3 2026. <strong>Not enough</strong>: "Yes, we review access" with no document, owner or record.</li>' +
         '<li>Export the answers to CSV as a record of the workshop. They are also in the Excel workbook and the backup.</li></ul>'],
@@ -2506,7 +2507,7 @@
      round. Nothing is applied by itself: the user takes a suggestion, then applies the questionnaire as usual. */
   var QWORD = { impl: "yes", prog: "partly", none: "no", na: "na" };
   /* Questionnaires that can lend answers to each other in the current category.
-     kind: c27 = ISO 27001, c42 = ISO 42001, fw = a framework. In AI governance ISO 27001 lends answers to ISO 42001. */
+     kind: c27 = ISO 27001, c42 = ISO 42001, fw = a framework. In AI governance ISO 27001 lends answers to GDPR only, never to ISO 42001. */
   var FWD42 = D.map42 || {};
   function qKind(key) { return key === "iso27001" ? "c27" : key === "iso42001" ? "c42" : "fw"; }
   function qReuseSets() {
@@ -2583,7 +2584,7 @@
     var A = S.quest || {}, out = [];
     qReuseSets().forEach(function (s) {
       var QS = { key: s.key, ctl: s.ctl, std: s.label, Q: s.Q, items: function (q) { return q.controls || q.items; } };
-      if (s.key === "iso27001" && curCat() === "ai") return;     // ISO 27001 only lends answers in AI governance
+      if (s.key === "iso27001" && curCat() === "ai") return;     // ISO 27001 only lends answers (to GDPR) in AI governance
       if (s.key === "aiact") { var am = aiAppMap(); if (am.known) { QS.items = function (q) { return q.items.filter(function (i) { return am.by[i]; }); }; QS.Q = s.Q.filter(function (q) { return QS.items(q).length; }); } }
       else if (s.kind === "fw" && profOf(s.key)) QS.Q = s.Q.filter(function (q) { return q.items.some(function (i) { var pa = profApplies(i); return !pa || pa.on; }); });
       var n = QS.Q.filter(function (q) { if (A[q.id] && A[q.id].a) return false; var r = qReuse(QS, q); return r && r.ans; }).length;
@@ -2935,7 +2936,6 @@
     }
     var gapN = items.filter(function (it) { return reqCoverage(it.id).v === "gap"; }).length;
     if (gapN) out.push({ n: gapN, t: "ISO 42001 items not started or not assessed yet", k: "ai-gap" });
-    var dir = catOn("sec") ? unset.filter(function (it) { return it.beyond && (REV[it.id] || []).length; }).length : 0;
     var no = items.filter(function (it) { return reqCoverage(it.id).v !== "na" && !(S.reqs[it.id] || {}).owner; }).length;
     if (no) out.push({ n: no, t: "applicable ISO 42001 items without an owner", k: "ai-noowner" });
     var noAct = [];
@@ -3413,7 +3413,7 @@
     if (vis("iso27001")) sheets.push({ name: "SoA ISO 27001", rows: rowsOf(exportSoA), widths: [9, 40, 11, 40, 16, 18, 40, 13] });
     if (vis("iso42001")) sheets.push({ name: "SoA ISO 42001", rows: rowsOf(exportSoA42), widths: [9, 40, 11, 40, 16, 18, 40, 13] });
     var gaps = []; onList().forEach(function (f) { var r = rowsOf(exportAssessment, f.id); if (!gaps.length) gaps.push(r[0].slice()); gaps = gaps.concat(r.slice(1)); });
-    if (gaps.length && vis("iso42001") && onList().some(function (f) { return AIFW[f.id]; })) { gaps[0][12] = "Supporting anchor items (ISO 27001, or ISO 42001 for AI frameworks)"; gaps[0][13] = "Beyond the anchor standard"; }
+    if (gaps.length && vis("iso42001")) { gaps[0][12] = "Supporting anchor items (ISO 27001 for security frameworks, ISO 42001 for AI frameworks; none for ISO 42001 itself)"; gaps[0][13] = "Beyond the anchor standard"; }
     sheets.push({ name: "Gap assessment", rows: gaps, widths: [11, 12, 36, 24, 13, 9, 50, 45, 12, 16, 12, 30, 34, 30] });
     sheets.push({ name: "Actions", rows: rowsOf(exportActions), widths: [44, 40, 18, 12, 12, 12, 12, 30] });
     sheets.push({ name: "Risks", rows: rowsOf(exportRisks), widths: [36, 30, 24, 24, 10, 10, 8, 10, 12, 24, 18, 12, 10] });
