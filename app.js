@@ -459,6 +459,7 @@
       '<p class="small"><span class="catchip">' + esc(CAT[cat].name) + '</span></p></div>' +
       '<div class="toolbar">' + pathContinue() + '<button class="btn ghost" id="openWiz"' + (pathContinue().indexOf('data-next="wizard"') >= 0 ? " hidden" : "") + '>Setup wizard</button><button class="btn ghost" id="editOrg">Organisation and scope</button></div></div>';
     h += pathCard();
+    if ((S.certGoal || {})[cat]) h += certCard(cat);
     if (empty && isAi) {
       h += '<div class="card fwnote"><strong>Start here.</strong> 1. List your AI systems in the <a href="#" data-goto="aisystems">AI systems register</a>: you get an indicative AI Act classification and the articles that apply to you. ' +
         '2. Set the status of each ISO 42001 control under <a href="#" data-goto="controls">Controls</a>, or answer the <a href="#" data-goto="questionnaire">questionnaire</a> (' + D.aiQuestions.length + ' questions); the EU AI Act and NIST AI RMF views build on it. ' +
@@ -548,6 +549,7 @@
     $("#openWiz", el).addEventListener("click", openWizard);
     var sg = $("#snGo", el); if (sg) sg.addEventListener("click", function () { takeSnapshot($("#snLbl", el).value.trim(), false); toast("Snapshot saved"); renderDashboard(); });
     $("#editOrg", el).addEventListener("click", editOrg);
+    var cgl = $("#certGoal", el); if (cgl) cgl.addEventListener("change", function () { S.certGoal = S.certGoal || {}; S.certGoal[cat] = this.checked; save(); renderDashboard(); var p = $(".pathcard", el); if (p) p.open = true; });
   }
   function stat(n, l) { return '<div class="card stat"><div class="num">' + esc(n) + '</div><div class="lbl">' + esc(l) + '</div></div>'; }
   function heatMap() {
@@ -669,7 +671,7 @@
     items.forEach(function (c) { if (groups.indexOf(c.group) < 0) groups.push(c.group); });
     var h = '<div class="view-head"><div><h1>ISO/IEC 42001:2023 controls</h1>' +
       '<p>The anchor list for AI governance. Set status and owner here; click a row for all details. ' + (catOn("sec") ? "Items that rely on security controls use the ISO 27001 status until you set them yourself, and say which AI-specific part to check." : "The Security category is off, so every item is assessed directly here.") + '</p></div>' +
-      '<div class="toolbar"><button class="btn ghost" id="aiSoa">ISO 42001 SoA (CSV)</button><button class="btn" id="aiAssess">Gap assessment report</button></div></div>' +
+      '<div class="toolbar"><button class="btn ghost" id="aiActs">Create actions for open gaps</button><button class="btn ghost" id="aiSoa">ISO 42001 SoA (CSV)</button><button class="btn" id="aiAssess">Gap assessment report</button></div></div>' +
       '<div class="toolbar">' +
       '<input type="search" id="aQ" placeholder="Search number, name or owner" value="' + esc(acf.q) + '" aria-label="Search ISO 42001 controls">' +
       '<select id="aG" aria-label="Filter by group"><option value="">All groups</option>' + groups.map(function (g) { return '<option' + (acf.group === g ? " selected" : "") + '>' + esc(g) + '</option>'; }).join("") + '</select>' +
@@ -685,6 +687,7 @@
     });
     bindOwner(el, "aO", fillControlsAI);
     $("#aiSoa", el).addEventListener("click", exportSoA42);
+    $("#aiActs", el).addEventListener("click", function () { actionsForGaps("iso42001"); });
     $("#aiAssess", el).addEventListener("click", function () { openAssessment("iso42001"); });
     $("#aBody", el).addEventListener("change", function (e) {
       var t = e.target, id = t.dataset.rid; if (!id || !REQ[id]) return;
@@ -739,7 +742,7 @@
     var groups = [];
     D.iso27001.forEach(function (c) { if (groups.indexOf(c.group) < 0) groups.push(c.group); });
     var h = '<div class="view-head"><div><h1>ISO/IEC 27001:2022 controls</h1>' +
-      '<p>The anchor list for information security. Record status, owner and evidence once; DORA, NIS2, GDPR and CBC coverage is calculated from it, and so are the ISO 42001 items that rely on security controls. Click the number or name for details and mappings.</p></div></div>' +
+      '<p>The anchor list for information security. Record status, owner and evidence once; DORA, NIS2, GDPR and CBC coverage is calculated from it, and so are the ISO 42001 items that rely on security controls. Click the number or name for details and mappings.</p></div><div class="toolbar"><button class="btn ghost" id="cActs">Create actions for controls not started</button></div></div>' +
       '<div class="toolbar">' +
       '<input type="search" id="cQ" placeholder="Search number, name or owner" value="' + esc(cf.q) + '" aria-label="Search controls">' +
       '<select id="cG" aria-label="Filter by group"><option value="">All groups</option>' + groups.map(function (g) { return '<option' + (cf.group === g ? " selected" : "") + '>' + esc(g) + '</option>'; }).join("") + '</select>' +
@@ -755,6 +758,7 @@
       '<button class="btn small" id="bGo">Apply</button><button class="btn ghost small" id="bClr">Clear selection</button></div>' +
       '<div class="tablewrap"><table><thead><tr><th class="cb"><input type="checkbox" id="cAll" aria-label="Select all shown controls"></th><th>No.</th><th>Name</th><th>Status</th><th class="hide-sm">Owner</th><th class="hide-sm">Maps to</th></tr></thead><tbody id="cBody"></tbody></table></div>';
     el.innerHTML = h;
+    $("#cActs", el).addEventListener("click", function () { actionsForGaps("iso27001"); });
     $("#cAll", el).addEventListener("change", function () {
       var on2 = this.checked;
       $all("#cBody input.rowcb").forEach(function (cb) { cb.checked = on2; if (on2) SEL[cb.value] = 1; else delete SEL[cb.value]; });
@@ -1493,6 +1497,7 @@
     n.quest = st.quest && typeof st.quest === "object" ? st.quest : {};
     n.snapshots = Array.isArray(st.snapshots) ? st.snapshots : [];
     n.wizardDone = !!st.wizardDone; n.chosen = !!st.chosen;
+    n.certGoal = st.certGoal && typeof st.certGoal === "object" ? st.certGoal : {};
     n.reported = st.reported && typeof st.reported === "object" ? st.reported : {};
     n.cat = st.cat;
     n.savedAt = new Date().toISOString().slice(0, 16).replace("T", " ");
@@ -1731,11 +1736,11 @@
     });
   }
   function actionsForGaps(fw, only) {
-    var made = 0;
-    (only || D.requirements[fw]).forEach(function (it) {
-      if (reqCoverage(it.id).v !== "gap") return;
+    var made = 0, is27 = fw === "iso27001";
+    (only || (is27 ? D.iso27001 : D.requirements[fw])).forEach(function (it) {
+      if (is27 ? ctlStatus(it.id) !== "none" : reqCoverage(it.id).v !== "gap") return;
       if (S.actions.some(function (a) { return a.link === it.id && a.status !== "Done"; })) return;
-      S.actions.push({ id: uid(), title: "Close gap: " + FW[fw].short + " " + (it.ref || it.id) + " " + it.name, link: it.id, owner: (S.reqs[it.id] || {}).owner || "", due: inDays(90), status: "Open", notes: "", created: today() });
+      S.actions.push({ id: uid(), title: "Close gap: " + FW[fw].short + " " + (it.ref || it.id) + " " + it.name, link: it.id, owner: ((is27 ? S.controls : S.reqs)[it.id] || {}).owner || "", due: inDays(90), status: "Open", notes: "", created: today() });
       made++;
     });
     save(); toast(made ? made + " actions created" : "Every gap already has an open action");
@@ -2293,7 +2298,7 @@
         '<li><strong>Answers.</strong> <em>Yes</em>: it exists, is approved, is applied in practice and you can show evidence. <em>Partial</em>: some of that is missing; set which items are in place and say what is missing. <em>No</em>: it does not exist. <em>Not applicable</em>: it does not apply to you; give the reason. <em>Not sure</em>: changes nothing.</li>' +
         '<li><strong>Details.</strong> For Yes and Partial, name the document or record and its owner, and when it was approved or last reviewed. The tool shows <em>Add: ...</em> until these are filled in. They are copied to the notes of each item when you apply.</li>' +
         '<li><strong>Evidence.</strong> <em>Add evidence</em> on a question records it once, linked to all the items the question covers; it then shows on every requirement of the other frameworks that those items support. Keep it simple: the name of the document or record and where it is kept is enough.</li>' +
-        '<li><strong>Answer once, reuse it.</strong> In the Security category, an answer in one questionnaire is offered in the others through the direct links to ISO 27001: for example, after DORA, the ISO 27001 questionnaire shows which questions you already answered, which only in part, and what is left. Take one answer or all of them, check them, then apply. Where a requirement asks for more than ISO, an ISO Yes is offered only as Partial.</li>' +
+        '<li><strong>Answer once, reuse it.</strong> An answer in one questionnaire is offered in the others through the direct links: in Security through ISO 27001 (for example, after DORA the ISO 27001 questionnaire shows which questions you already answered, which only in part, and what is left); in AI governance through ISO 42001 (ISO 27001 and EU AI Act answers feed ISO 42001, and ISO 42001 answers feed the EU AI Act). Take one answer or all of them, check them, then apply. Where an item asks for more than its source, a Yes is offered only as Partial.</li>' +
         '<li><strong>Nothing changes until you apply.</strong> You see how many items will change first; statuses you already set are kept unless you choose to overwrite them.</li>' +
         '<li><strong>Example of a good answer</strong> (access rights): Yes · Document: Access Management Procedure v2 · Owner: IT Manager · Reviewed: 2026-09-15 · Evidence: quarterly access review reports Q1-Q3 2026. <strong>Not enough</strong>: "Yes, we review access" with no document, owner or record.</li>' +
         '<li>Export the answers to CSV as a record of the workshop. They are also in the Excel workbook and the backup.</li></ul>'],
@@ -2469,6 +2474,15 @@
       lbl: function (id) { return ctlKind ? label(ISO[id]) : REQ[id] ? REQ[id].item.ref : id; },
       chip: function (id) { return ctlKind ? '<button class="chip" data-ctl="' + esc(id) + '">' + esc(label(ISO[id])) + '</button>' : supChip(id).replace('fw-iso42001', 'fw-' + (REQ[id] ? REQ[id].fw : "")); } };
   }
+  /* A worked example of a strong and a weak answer, built from the evidence the question asks for. */
+  function qExample(q) {
+    var ev = (q.ev || []).slice(), doc = ev[0] || "the policy or procedure", rec = ev[1] || "a record that shows it is applied, such as a log, report or minutes";
+    return '<details class="qex small"><summary>Example of a good answer</summary>' +
+      (q.good ? '<p><strong>What good looks like:</strong> ' + esc(q.good) + '</p>' : "") +
+      '<p><strong>Strong Yes:</strong> Document or record: <em>' + esc(doc) + '</em>, current version, approved by the right person or body and reviewed in the last 12 months. Owner: a named person or role. Proof it works in practice: <em>' + esc(rec) + '</em>' + (ev.length > 2 ? ', and also ' + esc(ev.slice(2).join("; ")) : "") + '. Every point under <em>What your answer must show</em> is met.</p>' +
+      '<p><strong>Partial instead:</strong> the document exists but is a draft, out of date or not applied everywhere, or one of the points above is missing. Say exactly what is missing, for example "approved, but not tested this year".</p>' +
+      '<p><strong>Weak answer:</strong> "Yes, we do this" with no document, owner or date, or a Yes based on a plan that has not started. An auditor will treat it as a gap.</p></details>';
+  }
   var QSTEXT = { impl: "Implemented", prog: "In progress", none: "Not started", na: "Not applicable" };
   /* Details an answer still needs, so that it can stand as evidence of what is in place. */
   function qMissing(a) {
@@ -2488,27 +2502,38 @@
      DORA, RTS, NIS2, NIS2 IR, GDPR or CBC question whose items are linked to its controls, and the other way
      round. Nothing is applied by itself: the user takes a suggestion, then applies the questionnaire as usual. */
   var QWORD = { impl: "yes", prog: "partly", none: "no", na: "na" };
+  /* Questionnaires that can lend answers to each other in the current category.
+     kind: c27 = ISO 27001, c42 = ISO 42001, fw = a framework. In AI governance ISO 27001 lends answers to ISO 42001. */
+  var FWD42 = D.map42 || {};
+  function qKind(key) { return key === "iso27001" ? "c27" : key === "iso42001" ? "c42" : "fw"; }
   function qReuseSets() {
-    if (curCat() !== "sec") return [];
-    var out = []; if (vis("iso27001")) out.push({ key: "iso27001", label: "ISO 27001", ctl: true, Q: D.questions });
-    catFws("sec").forEach(function (f) { var Q = (D.fwQuestions || {})[f.id]; if (Q && Q.length) out.push({ key: f.id, label: f.short, ctl: false, Q: Q }); });
+    var cat = curCat(), out = [];
+    if (vis("iso27001")) out.push({ key: "iso27001", label: "ISO 27001", kind: "c27", ctl: true, Q: D.questions });
+    if (cat === "ai" && vis("iso42001")) out.push({ key: "iso42001", label: "ISO 42001", kind: "c42", ctl: false, Q: D.aiQuestions });
+    catFws(cat).forEach(function (f) { var Q = (D.fwQuestions || {})[f.id]; if (Q && Q.length) out.push({ key: f.id, label: f.short, kind: "fw", ctl: false, Q: Q }); });
     return out;
+  }
+  /* Items of the source questionnaire that require the same activity as item c of the target. */
+  function qLinks(tKind, c, sKind) {
+    if (tKind === "c27") return sKind === "fw" ? (D.map[c] || []) : [];
+    if (tKind === "c42") return sKind === "c27" ? (REV[c] || []).filter(function (x) { return ISO[x]; }) : sKind === "fw" ? (FWD42[c] || []) : [];
+    var R = REQ[c]; if (!R) return [];
+    return AIFW[R.fw] ? (sKind === "c42" ? REV42[c] || [] : []) : (sKind === "c27" ? REV[c] || [] : []);
   }
   /* For one question: what the answered questions of the other side say about its items. */
   function qReuse(QS, q) {
-    if (curCat() !== "sec") return null;
-    var its = QS.items(q), A = S.quest || {}, per = {}, src = [];
+    var tKind = qKind(QS.key), its = QS.items(q), A = S.quest || {}, per = {}, src = [];
     qReuseSets().forEach(function (s) {
-      if (s.key === QS.key || s.ctl === QS.ctl) return;          // ISO <-> framework only
+      if (s.key === QS.key) return;
       s.Q.forEach(function (oq) {
         var a = A[oq.id]; if (!a || !QMAP[a.a]) return;
         var oits = oq.controls || oq.items, used = false;
         its.forEach(function (c) {
-          var links = QS.ctl ? (D.map[c] || []) : (REV[c] || []);
+          var links = qLinks(tKind, c, s.kind);
           oits.forEach(function (oi) {
             if (links.indexOf(oi) < 0) return;
             var to = a.a === "partly" ? ((a.per || {})[oi] || (a.pre || {})[oi] || "prog") : QMAP[a.a];
-            if (!QS.ctl && to === "impl" && REQ[c] && REQ[c].item.beyond) to = "prog";   // the requirement asks for more than ISO
+            if (tKind !== "c27" && to === "impl" && REQ[c] && REQ[c].item.beyond) to = "prog";   // the item asks for more than the source covers
             var p = per[c];
             if (!p) per[c] = to;
             else if (p === "na" || (to !== "na" && QRANK[to] < QRANK[p])) per[c] = to;
@@ -2553,7 +2578,8 @@
     var A = S.quest || {}, out = [];
     qReuseSets().forEach(function (s) {
       var QS = { key: s.key, ctl: s.ctl, std: s.label, Q: s.Q, items: function (q) { return q.controls || q.items; } };
-      if (!s.ctl && profOf(s.key)) QS.Q = s.Q.filter(function (q) { return q.items.some(function (i) { var pa = profApplies(i); return !pa || pa.on; }); });
+      if (s.key === "iso27001" && curCat() === "ai") return;     // ISO 27001 only lends answers in AI governance
+      if (s.kind === "fw" && profOf(s.key)) QS.Q = s.Q.filter(function (q) { return q.items.some(function (i) { var pa = profApplies(i); return !pa || pa.on; }); });
       var n = QS.Q.filter(function (q) { if (A[q.id] && A[q.id].a) return false; var r = qReuse(QS, q); return r && r.ans; }).length;
       if (n) out.push({ key: s.key, std: s.label, n: n });
     });
@@ -2561,7 +2587,6 @@
   }
   /* Summary at the top of a questionnaire: what can be reused and what is still to answer. */
   function qReuseSummary(QS) {
-    if (curCat() !== "sec") return "";
     var A = S.quest || {}, can = [], part = [], left = [];
     QS.Q.forEach(function (q) {
       if (A[q.id] && A[q.id].a) return;
@@ -2569,11 +2594,12 @@
       if (r && r.ans) can.push(q); else if (r) part.push(q); else left.push(q);
     });
     var partNew = part.filter(function (q) { return !(A[q.id] || {}).pre; }).length;
-    var other = qReuseSets().some(function (s) { return s.ctl !== QS.ctl && s.Q.some(function (x) { return A[x.id] && A[x.id].a; }); });
-    if (!other) return "";
+    if (!can.length && !part.length) return "";
     var link = function (q) { return '<li><a href="#q-' + esc(q.id) + '" data-qjump="' + esc(q.id) + '">' + esc(q.text.slice(0, 110)) + (q.text.length > 110 ? "..." : "") + '</a></li>'; };
     return '<div class="card qreusecard"><p><strong>Reuse what you already answered.</strong> ' +
-      (QS.ctl ? 'Your answers in the framework questionnaires are linked to ISO 27001 controls where a control requires the same activity.' : 'Your ISO 27001 answers are linked to these requirements where a control requires the same activity; where the requirement asks for more than ISO, a Yes counts only as Partial.') + '</p>' +
+      (QS.key === "iso42001" ? 'Your ISO 27001 and EU AI Act answers are linked to these ISO 42001 items where they require the same activity; where an item asks for more (the AI-specific part), a Yes counts only as Partial.' :
+       AIFW[QS.key] ? 'Your ISO 42001 answers are linked to these requirements where an item supports them; where the requirement asks for more, a Yes counts only as Partial.' :
+       QS.ctl ? 'Your answers in the framework questionnaires are linked to ISO 27001 controls where a control requires the same activity.' : 'Your ISO 27001 answers are linked to these requirements where a control requires the same activity; where the requirement asks for more than ISO, a Yes counts only as Partial.') + '</p>' +
       '<ul class="small qreusel"><li><strong>' + can.length + '</strong> unanswered question' + (can.length === 1 ? "" : "s") + ' can take an answer from another questionnaire.</li>' +
       '<li><strong>' + part.length + '</strong> are answered elsewhere only for some of their items.</li>' +
       '<li><strong>' + left.length + '</strong> are not covered by any other answer: still to answer for ' + esc(QS.std) + '.</li></ul>' +
@@ -2590,7 +2616,7 @@
     var bul = (q.bullets || []).filter(function (b) { return its.indexOf(b[0]) >= 0; });
     if (bul.length) h += '<div class="qguide"><p class="qgh">What your answer must show</p><ul class="qbul">' + bul.map(function (b) {
       return '<li><span class="qref">' + esc(QS.lbl(b[0])) + '</span> ' + esc(b[1]) + '</li>'; }).join("") + '</ul></div>';
-    h += '<p class="small qev"><strong>Evidence to keep:</strong> ' + esc((q.ev && q.ev.length ? q.ev.join("; ") : q.good) || "") + '</p>' +
+    h += '<p class="small qev"><strong>Evidence to keep:</strong> ' + esc((q.ev && q.ev.length ? q.ev.join("; ") : q.good) || "") + '</p>' + qExample(q) +
       '<div class="qans" role="radiogroup" aria-label="Answer to question ' + n + '">' + QANS.map(function (x) {
         return '<label class="qopt' + (a.a === x[0] ? " on" : "") + '"><input type="radio" name="qa-' + esc(q.id) + '" value="' + x[0] + '" data-q="' + esc(q.id) + '"' + (a.a === x[0] ? " checked" : "") + '> ' + x[1] + '</label>';
       }).join("") + '</div>' + qReuseBox(QS, q, a);
@@ -2628,6 +2654,7 @@
     var qpf = !QS.anchor && profOf(QS.key);
     /* The profile sits here too, so profile, questions and Apply are one page. */
     if (qpf) h += (profAnswered(qpf.key) < qpf.def.fields.length ? '<p class="fwnote small"><strong>Step 1: answer the ' + esc(qpf.def.title) + ' below.</strong> Questions on articles that do not apply to you are then hidden (' + esc(qpf.def.qhint || "for example Art. 16 or Art. 5 to 14, depending on the simplified framework") + ').</p>' : "") + profCard(qpf, QS.key);
+    if (Q.length && done === Q.length) h += '<div class="card fwnote qnext"><strong>All ' + Q.length + ' questions answered.</strong> ' + (A[QS.appliedKey] ? "" : 'Press <em>Apply answers to ' + esc(QS.std) + '</em> above, then continue. ') + pathContinue().replace('class="btn"', 'class="btn small"') + '</div>';
     h += '<div class="card qprog"><strong id="qDone">' + done + ' of ' + Q.length + ' answered</strong>' + (inc ? ' <span class="small qmiss">' + inc + ' answer' + (inc === 1 ? " needs" : "s need") + ' details</span>' : "") + (A[QS.appliedKey] ? ' <span class="small muted">Last applied ' + esc(A[QS.appliedKey]) + '</span>' : "") +
       '<div class="bar" role="img" aria-label="' + done + ' of ' + Q.length + ' answered"><span class="b-ok" data-w="' + (Q.length ? Math.round(done / Q.length * 100) : 0) + '"></span></div>' +
       '<p class="small"><strong>How to answer.</strong> <strong>Yes</strong>: it exists, is approved, is applied in practice and you can show evidence. <strong>Partial</strong>: some of that is missing; set which parts are in place and say what is missing. ' +
@@ -2887,6 +2914,7 @@
     var unset = items.filter(function (it) { return !(S.reqs[it.id] || {}).status; });
     var aiAns = D.aiQuestions.filter(function (q) { return S.quest[q.id] && S.quest[q.id].a; }).length;
     if (unset.length === items.length && !aiAns) out.push({ n: D.aiQuestions.length, t: "questions in the AI governance questionnaire fill in all ISO 42001 items quickly", k: "quest" });
+    qReuseCount().forEach(function (r) { out.push({ n: r.n, t: r.std + " questions can take an answer you already gave in another questionnaire", k: "quest:" + r.key }); });
     var act = S.aiSystems.filter(sysActive);
     if (vis("aiact") && !act.length) out.push({ n: "No", t: "AI systems in the register yet: add them to see which AI Act articles apply to you", k: "ai-reg" });
     var tbc = act.filter(function (s) { return s.kind !== "gpai" && (!(s.roles || []).length || sysFlags(s).unsure); }).length;
@@ -2940,11 +2968,73 @@
     else if (p[0] === "f-gap") { activeFw = p[1]; ff.cov = "gap"; go("frameworks"); }
     else if (p[0] === "report") openAssessment(p[1]);
     else if (p[0] === "wizard") openWizard();
+    else if (p[0] === "cert") { go("dashboard"); var cc = document.getElementById("certCard"); if (cc) cc.scrollIntoView({ block: "start" }); }
     else if (p[0] === "ai-reg-path") go("aisystems");
     else if (p[0] === "a-late") { af.show = "overdue"; go("actions"); }
     else if (p[0] === "evid") go("evidence");
     else if (p[0] === "risks") go("risks");
     else if (p[0] === "backup") downloadFull();
+  }
+  /* ---------- Certification readiness (ISO 27001 or ISO 42001, clauses 4 to 10) ---------- */
+  /* What a certification body checks in the management system, in our own words, with the clause numbers. */
+  var CERT = {
+    sec: { std: "ISO 27001", items: [
+      ["Scope of the ISMS, written down, with exclusions and interfaces", ["4.1", "4.2", "4.3", "4.4"]],
+      ["Information security policy, approved by top management and communicated", ["5.1c", "5.2c", "5.3c"]],
+      ["Risk assessment method and its results", ["6.1.2", "8.2c"]],
+      ["Risk treatment plan approved by the risk owners, and the Statement of Applicability", ["6.1.3", "8.3c"]],
+      ["Information security objectives with plans and measures", ["6.2c", "6.3c"]],
+      ["Resources, evidence of competence, awareness and communication", ["7.1c", "7.2c", "7.3c", "7.4c"]],
+      ["Control of documented information (versions, approval, access)", ["7.5c", "8.1c"]],
+      ["Monitoring and measurement results", ["9.1c"]],
+      ["Internal audit programme, with at least one complete internal audit and its report", ["9.2c"]],
+      ["Management review held, with minutes and decisions", ["9.3c"]],
+      ["Nonconformities and corrective actions recorded, and continual improvement", ["10.1c", "10.2c"]]
+    ] },
+    ai: { std: "ISO 42001", items: [
+      ["Context, interested parties, AI roles and the scope of the AI management system", ["42-4"]],
+      ["AI policy and roles, approved by top management", ["42-5"]],
+      ["AI risk assessment method and its results", ["42-6.1.2"]],
+      ["AI risk treatment plan and the Statement of Applicability", ["42-6.1.3"]],
+      ["AI system impact assessments", ["42-6.1.4"]],
+      ["Resources, competence, awareness, communication and documented information", ["42-7"]],
+      ["Operation: risk assessments, treatment and impact assessments carried out as planned", ["42-8"]],
+      ["Monitoring results, at least one complete internal audit and one management review", ["42-9"]],
+      ["Nonconformities, corrective actions and continual improvement", ["42-10"]]
+    ] }
+  };
+  function certState(cat) {
+    var def = CERT[cat]; if (!def) return null;
+    var rows = def.items.map(function (it) {
+      var st = it[1].map(function (id) { return cat === "sec" ? ctlStatus(id) : QFROM[reqCoverage(id).v]; });
+      var ev = it[1].some(function (id) { return cat === "sec" ? hasEv(id) : !!((S.reqs[id] || {}).evidence) || evShared(id).length > 0; });
+      var v = st.every(function (x) { return x === "impl"; }) ? (ev ? "ready" : "noev") : st.some(function (x) { return x === "impl" || x === "prog"; }) ? "prog" : "none";
+      return { t: it[0], ids: it[1], v: v };
+    });
+    var soa = null;
+    if (cat === "sec") {
+      var ann = D.iso27001.filter(function (c) { return c.type !== "clause"; });
+      soa = { open: ann.filter(function (c) { return !isSetCtl(c.id); }).length, nojust: ann.filter(function (c) { var o = S.controls[c.id]; return o && o.applicable === false && !o.justification; }).length, total: ann.length };
+    }
+    var ready = rows.filter(function (r) { return r.v === "ready"; }).length;
+    return { std: def.std, rows: rows, soa: soa, ready: ready, done: ready === rows.length && (!soa || (!soa.open && !soa.nojust)) };
+  }
+  var CERTTXT = { ready: ["s-impl", "Ready"], noev: ["s-prog", "Implemented, no evidence linked"], prog: ["s-prog", "In progress"], none: ["s-none", "Not started"] };
+  function certCard(cat) {
+    var c = certState(cat); if (!c) return "";
+    return '<div class="card certcard" id="certCard"><h2>Certification readiness: ' + esc(c.std) + ' (clauses 4 to 10)</h2>' +
+      '<p class="small">For certification the auditor checks the management system first, not only the controls. Each line below must be in place and backed by evidence before the Stage 2 audit. Status comes from Controls, so apply your questionnaire answers first. ' + c.ready + ' of ' + c.rows.length + ' ready.</p>' +
+      '<div class="tablewrap"><table><thead><tr><th>What the auditor looks for</th><th>Clauses</th><th>Status</th></tr></thead><tbody>' +
+      c.rows.map(function (r) {
+        return '<tr><td>' + esc(r.t) + '</td><td>' + r.ids.map(function (id) { return cat === "sec" ? '<button class="chip" data-ctl="' + esc(id) + '" title="' + esc(ISO[id] ? ISO[id].name : id) + '">' + esc(label(ISO[id] || { id: id })) + '</button>' : '<button class="chip" data-req="' + esc(id) + '">' + esc(reqLabel(id)) + '</button>'; }).join(" ") + '</td><td><span class="pill ' + CERTTXT[r.v][0] + '">' + CERTTXT[r.v][1] + '</span></td></tr>';
+      }).join("") + '</tbody></table></div>' +
+      (c.soa ? '<p class="small"><strong>Statement of Applicability:</strong> ' + (c.soa.open ? c.soa.open + ' of ' + c.soa.total + ' Annex A controls have no decision yet' : 'every Annex A control has a decision') + (c.soa.nojust ? '; ' + c.soa.nojust + ' excluded control' + (c.soa.nojust === 1 ? " has" : "s have") + ' no justification' : "") + '. <a href="#" data-goto="reports">Export it</a> from Reports when complete.</p>' : "") +
+      '<details class="small"><summary>How certification works (indicative)</summary><ul>' +
+      '<li><strong>Stage 1:</strong> the certification body reviews your documents (scope, policy, risk assessment, Statement of Applicability, internal audit, management review) and whether you are ready.</li>' +
+      '<li><strong>Stage 2:</strong> it checks on site or remotely that the management system and the controls work in practice, using your records as evidence.</li>' +
+      '<li>Certification bodies usually expect the management system to have run for a few months, with at least one internal audit and one management review, before Stage 2. Ask your certification body.</li>' +
+      '<li>A certificate normally runs for three years, with surveillance audits in between and a recertification audit at the end.</li>' +
+      '<li>Work you already did for DORA, NIS2 or the CBC directive counts: the questionnaires reuse those answers for ' + esc(c.std) + '.</li></ul></details></div>';
   }
   /* ---------- Guided path: the steps of a complete gap assessment, with what is done ---------- */
   function pathSteps(cat) {
@@ -2954,7 +3044,7 @@
     var prof = [];
     Object.keys(D.profiles || {}).forEach(function (pk) {
       var dp = D.profiles[pk], fv = dp.fws.filter(function (f) { return fws.some(function (x) { return x.id === f; }); })[0];
-      if (fv) prof.push({ n: dp.title, ok: profAnswered(pk) >= dp.fields.length, k: "f-prof:" + fv });
+      if (fv) prof.push({ n: dp.title, ok: profAnswered(pk) >= dp.fields.length, k: (D.fwQuestions || {})[fv] ? "quest:" + fv : "f-prof:" + fv });
     });
     if (isAi && on("aiact")) prof.push({ n: "AI systems register", ok: S.aiSystems.length > 0, k: "ai-reg-path" });
     var pOpen = prof.filter(function (x) { return !x.ok; });
@@ -2993,6 +3083,12 @@
     var applied = steps[3].done || manual;
     steps.push({ t: "Review the gaps and plan actions", d: "In each framework view, check the result, assess directly what the questions could not decide, and create an action with an owner and a date for every gap.",
       done: applied && !noAct, info: gaps + " gap" + (gaps === 1 ? "" : "s") + ", " + noAct + " without an action" + (direct ? ", " + direct + " item" + (direct === 1 ? "" : "s") + " to assess directly" : ""), k: noAct ? (gfw === "iso42001" ? "ai-gap" : gfw === "c-none" ? "c-none" : "f-gap:" + gfw) : fws.length ? "f-direct:" + fws[0].id : isAi ? "ai-gap" : "c-none" });
+    var goal = (S.certGoal || {})[cat];
+    if (goal && CERT[cat]) {
+      var cs = certState(cat);
+      steps.push({ t: "Get ready for " + cs.std + " certification", d: "The auditor checks the management system itself (scope, policy, risk assessment, Statement of Applicability, internal audit, management review). The readiness check below shows what is still missing.",
+        done: cs.done, info: cs.ready + " of " + cs.rows.length + " management system items ready", k: "cert" });
+    }
     var rf = catFws(cat, true), rep = rf.filter(function (f) { return (S.reported || {})[f.id]; });
     steps.push({ t: "Produce the report", d: "Open the gap assessment report of each standard and framework: findings, evidence, owners and actions, ready to print or export.",
       done: rep.length === rf.length, info: rep.length + " of " + rf.length + " reports opened", k: "report:" + (rf.filter(function (f) { return !(S.reported || {})[f.id]; })[0] || rf[0]).id });
@@ -3007,7 +3103,8 @@
     var cat = curCat(), st = pathSteps(cat), done = st.filter(function (x) { return x.done || x.skip; }).length, cur = -1;
     st.forEach(function (x, i) { if (cur < 0 && !x.done && !x.skip) cur = i; });
     var all = cur < 0;
-    return '<details class="card pathcard"' + (all ? "" : " open") + '><summary><strong>Your path to a complete gap assessment</strong> <span class="small muted">' + done + ' of ' + st.length + ' steps done</span></summary>' +
+    var cg = CERT[cat] ? '<label class="check small certgoal"><input type="checkbox" id="certGoal"' + ((S.certGoal || {})[cat] ? " checked" : "") + '> Our goal is ' + esc(CERT[cat].std) + ' certification (adds a readiness check of clauses 4 to 10)</label>' : "";
+    return '<details class="card pathcard"' + (all ? "" : " open") + '><summary><strong>Your path to a complete gap assessment</strong> <span class="small muted">' + done + ' of ' + st.length + ' steps done</span></summary>' + cg +
       '<div class="bar" role="img" aria-label="' + done + ' of ' + st.length + ' steps done"><span class="b-ok" data-w="' + Math.round(done / st.length * 100) + '"></span></div>' +
       '<ol class="path">' + st.map(function (x, i) {
         var cls = x.done || x.skip ? "done" : i === cur ? "now" : "todo";

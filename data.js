@@ -30,11 +30,18 @@
  */
 
 window.GRC_DATA = {
-  version: "1.16.1",
+  version: "1.17.0",
   updated: "2026-12-05",
 
   /* Newest first. Shown to returning users when the reference data changes. */
   changelog: [
+    { version: "1.17.0", date: "2026-12-05", items: [
+      "Certification readiness: tick 'Our goal is ISO 27001 certification' (or ISO 42001) on the Dashboard path to add a step and a check of what the auditor looks for in clauses 4 to 10 (scope, policy, risk assessment, Statement of Applicability, internal audit, management review, corrective action), with status, evidence and how Stage 1 and Stage 2 work.",
+      "Answer once, reuse it now also in AI governance: ISO 27001 and EU AI Act answers are offered in the ISO 42001 questionnaire, and ISO 42001 answers in the EU AI Act questionnaire. Where an item asks for more than its source, a Yes is offered only as Partial.",
+      "Every question has an 'Example of a good answer': what a strong Yes, a Partial and a weak answer look like, built from the evidence the question asks for.",
+      "From a beginner test run: Describe your organisation now opens the questionnaire with its profile; ISO 27001 Controls and ISO 42001 have 'Create actions' for open gaps; a completed questionnaire shows the next step.",
+      "Tablets (below 1280 px) use the same Menu button as phones."
+    ] },
     { version: "1.16.1", date: "2026-12-05", items: [
       "Fixes from the independent check: menu groups stay together when the menu wraps, keyboard focus is kept after Esc, after / on phones and after a profile change, the phone menu button names itself to screen readers, Choose standards closes the phone menu, the Setup wizard button is hidden when Continue already opens it, banners are not printed, and texts point to the new Data page."
     ] },
