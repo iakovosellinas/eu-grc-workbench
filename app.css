@@ -386,3 +386,4 @@ dl.gloss dt.flash, dl.gloss dt.flash + dd { background: var(--tint); }
   .tgrp { border-left: 0; margin: .5rem 0 .1rem; padding: 0 .7rem; align-self: flex-start; }
 }
 .qex { margin: .2rem 0 .6rem; } .qex summary { cursor: pointer; color: var(--accent); font-weight: 600; } .qex p { margin: .35rem 0; }
+@media screen and (max-width: 720px) { .menucur { max-width: 9rem; } }

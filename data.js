@@ -30,11 +30,14 @@
  */
 
 window.GRC_DATA = {
-  version: "1.17.0",
+  version: "1.17.1",
   updated: "2026-12-05",
 
   /* Newest first. Shown to returning users when the reference data changes. */
   changelog: [
+    { version: "1.17.1", date: "2026-12-05", items: [
+      "Fixes from the independent check: EU AI Act answers count at most as Partial for ISO 42001; ISO 27001 answers no longer mark the ISO 42001 clauses as fully covered (they keep an AI-specific part to check); readiness needs evidence for every clause in a row; clearer readiness texts (risk owners accept residual risks, roles, operational control); ISO 42001 readiness counts Annex A decisions; ISO 27001 action titles show the clause number correctly; the Dashboard reuse count follows the AI systems register; the example answers cover Not applicable and registers or notifications."
+    ] },
     { version: "1.17.0", date: "2026-12-05", items: [
       "Certification readiness: tick 'Our goal is ISO 27001 certification' (or ISO 42001) on the Dashboard path to add a step and a check of what the auditor looks for in clauses 4 to 10 (scope, policy, risk assessment, Statement of Applicability, internal audit, management review, corrective action), with status, evidence and how Stage 1 and Stage 2 work.",
       "Answer once, reuse it now also in AI governance: ISO 27001 and EU AI Act answers are offered in the ISO 42001 questionnaire, and ISO 42001 answers in the EU AI Act questionnaire. Where an item asks for more than its source, a Yes is offered only as Partial.",
@@ -602,15 +605,15 @@ window.GRC_DATA = {
     ],
 
     iso42001: [
-      { id: "42-4", desc: "Know your context, including your role: AI provider, user or both.", ref: "Cl. 4", group: "Clauses", name: "Context of the organization (incl. AI roles of the organization)", type: "clause" },
-      { id: "42-5", desc: "Leadership commitment and an approved AI policy.", ref: "Cl. 5", group: "Clauses", name: "Leadership and AI policy", type: "clause" },
-      { id: "42-6.1.2", desc: "A repeatable way to find and rate risks from AI systems.", ref: "6.1.2", group: "Clauses", name: "AI risk assessment", type: "clause" },
-      { id: "42-6.1.3", desc: "Decide how AI risks are handled and record controls in the SoA.", ref: "6.1.3", group: "Clauses", name: "AI risk treatment (with statement of applicability)", type: "clause" },
-      { id: "42-6.1.4", desc: "Assess how AI systems may affect people and society.", ref: "6.1.4", group: "Clauses", name: "AI system impact assessment", type: "clause" },
-      { id: "42-7", desc: "Resources, skills, awareness, communication and documents for the AI programme.", ref: "Cl. 7", group: "Clauses", name: "Support (resources, competence, awareness, communication, documentation)", type: "clause" },
-      { id: "42-8", desc: "Run AI risk assessments, treatments and impact assessments as planned.", ref: "Cl. 8", group: "Clauses", name: "Operation (planning, risk assessment, risk treatment, impact assessment)", type: "clause" },
-      { id: "42-9", desc: "Monitor, audit and review how the AI programme performs.", ref: "Cl. 9", group: "Clauses", name: "Performance evaluation", type: "clause" },
-      { id: "42-10", desc: "Fix problems and keep improving the AI programme.", ref: "Cl. 10", group: "Clauses", name: "Improvement", type: "clause" },
+      { id: "42-4", desc: "Know your context, including your role: AI provider, user or both.", ref: "Cl. 4", group: "Clauses", name: "Context of the organization (incl. AI roles of the organization)", beyond: "The AI management system needs its own context, AI roles and scope; an ISO 27001 ISMS scope does not cover them.", type: "clause" },
+      { id: "42-5", desc: "Leadership commitment and an approved AI policy.", ref: "Cl. 5", group: "Clauses", name: "Leadership and AI policy", beyond: "Needs an AI policy and AI roles of its own, not only the information security policy.", type: "clause" },
+      { id: "42-6.1.2", desc: "A repeatable way to find and rate risks from AI systems.", ref: "6.1.2", group: "Clauses", name: "AI risk assessment", beyond: "AI risks include harm to individuals, groups and society, not only information security risks.", type: "clause" },
+      { id: "42-6.1.3", desc: "Decide how AI risks are handled and record controls in the SoA.", ref: "6.1.3", group: "Clauses", name: "AI risk treatment (with statement of applicability)", beyond: "Needs an AI risk treatment plan and an ISO 42001 Statement of Applicability.", type: "clause" },
+      { id: "42-6.1.4", desc: "Assess how AI systems may affect people and society.", ref: "6.1.4", group: "Clauses", name: "AI system impact assessment", beyond: "The AI system impact assessment has no ISO 27001 equivalent.", type: "clause" },
+      { id: "42-7", desc: "Resources, skills, awareness, communication and documents for the AI programme.", ref: "Cl. 7", group: "Clauses", name: "Support (resources, competence, awareness, communication, documentation)", beyond: "Competence and awareness must cover AI, and documents must cover the AI management system.", type: "clause" },
+      { id: "42-8", desc: "Run AI risk assessments, treatments and impact assessments as planned.", ref: "Cl. 8", group: "Clauses", name: "Operation (planning, risk assessment, risk treatment, impact assessment)", beyond: "AI risk assessments, treatments and impact assessments must be carried out, not only security ones.", type: "clause" },
+      { id: "42-9", desc: "Monitor, audit and review how the AI programme performs.", ref: "Cl. 9", group: "Clauses", name: "Performance evaluation", beyond: "Internal audit and management review must cover the AI management system.", type: "clause" },
+      { id: "42-10", desc: "Fix problems and keep improving the AI programme.", ref: "Cl. 10", group: "Clauses", name: "Improvement", beyond: "Nonconformities and improvement must cover the AI management system.", type: "clause" },
       { id: "A.2.2", desc: "A documented policy for developing or using AI.", ref: "A.2.2", group: "A.2 Policies related to AI", name: "AI policy" },
       { id: "A.2.3", beyond: "Check that the AI policy itself is aligned, not only the security policies.", desc: "Line up the AI policy with other company policies.", ref: "A.2.3", group: "A.2 Policies related to AI", name: "Alignment with other organizational policies" },
       { id: "A.2.4", desc: "Review the AI policy at planned intervals.", ref: "A.2.4", group: "A.2 Policies related to AI", name: "Review of the AI policy" },
