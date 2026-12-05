@@ -206,6 +206,8 @@
   /* Coverage calculated from the linked ISO 27001 controls (or ISO 42001 items for AI frameworks), ignoring a direct assessment. */
   function reqCalc(rid) {
     if (REQ[rid] && AIFW[REQ[rid].fw]) return calc42(rid);
+    /* ISO 42001 is its own management system: ISO 27001 never sets its status; related controls are shown as a hint only. */
+    if (REQ[rid] && REQ[rid].fw === "iso42001") return { v: "gap", none: true };
     if (!catOn("sec")) return { v: "gap", none: true, off: true };
     var ids = REV[rid] || [];
     if (!ids.length) return { v: "gap", none: true };
@@ -463,7 +465,7 @@
     if (empty && isAi) {
       h += '<div class="card fwnote"><strong>Start here.</strong> 1. List your AI systems in the <a href="#" data-goto="aisystems">AI systems register</a>: you get an indicative AI Act classification and the articles that apply to you. ' +
         '2. Set the status of each ISO 42001 control under <a href="#" data-goto="controls">Controls</a>, or answer the <a href="#" data-goto="questionnaire">questionnaire</a> (' + D.aiQuestions.length + ' questions); the EU AI Act and NIST AI RMF views build on it. ' +
-        'Items that rely on security controls take the ISO 27001 status until you set them. New here? See the <a href="#" data-goto="guide">Guide</a>. Or <button class="btn ghost small" id="loadDemo">load the demo company</button>.</div>';
+        'ISO 42001 is assessed on its own, independent of ISO 27001. New here? See the <a href="#" data-goto="guide">Guide</a>. Or <button class="btn ghost small" id="loadDemo">load the demo company</button>.</div>';
     } else if (empty) {
       h += '<div class="card fwnote"><strong>Start here.</strong> Set each ISO 27001 control status under <a href="#" data-goto="controls">Controls</a>; every framework view updates from it. ' +
         'New here? See the <a href="#" data-goto="guide">Guide</a>. Prefer plain-language questions? Use the <a href="#" data-goto="questionnaire">questionnaire</a> (' + D.questions.length + ' questions). Not sure which frameworks apply? Run the <button class="btn small" id="wizStart">setup wizard</button>. Already have a Statement of Applicability? Import it under <a href="#" data-goto="data">Data</a>. ' +
@@ -670,15 +672,15 @@
     var el = $("#view-controls"), items = D.requirements.iso42001, groups = [];
     items.forEach(function (c) { if (groups.indexOf(c.group) < 0) groups.push(c.group); });
     var h = '<div class="view-head"><div><h1>ISO/IEC 42001:2023 controls</h1>' +
-      '<p>The anchor list for AI governance. Set status and owner here; click a row for all details. ' + (catOn("sec") ? "Items that rely on security controls use the ISO 27001 status until you set them yourself, and say which AI-specific part to check." : "The Security category is off, so every item is assessed directly here.") + '</p></div>' +
+      '<p>The anchor list for AI governance. Set status and owner here; click a row for all details. ' + (catOn("sec") ? "ISO 42001 is assessed on its own: an AI management system needs its own policy, risk assessment, impact assessment, audit and review, independent of ISO 27001." : "The Security category is off, so every item is assessed directly here.") + '</p></div>' +
       '<div class="toolbar"><button class="btn ghost" id="aiActs">Create actions for open gaps</button><button class="btn ghost" id="aiSoa">ISO 42001 SoA (CSV)</button><button class="btn" id="aiAssess">Gap assessment report</button></div></div>' +
       '<div class="toolbar">' +
       '<input type="search" id="aQ" placeholder="Search number, name or owner" value="' + esc(acf.q) + '" aria-label="Search ISO 42001 controls">' +
       '<select id="aG" aria-label="Filter by group"><option value="">All groups</option>' + groups.map(function (g) { return '<option' + (acf.group === g ? " selected" : "") + '>' + esc(g) + '</option>'; }).join("") + '</select>' +
       '<select id="aS" aria-label="Filter by status"><option value="">Any status</option>' + ["covered", "partial", "gap", "na"].map(function (v) { return '<option value="' + v + '"' + (acf.status === v ? " selected" : "") + '>' + covWord("iso42001", v) + '</option>'; }).join("") + '</select>' +
-      '<select id="aX" aria-label="More filters"><option value="">No extra filter</option><option value="noowner"' + (acf.x === "noowner" ? " selected" : "") + '>Applicable, no owner</option><option value="direct"' + (acf.x === "direct" ? " selected" : "") + '>AI-specific part to check</option><option value="unset"' + (acf.x === "unset" ? " selected" : "") + '>Not assessed yet</option></select>' +
+      '<select id="aX" aria-label="More filters"><option value="">No extra filter</option><option value="noowner"' + (acf.x === "noowner" ? " selected" : "") + '>Applicable, no owner</option><option value="unset"' + (acf.x === "unset" ? " selected" : "") + '>Not assessed yet</option></select>' +
       ownerSelect("aO") + '</div>' + ownDatalist() +
-      '<div class="tablewrap"><table><thead><tr><th>Control</th><th>Name</th><th>Status</th><th class="hide-sm">Owner</th><th class="hide-sm">Uses ISO 27001</th></tr></thead><tbody id="aBody"></tbody></table></div>';
+      '<div class="tablewrap"><table><thead><tr><th>Control</th><th>Name</th><th>Status</th><th class="hide-sm">Owner</th></tr></thead><tbody id="aBody"></tbody></table></div>';
     el.innerHTML = h;
     ["aQ", "aG", "aS", "aX"].forEach(function (id) {
       $("#" + id, el).addEventListener(id === "aQ" ? "input" : "change", function () {
@@ -711,21 +713,21 @@
       if (acf.group && it.group !== acf.group) return;
       if (acf.status && cv.v !== acf.status) return;
       if (acf.x === "noowner" && (cv.v === "na" || o.owner)) return;
-      if (acf.x === "direct" && !(it.beyond && !cv.manual && secOn && (REV[it.id] || []).length)) return;
+      if (acf.x === "direct" && !(!cv.manual && secOn && sup.length)) return;
       if (acf.x === "unset" && cv.manual) return;
       if (!ownerMatch(o.owner)) return;
       if (q && ((it.ref || "") + " " + it.name + " " + (it.desc || "") + " " + (o.owner || "")).toLowerCase().indexOf(q) < 0) return;
       n++;
       if (it.group !== last) { h += '<tr class="grouprow"><td colspan="5">' + esc(it.group) + '</td></tr>'; last = it.group; }
       if (!catOn("sec")) sup = [];
-      var autoTxt = sup.length ? "Calculated: " + covWord("iso42001", reqCalc(it.id).v) : "Not assessed";
+      var autoTxt = "Not assessed";
       h += '<tr class="click" tabindex="0" data-req="' + esc(it.id) + '"><td class="id">' + esc(it.ref || it.id) + '</td><td>' + esc(it.name) + (it.desc ? '<div class="small muted">' + esc(it.desc) + '</div>' : "") + (o.gap && cv.v !== "covered" && cv.v !== "na" ? '<div class="gapline">Missing: ' + esc(gapShort(o.gap)) + '</div>' : "") + '</td>' +
         '<td><select class="inl inl-st s-' + cv.v + '" data-rid="' + esc(it.id) + '" aria-label="Status of ' + esc(it.ref) + '">' +
         '<option value=""' + (cv.manual ? "" : " selected") + '>' + esc(autoTxt) + '</option>' +
         ["covered", "partial", "gap", "na"].map(function (v) { return '<option value="' + v + '"' + (cv.manual && o.status === v ? " selected" : "") + '>' + covWord("iso42001", v) + '</option>'; }).join("") + '</select>' +
-        (it.beyond && !cv.manual && secOn && (REV[it.id] || []).length ? '<div class="beyond" title="' + esc(it.beyond) + '">+ AI-specific part to check</div>' : "") + '</td>' +
+        '</td>' +
         '<td class="hide-sm"><input class="inl inl-ow" data-rid="' + esc(it.id) + '" list="ownList" value="' + esc(o.owner || "") + '" placeholder="Owner" aria-label="Owner of ' + esc(it.ref) + '"></td>' +
-        '<td class="hide-sm"><div class="chips">' + sup.map(function (s2) { return '<button class="chip" data-ctl="' + esc(s2) + '">' + esc(label(ISO[s2])) + '</button>'; }).join("") + '</div></td></tr>';
+        '</tr>';
     });
     body.innerHTML = h || '<tr><td colspan="5" class="muted">No controls match the filters.</td></tr>';
   }
@@ -742,7 +744,7 @@
     var groups = [];
     D.iso27001.forEach(function (c) { if (groups.indexOf(c.group) < 0) groups.push(c.group); });
     var h = '<div class="view-head"><div><h1>ISO/IEC 27001:2022 controls</h1>' +
-      '<p>The anchor list for information security. Record status, owner and evidence once; DORA, NIS2, GDPR and CBC coverage is calculated from it, and so are the ISO 42001 items that rely on security controls. Click the number or name for details and mappings.</p></div><div class="toolbar"><button class="btn ghost" id="cActs">Create actions for controls not started</button></div></div>' +
+      '<p>The anchor list for information security. Record status, owner and evidence once; DORA, NIS2, GDPR and CBC coverage is calculated from it. ISO 42001 is assessed separately. Click the number or name for details and mappings.</p></div><div class="toolbar"><button class="btn ghost" id="cActs">Create actions for controls not started</button></div></div>' +
       '<div class="toolbar">' +
       '<input type="search" id="cQ" placeholder="Search number, name or owner" value="' + esc(cf.q) + '" aria-label="Search controls">' +
       '<select id="cG" aria-label="Filter by group"><option value="">All groups</option>' + groups.map(function (g) { return '<option' + (cf.group === g ? " selected" : "") + '>' + esc(g) + '</option>'; }).join("") + '</select>' +
@@ -1000,7 +1002,7 @@
   /* After a direct assessment: offer to update the supporting ISO controls (never automatic). */
   function suggestIso(rid, how) {
     var target = how === "covered" ? "impl" : "prog";
-    var cands = (REV[rid] || []).filter(function (c) { var st = ctlStatus(c); return st !== "na" && st !== "impl" && st !== target; });
+    var cands = (REQ[rid] && REQ[rid].fw === "iso42001" ? [] : REV[rid] || []).filter(function (c) { var st = ctlStatus(c); return st !== "na" && st !== "impl" && st !== target; });
     if (!cands.length) { closePanel(); render(current); return; }
     var R = REQ[rid];
     var h = '<p>You marked <strong>' + esc(FW[R.fw].short + " " + (R.item.ref || rid)) + '</strong> as ' + esc(COVTXT[how].toLowerCase()) + '. ' +
@@ -2278,7 +2280,7 @@
         '<li><strong>Information security &amp; resilience.</strong> Anchor: ISO 27001. Frameworks: DORA, DORA RTS, NIS2, NIS2 Implementing Regulation, GDPR, CBC directive. The questionnaire belongs here.</li>' +
         '<li><strong>AI governance.</strong> Anchor: ISO 42001. Frameworks: EU AI Act, NIST AI RMF and GDPR (the AI-relevant articles first). It also has the <em>AI systems</em> register and its own questionnaire.</li>' +
         '<li><strong>GDPR is one record in both categories.</strong> Whatever you set for a GDPR article in one category shows in the other.</li>' +
-        '<li><strong>The categories connect where they really overlap.</strong> ISO 42001 items that rely on security controls (logging, monitoring, suppliers, incidents) take their status from ISO 27001 until you set them yourself, and say which AI-specific part to check. Pure AI topics do not flow into DORA, NIS2 or CBC.</li>' +
+        '<li><strong>ISO 27001 and ISO 42001 are separate management systems</strong> (ISMS and AIMS) with their own scope, policy, risk assessment, audit and review, so neither sets the status of the other. The tool keeps them fully independent: no ISO 27001 status, answer or hint is used for ISO 42001.</li>' +
         '<li>Evidence, actions, risks, assets, reports and backups are shared by both categories. The Dashboard, Controls, Frameworks and Next steps show the category you are in.</li></ul>'],
       ["fill", "How filling in works", '<p>In the Security category ISO 27001 is the hub. Requirements of DORA, its RTS, NIS2, its Implementing Regulation, the GDPR and the CBC directive are linked to ISO 27001 controls where a control requires the same activity; the others are assessed directly. In the AI governance category ISO 42001 is the anchor you assess directly.</p><ul>' +
         '<li><strong>Change a control once</strong> and every linked requirement in every framework updates.</li>' +
@@ -2517,7 +2519,7 @@
   /* Items of the source questionnaire that require the same activity as item c of the target. */
   function qLinks(tKind, c, sKind) {
     if (tKind === "c27") return sKind === "fw" ? (D.map[c] || []) : [];
-    if (tKind === "c42") return sKind === "c27" ? (REV[c] || []).filter(function (x) { return ISO[x]; }) : sKind === "fw" ? (FWD42[c] || []) : [];
+    if (tKind === "c42") return sKind === "fw" ? (FWD42[c] || []) : [];   // ISO 27001 does not count for ISO 42001
     var R = REQ[c]; if (!R) return [];
     return AIFW[R.fw] ? (sKind === "c42" ? REV42[c] || [] : []) : (sKind === "c27" ? REV[c] || [] : []);
   }
@@ -2601,7 +2603,7 @@
     if (!can.length && !part.length) return "";
     var link = function (q) { return '<li><a href="#q-' + esc(q.id) + '" data-qjump="' + esc(q.id) + '">' + esc(q.text.slice(0, 110)) + (q.text.length > 110 ? "..." : "") + '</a></li>'; };
     return '<div class="card qreusecard"><p><strong>Reuse what you already answered.</strong> ' +
-      (QS.key === "iso42001" ? 'Your ISO 27001 and EU AI Act answers are linked to these ISO 42001 items where they require the same activity. An EU AI Act answer counts at most as Partial (it covers single systems, not the whole AI management system), and so does an ISO 27001 Yes where the item has an AI-specific part.' :
+      (QS.key === "iso42001" ? 'Your EU AI Act answers are linked to these ISO 42001 items where an item supports the article. They count at most as Partial: an AI Act duty covers single systems, not the whole AI management system. ISO 27001 answers are not used here: the AI management system is separate.' :
        AIFW[QS.key] ? 'Your ISO 42001 answers are linked to these requirements where an item supports them; where the requirement asks for more, a Yes counts only as Partial.' :
        QS.ctl ? 'Your answers in the framework questionnaires are linked to ISO 27001 controls where a control requires the same activity.' : 'Your ISO 27001 answers are linked to these requirements where a control requires the same activity; where the requirement asks for more than ISO, a Yes counts only as Partial.') + '</p>' +
       '<ul class="small qreusel"><li><strong>' + can.length + '</strong> unanswered question' + (can.length === 1 ? "" : "s") + ' can take an answer from another questionnaire.</li>' +
@@ -2934,7 +2936,6 @@
     var gapN = items.filter(function (it) { return reqCoverage(it.id).v === "gap"; }).length;
     if (gapN) out.push({ n: gapN, t: "ISO 42001 items not started or not assessed yet", k: "ai-gap" });
     var dir = catOn("sec") ? unset.filter(function (it) { return it.beyond && (REV[it.id] || []).length; }).length : 0;
-    if (dir) out.push({ n: dir, t: "ISO 42001 items rely on ISO 27001 only: confirm the AI-specific part", k: "ai-direct" });
     var no = items.filter(function (it) { return reqCoverage(it.id).v !== "na" && !(S.reqs[it.id] || {}).owner; }).length;
     if (no) out.push({ n: no, t: "applicable ISO 42001 items without an owner", k: "ai-noowner" });
     var noAct = [];
@@ -3042,7 +3043,7 @@
       '<li><strong>Stage 2:</strong> it checks on site or remotely that the management system and the controls work in practice, using your records as evidence.</li>' +
       '<li>Certification bodies usually expect the management system to have run for a few months, with at least one internal audit and one management review, before Stage 2. Ask your certification body.</li>' +
       '<li>A certificate normally runs for three years, with surveillance audits in between and a recertification audit at the end.</li>' +
-      '<li>' + (cat === "ai" ? "ISO 27001 and EU AI Act answers are offered in the ISO 42001 questionnaire, as Partial where the AI-specific part is missing." : "Work you already did for DORA, NIS2, GDPR or the CBC directive counts: the ISO 27001 questionnaire reuses those answers.") + '</li></ul></details></div>';
+      '<li>' + (cat === "ai" ? "EU AI Act answers are offered in the ISO 42001 questionnaire, as Partial. ISO 27001 does not count for ISO 42001: the AI management system is certified on its own." : "Work you already did for DORA, NIS2, GDPR or the CBC directive counts: the ISO 27001 questionnaire reuses those answers.") + '</li></ul></details></div>';
   }
   /* ---------- Guided path: the steps of a complete gap assessment, with what is done ---------- */
   function pathSteps(cat) {
