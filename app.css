@@ -342,3 +342,25 @@ input.inl-ow:hover, input.inl-ow:focus { border-color: var(--line); background: 
 dl.gloss dt { font-weight: 700; margin-top: .8rem; scroll-margin-top: 5rem; }
 dl.gloss dd { margin: .15rem 0 0; }
 dl.gloss dt.flash, dl.gloss dt.flash + dd { background: var(--tint); }
+/* Grouped menu and small-screen Menu button (1.16) */
+.topmenu { display: contents; }
+.menubtn { display: none; }
+.tgrp { align-self: center; font-size: .66rem; text-transform: uppercase; letter-spacing: .07em; color: #8f9bb0; padding: 0 .2rem 0 .7rem; margin-left: .35rem; border-left: 1px solid #2f4a70; white-space: nowrap; }
+@media screen and (max-width: 720px) {
+  .top { position: sticky; top: 0; gap: .5rem; padding: .55rem .9rem; max-height: 100vh; overflow-y: auto; }
+  .top .brand .sub { display: none; }
+  .menubtn { display: inline-flex; align-items: center; gap: .4rem; margin-left: auto; background: #1d3a63; color: #fff; border: 1px solid #3a5781; border-radius: 6px; padding: .4rem .7rem; font: inherit; cursor: pointer; }
+  .menubtn[aria-expanded="true"] { border-color: var(--gold); }
+  .menucur { color: var(--gold); font-weight: 600; max-width: 9rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .topmenu { display: none; width: 100%; }
+  .topmenu.open { display: flex; flex-direction: column; gap: .7rem; padding: .3rem 0 .6rem; }
+  .topmenu .search { order: 0; }
+  .tabs { flex-direction: column; flex-wrap: nowrap; overflow: visible; gap: .1rem; }
+  .tabs button { text-align: left; padding: .55rem .7rem; }
+  .tgrp { border-left: 0; margin: .5rem 0 .1rem; padding: 0 .7rem; }
+}
+@media screen and (min-width: 721px) { .tabs { flex-wrap: wrap; overflow: visible; row-gap: .25rem; } }
+.only-data .rep-card, .only-reports .data-card { display: none; }
+.grid.only-reports { grid-template-columns: 1fr; }
+@media screen and (max-width: 720px) { .top .brand { flex: 1 1 auto; min-width: 0; } .tgrp { align-self: flex-start; } }
+@media screen and (min-width: 721px) { .tabs button { padding: .45rem .55rem; } .tgrp { padding-left: .45rem; margin-left: .2rem; } }

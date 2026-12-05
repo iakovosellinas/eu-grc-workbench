@@ -412,7 +412,8 @@
   function go(view) {
     current = view;
     $all(".tabs button").forEach(function (b) {
-      if (b.dataset.view === view) b.setAttribute("aria-current", "page"); else b.removeAttribute("aria-current");
+      var navv = view === "report" || view === "assessment" ? "reports" : view;
+      if (b.dataset.view === navv) { b.setAttribute("aria-current", "page"); var mc = $("#menuCur"); if (mc) mc.textContent = b.textContent; } else b.removeAttribute("aria-current");
     });
     $all(".view").forEach(function (v) { v.hidden = v.id !== "view-" + view; });
     closePanel();
@@ -426,7 +427,7 @@
     if (aiNav) aiNav.hidden = curCat() !== "ai";
     if (view === "aisystems" && curCat() !== "ai") { go("dashboard"); return; }
     ({ aisystems: renderAiSystems, dashboard: renderDashboard, controls: renderControls, frameworks: renderFrameworks, evidence: renderEvidence, actions: renderActions,
-       risks: renderRisks, assets: renderAssets, reports: renderReports, report: renderReport, assessment: renderAssessment, questionnaire: renderQuestionnaire, guide: renderGuide, about: renderAbout }[view] || renderDashboard)();
+       risks: renderRisks, assets: renderAssets, reports: renderReports, data: function () { renderReports("data"); }, report: renderReport, assessment: renderAssessment, questionnaire: renderQuestionnaire, guide: renderGuide, about: renderAbout }[view] || renderDashboard)();
     $("#orgLabel").textContent = CAT[curCat()].short + ": " + catFws(curCat(), true).map(function (f) { return f.short; }).join(" · ");
     renderCatSwitch();
     renderBackupBanner();
@@ -456,7 +457,7 @@
     var h = '<div class="view-head"><div><h1>' + (S.org ? esc(S.org) : "Dashboard") + '</h1>' +
       '<p>' + (S.scope ? esc(S.scope) : (isAi ? "Status of ISO 42001 and coverage of the AI governance frameworks, based on what you record under Controls." : "Implementation status of ISO 27001 and coverage of each framework, based on what you record under Controls.")) + '</p>' +
       '<p class="small"><span class="catchip">' + esc(CAT[cat].name) + '</span></p></div>' +
-      '<div class="toolbar">' + (isAi ? '<button class="btn ghost" data-goto="aisystems">AI systems</button>' : "") + '<button class="btn ghost" data-goto="questionnaire">Questionnaire</button><button class="btn ghost" id="catPick2">Choose standards</button><button class="btn ghost" id="openWiz">Setup wizard</button><button class="btn ghost" id="editOrg">Organisation and scope</button></div></div>';
+      '<div class="toolbar">' + pathContinue() + '<button class="btn ghost" id="openWiz">Setup wizard</button><button class="btn ghost" id="editOrg">Organisation and scope</button></div></div>';
     h += pathCard();
     if (empty && isAi) {
       h += '<div class="card fwnote"><strong>Start here.</strong> 1. List your AI systems in the <a href="#" data-goto="aisystems">AI systems register</a>: you get an indicative AI Act classification and the articles that apply to you. ' +
@@ -464,7 +465,7 @@
         'Items that rely on security controls take the ISO 27001 status until you set them. New here? See the <a href="#" data-goto="guide">Guide</a>. Or <button class="btn ghost small" id="loadDemo">load the demo company</button>.</div>';
     } else if (empty) {
       h += '<div class="card fwnote"><strong>Start here.</strong> Set each ISO 27001 control status under <a href="#" data-goto="controls">Controls</a>; every framework view updates from it. ' +
-        'New here? See the <a href="#" data-goto="guide">Guide</a>. Prefer plain-language questions? Use the <a href="#" data-goto="questionnaire">questionnaire</a> (' + D.questions.length + ' questions). Not sure which frameworks apply? Run the <button class="btn small" id="wizStart">setup wizard</button>. Already have a Statement of Applicability? Import it under <a href="#" data-goto="reports">Reports &amp; data</a>. ' +
+        'New here? See the <a href="#" data-goto="guide">Guide</a>. Prefer plain-language questions? Use the <a href="#" data-goto="questionnaire">questionnaire</a> (' + D.questions.length + ' questions). Not sure which frameworks apply? Run the <button class="btn small" id="wizStart">setup wizard</button>. Already have a Statement of Applicability? Import it under <a href="#" data-goto="data">Data</a>. ' +
         'Or <button class="btn ghost small" id="loadDemo">load the demo company</button> to see a filled-in example.</div>';
     }
     if (isAi) {
@@ -545,7 +546,6 @@
     var d = $("#loadDemo", el); if (d) d.addEventListener("click", loadDemo);
     var w = $("#wizStart", el); if (w) w.addEventListener("click", openWizard);
     $("#openWiz", el).addEventListener("click", openWizard);
-    $("#catPick2", el).addEventListener("click", chooseStandards);
     var sg = $("#snGo", el); if (sg) sg.addEventListener("click", function () { takeSnapshot($("#snLbl", el).value.trim(), false); toast("Snapshot saved"); renderDashboard(); });
     $("#editOrg", el).addEventListener("click", editOrg);
   }
@@ -863,7 +863,8 @@
 
   /* ---------- Frameworks ---------- */
   var activeFw = "dora", ff = { cov: "" };
-  function profCard(pfr) {
+  function profCard(pfr, fwKey) {
+    var infoFw = fwKey || activeFw;
     var d = pfr.def, v = profVals(pfr.key), n = profAnswered(pfr.key), open = n < d.fields.length;
     return '<details class="card profcard"' + (open ? " open" : "") + '><summary><strong>' + esc(d.title) + '</strong> <span class="small muted">' + n + ' of ' + d.fields.length + ' answered' + (open ? " (unanswered questions exclude nothing)" : "") + '</span></summary>' +
       '<p class="small">' + esc(d.intro) + ' Not sure? Leave a question unanswered: nothing is excluded until you answer. <a href="#" data-gloss="profile">What is a profile?</a></p><div class="profgrid">' + d.fields.map(function (fl) {
@@ -871,7 +872,7 @@
         return '<div class="field pfield"><label><span>' + esc(fl.ask || fl.label) + (fl.ask ? ' <span class="small muted">(' + esc(fl.label) + ')</span>' : "") + '</span><select data-prof="' + esc(pfr.key) + '" data-pf="' + esc(fl.id) + '"><option value="">Not answered</option>' +
           fl.options.map(function (o) { return '<option value="' + esc(o[0]) + '"' + (v[fl.id] === o[0] ? " selected" : "") + '>' + esc(o[1]) + '</option>'; }).join("") + '</select></label>' +
           (fl.hint ? '<span class="small">' + esc(fl.hint) + (fl.gloss ? ' <a href="#" data-gloss="' + esc(fl.gloss) + '">What is this?</a>' : "") + '</span><details class="small muted"><summary>Legal detail</summary>' + esc(fl.help) + '</details>' : '<span class="small muted">' + esc(fl.help) + '</span>') + '</div>';
-      }).join("") + '</div>' + ((D.infoOnly || {})[activeFw] ? '<p class="small muted">' + esc(D.infoOnly[activeFw]) + '</p>' : "") + '</details>';
+      }).join("") + '</div>' + ((D.infoOnly || {})[infoFw] ? '<p class="small muted">' + esc(D.infoOnly[infoFw]) + '</p>' : "") + '</details>';
   }
   function renderFrameworks() {
     var el = $("#view-frameworks"), cat = curCat();
@@ -1334,11 +1335,13 @@
     });
     download("mapping-" + D.version + ".csv", csv(rows));
   }
-  function renderReports() {
-    var el = $("#view-reports");
-    var h = '<div class="view-head"><div><h1>Reports and data</h1><p>Exports open in Excel. Everything you enter lives only in this browser, so keep a backup.</p></div></div>' +
-      '<div class="grid g2">' +
-      '<div class="card"><h2>Reports</h2><p class="small muted">CSV files with a UTF-8 marker so Greek and accented text opens correctly in Excel.</p><div class="toolbar">' +
+  function renderReports(mode) {
+    /* One builder, two pages: Reports (exports) and Data (import, backup, projects). The other page is emptied so ids stay unique. */
+    var isData = mode === "data" || (typeof mode !== "string" && current === "data"), el = $(isData ? "#view-data" : "#view-reports");
+    $(isData ? "#view-reports" : "#view-data").innerHTML = "";
+    var h = '<div class="view-head"><div><h1>' + (isData ? "Data, backup and projects" : "Reports") + '</h1><p>' + (isData ? "Everything you enter lives only in this browser, so keep a backup. Import statuses, manage projects or start over here." : "Exports open in Excel; reports print to PDF or save as Word. Backup and import are under <a href=\"#\" data-goto=\"data\">Data</a>.") + '</p></div></div>' +
+      '<div class="grid g2' + (isData ? " only-data" : " only-reports") + '">' +
+      '<div class="card rep-card"><h2>Reports</h2><p class="small muted">CSV files with a UTF-8 marker so Greek and accented text opens correctly in Excel.</p><div class="toolbar">' +
       '<button class="btn" id="xXlsx">Excel workbook (.xlsx), all in one</button><button class="btn" id="xBoard">Board report (print / PDF)</button>' +
       '<button class="btn ghost" id="xRisk">Risk register</button><button class="btn ghost" id="xEv">Evidence register</button><button class="btn ghost" id="xAct">Actions</button><button class="btn ghost" id="xMap">Full mapping table</button></div>' +
       catList().map(function (c) {
@@ -1347,28 +1350,28 @@
           '<p class="small">Gap assessment report (print / PDF, Word):</p><div class="toolbar">' + fws.map(function (f) { return '<button class="btn small" data-assess="' + f.id + '">' + esc(f.short) + '</button>'; }).join("") + '</div>' +
           '<p class="small">Gap report (CSV):</p><div class="toolbar">' + fws.filter(function (f) { return f.id !== "iso27001"; }).map(function (f) { return '<button class="btn ghost small" data-gap="' + f.id + '">' + esc(f.short) + '</button>'; }).join("") + '</div>';
       }).join("") + '</div>' +
-      '<div class="card"><h2>Import ISO 27001 statuses from Excel</h2>' + (catOn("sec") ? "" : '<p class="small fwnote">The Security category is off in this project. Imported ISO 27001 statuses are kept and used when you turn it on.</p>') + '<p class="small">For ISO 27001 only. Bring in an existing Statement of Applicability or gap analysis saved as CSV. The first column should hold the ISO 27001 control number (e.g. A.5.1 or 5.1); columns named Status, Applicable, Justification, Owner, Evidence and Last reviewed are picked up when present. The SoA export from this tool can be imported back.</p>' +
+      '<div class="card data-card"><h2>Import ISO 27001 statuses from Excel</h2>' + (catOn("sec") ? "" : '<p class="small fwnote">The Security category is off in this project. Imported ISO 27001 statuses are kept and used when you turn it on.</p>') + '<p class="small">For ISO 27001 only. Bring in an existing Statement of Applicability or gap analysis saved as CSV. The first column should hold the ISO 27001 control number (e.g. A.5.1 or 5.1); columns named Status, Applicable, Justification, Owner, Evidence and Last reviewed are picked up when present. The SoA export from this tool can be imported back.</p>' +
       '<div class="toolbar"><label class="btn ghost" for="iCsv">Choose CSV file</label><input type="file" id="iCsv" accept=".csv,text/csv" hidden></div></div>' +
-      '<div class="card"><h2>Import ISO 42001 statuses from Excel</h2>' + (catOn("ai") ? "" : '<p class="small fwnote">The AI governance category is off in this project. Imported ISO 42001 statuses are kept and used when you turn it on.</p>') + '<p class="small">For ISO 42001 only. Bring in an existing ISO 42001 Statement of Applicability or gap analysis saved as CSV. The first column should hold the clause or Annex A control number (e.g. 6.1.2, Cl. 9 or A.6.2.4); columns named Name, Status, Applicable, Justification, Owner, Evidence and Last reviewed are picked up when present. The ISO 42001 SoA export from this tool can be imported back. You see a preview before anything changes.</p>' +
+      '<div class="card data-card"><h2>Import ISO 42001 statuses from Excel</h2>' + (catOn("ai") ? "" : '<p class="small fwnote">The AI governance category is off in this project. Imported ISO 42001 statuses are kept and used when you turn it on.</p>') + '<p class="small">For ISO 42001 only. Bring in an existing ISO 42001 Statement of Applicability or gap analysis saved as CSV. The first column should hold the clause or Annex A control number (e.g. 6.1.2, Cl. 9 or A.6.2.4); columns named Name, Status, Applicable, Justification, Owner, Evidence and Last reviewed are picked up when present. The ISO 42001 SoA export from this tool can be imported back. You see a preview before anything changes.</p>' +
       '<div class="toolbar"><label class="btn ghost" for="iCsv42">Choose CSV file</label><input type="file" id="iCsv42" accept=".csv,text/csv" hidden></div></div>' +
-      '<div class="card"><h2>Backup and restore</h2><p class="small">Your data lives only in this browser. The full backup holds every project: statuses, findings, questionnaires, evidence, actions, risks, assets, AI systems, KPIs and progress snapshots. It does not include loaded standard texts.</p><div class="toolbar">' +
+      '<div class="card data-card"><h2>Backup and restore</h2><p class="small">Your data lives only in this browser. The full backup holds every project: statuses, findings, questionnaires, evidence, actions, risks, assets, AI systems, KPIs and progress snapshots. It does not include loaded standard texts.</p><div class="toolbar">' +
       '<button class="btn" id="xFull">Download full backup (all projects)</button><button class="btn ghost" id="xBackup">This project only</button><label class="btn ghost" for="iBackup">Restore from backup</label><input type="file" id="iBackup" accept="application/json,.json" hidden></div>' +
       '<p class="small muted">' + (META.lastBackup ? "Last backup: " + esc(META.lastBackup.slice(0, 10)) + ". " : "No backup yet. ") + (S.savedAt ? "Last restore or demo load: " + esc(S.savedAt) : "") + '</p>' +
       '<h3>Auto-save to a file</h3><p class="small" id="autoStatus">' + esc(autoStatusText()) + '</p>' +
       (autoSupported() ? '<div class="toolbar">' + (AUTO.state === "off" ? '<button class="btn ghost" id="xAutoOn">Turn on auto-save</button>' : "") + (AUTO.state === "paused" ? '<button class="btn" id="xAutoRes">Resume auto-save</button>' : "") + (AUTO.state !== "off" ? '<button class="btn ghost" id="xAutoOff">Turn off</button>' : "") + '</div>' +
         '<p class="small muted">Choose a file, for example in a folder synced to OneDrive or similar. Every change is then written to it. After the browser restarts it asks once for permission again.</p>' : "") + '</div>' +
-      '<div class="card"><h2>Your licensed standard texts (optional)</h2><p class="small">If you hold a licence for ISO 27001 or ISO 42001, you can load the control texts from your own JSON file to see them next to each control. ' +
+      '<div class="card data-card"><h2>Your licensed standard texts (optional)</h2><p class="small">If you hold a licence for ISO 27001 or ISO 42001, you can load the control texts from your own JSON file to see them next to each control. ' +
       'They stay in this browser only and are never part of exports or the public tool. Format: <code>{"A.5.1": "text", "A.5.2": "text"}</code>. Keys can also be requirement ids such as <code>DORA-9</code>.</p>' +
       '<div class="toolbar"><label class="btn ghost" for="iTexts">Load texts file</label><input type="file" id="iTexts" accept="application/json,.json" hidden>' +
       '<button class="btn danger" id="xTexts">Remove loaded texts</button></div><p class="small muted">' + Object.keys(TX).length + ' texts loaded.</p></div>' +
-      '<div class="card" id="projCard"><h2>Projects</h2><p class="small">Keep separate workspaces, for example one per organisation or per certification scope. Each has its own frameworks, controls, risks and assets. Switch with the selector at the top.</p>' +
+      '<div class="card data-card" id="projCard"><h2>Projects</h2><p class="small">Keep separate workspaces, for example one per organisation or per certification scope. Each has its own frameworks, controls, risks and assets. Switch with the selector at the top.</p>' +
       '<ul class="maplist">' + META.projects.map(function (p) {
         var pe = (p.id === META.active ? S : load(pKey(p.id), null) || {}).enabled || {};
         var pc = D.categories.filter(function (c) { return pe[c.hub] !== false; }).map(function (c) { return c.short; }).join(" · ");
         return '<li><strong>' + esc(p.name) + '</strong> <span class="small muted">' + esc(pc) + '</span>' + (p.id === META.active ? ' <span class="pill s-impl">open</span>' : ' <button class="btn ghost small" data-popen="' + esc(p.id) + '">Open</button>') +
           ' <button class="btn ghost small" data-pren="' + esc(p.id) + '">Rename</button>' + (META.projects.length > 1 ? ' <button class="btn danger small" data-pdel="' + esc(p.id) + '">Delete</button>' : "") + '</li>';
       }).join("") + '</ul><div class="toolbar"><input type="text" id="pNew" placeholder="New project name" aria-label="New project name"><button class="btn" id="pAdd">Add project</button><button class="btn ghost" id="pDup">Duplicate current</button></div></div>' +
-      '<div class="card"><h2>Start over</h2><p class="small">Load a fictional demo company to explore the tool, or clear everything.</p><div class="toolbar">' +
+      '<div class="card data-card"><h2>Start over</h2><p class="small">Load a fictional demo company to explore the tool, or clear everything.</p><div class="toolbar">' +
       '<button class="btn ghost" id="xDemo">Load demo company</button><button class="btn danger" id="xReset">Clear all my data</button></div></div>' +
       '</div>';
     el.innerHTML = h;
@@ -1496,7 +1499,7 @@
 
   /* ---------- Demo data (fictional company) ---------- */
   function loadDemo() {
-    if (hasData() && !confirm("Replace the data of this project with the demo company? Tip: create a separate project for the demo under Reports & data.")) return;
+    if (hasData() && !confirm("Replace the data of this project with the demo company? Tip: create a separate project for the demo under Data, backup and projects.")) return;
     var n = blank();
     n.org = "Demo: Aegean Pay Ltd (fictional)";
     n.snapshots = [
@@ -1576,7 +1579,7 @@
       '<li><strong>One anchor per category.</strong> ISO 27001 clauses 4-10 and the 93 Annex A controls for security; ISO 42001 clauses and Annex A controls for AI governance. Each links to the requirements it supports in the other frameworks.</li>' +
       '<li><strong>AI systems register.</strong> Gives each AI system an indicative EU AI Act classification (prohibited, high-risk, transparency, minimal, general-purpose AI model) and shows which articles apply and from when. It is a structured first view, not legal advice.</li>' +
       '<li><strong>Calculated coverage.</strong> A requirement is covered when all linked, applicable ISO items are implemented, partial when some are started, a gap when none are. Requirements with no ISO 27001 equivalent (for example AI impact assessment in ISO 42001) need a direct assessment.</li>' +
-      '<li><strong>Your data stays here.</strong> No server, no account, no tracking. Data is stored in this browser; use Reports &amp; data to back it up or move it.</li>' +
+      '<li><strong>Your data stays here.</strong> No server, no account, no tracking. Data is stored in this browser; use Data to back it up or move it.</li>' +
       '<li><strong>Shared evidence and actions.</strong> Evidence recorded once appears on every linked control and requirement; actions carry owners and due dates; reviews come due on a set cycle.</li>' +
       '<li><strong>Exports.</strong> Statements of Applicability (ISO 27001 and ISO 42001), gap reports, evidence register, actions, risk register, the full mapping table and a one-page board report.</li></ul>' +
       '<p>New here? Read the <a href="#" data-goto="guide">Guide</a>.</p>' +
@@ -2226,7 +2229,7 @@
         '<li><strong>Follow the path.</strong> The card <em>Your path to a complete gap assessment</em> on the Dashboard shows each step, what is done and what to do now. Unknown term? See the <a href="#" data-gloss="">Glossary</a>.</li>' +
         '<li><strong>Create a project</strong> for each organisation or certification scope: open the <em>Project</em> selector at the top right and choose <em>+ New project</em>. You can start empty or with the demo company. <em>Manage projects</em> in the same list renames, duplicates or deletes them.</li>' +
         '<li><strong>Choose what the project covers.</strong> Run the setup wizard (Dashboard) or press <em>Choose standards</em> at the top. Pick one or both categories, <em>Information security &amp; resilience</em> and <em>AI governance</em>, and the frameworks inside each. You can change this at any time; data of a category you switch off is kept.</li>' +
-        '<li><strong>Fill in the anchor list of the category</strong> under Controls: ISO 27001 for Security (or answer the <a href="#" data-goto="questionnaire">questionnaire</a>, ' + D.questions.length + ' plain-language questions), ISO 42001 for AI governance. Already have a Statement of Applicability? Import it from Reports &amp; data.</li>' +
+        '<li><strong>Fill in the anchor list of the category</strong> under Controls: ISO 27001 for Security (or answer the <a href="#" data-goto="questionnaire">questionnaire</a>, ' + D.questions.length + ' plain-language questions), ISO 42001 for AI governance. Already have a Statement of Applicability? Import it from Reports.</li>' +
         '<li><strong>Look at each framework</strong> (Frameworks). Coverage is calculated for you. Assess directly what ISO 27001 does not cover, such as the DORA register of information.</li>' +
         '<li><strong>Record evidence and actions</strong>, then add risks and assets.</li>' +
         '<li><strong>Report</strong>: gap assessment reports per framework, the board report, the Statement of Applicability and the registers. See <a href="#" data-sec="g-reports">What each report contains</a>.</li></ol>'],
@@ -2311,7 +2314,7 @@
         '<li><strong>Assess what ISO 27001 does not cover.</strong> Open the requirements marked <em>+ regulatory specifics</em> or <em>no ISO 27001 link</em> and set your own assessment (for DORA, for example: register of information, incident reporting deadlines, TLPT).</li>' +
         '<li><strong>Write the findings.</strong> In each open control or requirement, fill in <em>Gap / finding</em> (what is missing or not working) and <em>Recommendation</em> (what should be done). Where you leave them empty the report generates them from your data and marks them <span class="auto">auto</span>.</li>' +
         '<li><strong>Plan the remediation.</strong> Use <em>Create actions for open gaps</em> in the framework view, then set owners and due dates.</li>' +
-        '<li><strong>Produce the report.</strong> Frameworks, <em>Gap assessment report</em> (or Reports &amp; data). Add <em>Prepared by</em>, decide whether covered items appear in the detail, then print or save as PDF, or download it as Word (.docx) to edit before sending. The Excel workbook holds everything in one file.</li>' +
+        '<li><strong>Produce the report.</strong> Frameworks, <em>Gap assessment report</em> (or Reports). Add <em>Prepared by</em>, decide whether covered items appear in the detail, then print or save as PDF, or download it as Word (.docx) to edit before sending. The Excel workbook holds everything in one file.</li>' +
         '<li><strong>Review before sharing.</strong> Read every <span class="auto">auto</span> text, check evidence, and remember that the report reflects what was recorded: it is a self-assessment, not an audit opinion.</li></ol>'],
       ["evidence", "Evidence and reviews", '<ul>' +
         '<li>Record each document or record once (Evidence) and link it to controls or requirements. It then shows on every linked item, and on the requirements of other frameworks that share the same ISO controls.</li>' +
@@ -2324,24 +2327,24 @@
         '<li>Assets carry confidentiality, integrity and availability ratings and a flag for supporting a critical or important function under DORA.</li></ul>'],
       ["reports", "What each report contains", '<p>All reports use the data of the open project and only its active frameworks. PDF reports open in the tool and print or save as PDF; CSV files open in Excel. Every export ends with a licensing notice row.</p>' +
         '<div class="tablewrap"><table><thead><tr><th>Report</th><th>Where</th><th>What it contains</th><th>Use it for</th></tr></thead><tbody>' +
-        '<tr><td><strong>Excel workbook</strong><br><span class="small muted">.xlsx, all in one</span></td><td>Reports &amp; data</td><td>Sheets: summary with scores (and the previous snapshot), Statement of Applicability for ISO 27001 and ISO 42001, gap assessment for every active framework, actions, risks, evidence, questionnaire answers (Security and AI governance), the AI systems register, notice. Header row frozen and filtered.</td><td>Working copy for consultants and compliance teams; sharing with people who use Excel.</td></tr>' +
-        '<tr><td><strong>Gap assessment report</strong><br><span class="small muted">PDF, Word (.docx) and CSV, per framework</span></td><td>Frameworks; Reports &amp; data</td><td>1. Executive summary: score, counts of covered, partial and gap, open actions, weakest area. 2. Coverage by area (chapter, theme or clause group). 3. Key findings: up to 8, gaps first, each with gap and recommendation. 4. Detailed assessment: reference, requirement, status, gap / finding, recommendation, evidence, owner and target date. 5. Remediation plan: open actions with owner, due date, status and overdue flag. 6. Method and limitations.<br>CSV columns: framework, reference, requirement, area, status, assessed directly, gap / finding, recommendation, written or auto, owner, target date, evidence, supporting ISO 27001 items with status, beyond ISO 27001.</td><td>Gap assessments, readiness reviews, advisory deliverables, audit preparation.</td></tr>' +
-        '<tr><td><strong>Board report</strong><br><span class="small muted">PDF</span></td><td>Reports &amp; data</td><td>Coverage and score for every active framework; main gaps and partial items, balanced across frameworks; top open risks with score, owner and treatment date; attention points: overdue actions, overdue reviews, KPIs off target.</td><td>Management body, board or steering committee updates.</td></tr>' +
-        '<tr><td><strong>Statement of Applicability (ISO 27001)</strong><br><span class="small muted">CSV</span></td><td>Reports &amp; data</td><td>Every clause and Annex A control: number, title, applicable, justification, implementation status, owner, evidence, last reviewed.</td><td>Certification, surveillance audits; can be imported back.</td></tr>' +
-        '<tr><td><strong>ISO 42001 SoA</strong><br><span class="small muted">CSV</span></td><td>Reports &amp; data</td><td>Every Annex A control of ISO 42001 with the same columns as the ISO 27001 SoA.</td><td>AI management system certification.</td></tr>' +
-        '<tr><td><strong>Gap report</strong><br><span class="small muted">CSV, per framework</span></td><td>Frameworks; Reports &amp; data</td><td>Each requirement: reference, name, coverage, assessed directly, supporting ISO 27001 items (ISO 42001 items for the EU AI Act and NIST AI RMF) and their status, gap / finding, recommendation, notes, obligations beyond the anchor standard.</td><td>Working list in Excel; quick status for one regulation.</td></tr>' +
-        '<tr><td><strong>Evidence register</strong><br><span class="small muted">CSV</span></td><td>Reports &amp; data</td><td>Evidence title, location, owner, last and next review, the controls and requirements it supports.</td><td>Audit evidence requests; review planning.</td></tr>' +
-        '<tr><td><strong>Actions</strong><br><span class="small muted">CSV</span></td><td>Reports &amp; data</td><td>Action, what it is for, owner, due date, status, created and closed dates, notes.</td><td>Remediation tracking.</td></tr>' +
-        '<tr><td><strong>Risk register</strong><br><span class="small muted">CSV</span></td><td>Reports &amp; data</td><td>Risk, threat, asset, AI system, likelihood, impact, score and level, treatment, treating controls, owner, due date, status.</td><td>Risk committee; ISO 27001 clause 6 and 8 evidence.</td></tr>' +
-        '<tr><td><strong>Full mapping table</strong><br><span class="small muted">CSV</span></td><td>Reports &amp; data</td><td>Every link between an ISO 27001 control, or an ISO 42001 item, and a requirement of the active frameworks.</td><td>Explaining or checking how frameworks connect.</td></tr>' +
+        '<tr><td><strong>Excel workbook</strong><br><span class="small muted">.xlsx, all in one</span></td><td>Reports</td><td>Sheets: summary with scores (and the previous snapshot), Statement of Applicability for ISO 27001 and ISO 42001, gap assessment for every active framework, actions, risks, evidence, questionnaire answers (Security and AI governance), the AI systems register, notice. Header row frozen and filtered.</td><td>Working copy for consultants and compliance teams; sharing with people who use Excel.</td></tr>' +
+        '<tr><td><strong>Gap assessment report</strong><br><span class="small muted">PDF, Word (.docx) and CSV, per framework</span></td><td>Frameworks; Reports</td><td>1. Executive summary: score, counts of covered, partial and gap, open actions, weakest area. 2. Coverage by area (chapter, theme or clause group). 3. Key findings: up to 8, gaps first, each with gap and recommendation. 4. Detailed assessment: reference, requirement, status, gap / finding, recommendation, evidence, owner and target date. 5. Remediation plan: open actions with owner, due date, status and overdue flag. 6. Method and limitations.<br>CSV columns: framework, reference, requirement, area, status, assessed directly, gap / finding, recommendation, written or auto, owner, target date, evidence, supporting ISO 27001 items with status, beyond ISO 27001.</td><td>Gap assessments, readiness reviews, advisory deliverables, audit preparation.</td></tr>' +
+        '<tr><td><strong>Board report</strong><br><span class="small muted">PDF</span></td><td>Reports</td><td>Coverage and score for every active framework; main gaps and partial items, balanced across frameworks; top open risks with score, owner and treatment date; attention points: overdue actions, overdue reviews, KPIs off target.</td><td>Management body, board or steering committee updates.</td></tr>' +
+        '<tr><td><strong>Statement of Applicability (ISO 27001)</strong><br><span class="small muted">CSV</span></td><td>Reports</td><td>Every clause and Annex A control: number, title, applicable, justification, implementation status, owner, evidence, last reviewed.</td><td>Certification, surveillance audits; can be imported back.</td></tr>' +
+        '<tr><td><strong>ISO 42001 SoA</strong><br><span class="small muted">CSV</span></td><td>Reports</td><td>Every Annex A control of ISO 42001 with the same columns as the ISO 27001 SoA.</td><td>AI management system certification.</td></tr>' +
+        '<tr><td><strong>Gap report</strong><br><span class="small muted">CSV, per framework</span></td><td>Frameworks; Reports</td><td>Each requirement: reference, name, coverage, assessed directly, supporting ISO 27001 items (ISO 42001 items for the EU AI Act and NIST AI RMF) and their status, gap / finding, recommendation, notes, obligations beyond the anchor standard.</td><td>Working list in Excel; quick status for one regulation.</td></tr>' +
+        '<tr><td><strong>Evidence register</strong><br><span class="small muted">CSV</span></td><td>Reports</td><td>Evidence title, location, owner, last and next review, the controls and requirements it supports.</td><td>Audit evidence requests; review planning.</td></tr>' +
+        '<tr><td><strong>Actions</strong><br><span class="small muted">CSV</span></td><td>Reports</td><td>Action, what it is for, owner, due date, status, created and closed dates, notes.</td><td>Remediation tracking.</td></tr>' +
+        '<tr><td><strong>Risk register</strong><br><span class="small muted">CSV</span></td><td>Reports</td><td>Risk, threat, asset, AI system, likelihood, impact, score and level, treatment, treating controls, owner, due date, status.</td><td>Risk committee; ISO 27001 clause 6 and 8 evidence.</td></tr>' +
+        '<tr><td><strong>Full mapping table</strong><br><span class="small muted">CSV</span></td><td>Reports</td><td>Every link between an ISO 27001 control, or an ISO 42001 item, and a requirement of the active frameworks.</td><td>Explaining or checking how frameworks connect.</td></tr>' +
         '<tr><td><strong>Questionnaire answers</strong><br><span class="small muted">CSV</span></td><td>Questionnaire</td><td>Area, question, answer, notes, the ISO 27001 (or ISO 42001) items covered, date answered.</td><td>Workshop record.</td></tr>' +
-        '<tr><td><strong>AI systems register</strong><br><span class="small muted">CSV</span></td><td>AI systems; Reports &amp; data</td><td>Each AI system or model: purpose, type, role, status, owner, supplier, indicative classification, key date, AI Act articles that apply, impact assessment status and dates, personal data, notes.</td><td>AI inventory for management, auditors and the DPO; first view of AI Act obligations.</td></tr>' +
-        '<tr><td><strong>Backup</strong><br><span class="small muted">JSON</span></td><td>Reports &amp; data</td><td>Full backup: every project. Single backup: the open project. Statuses, findings, questionnaires, evidence, actions, risks, assets, AI systems, KPIs, snapshots. Not the licensed texts.</td><td>Moving to another device; keeping a copy.</td></tr>' +
+        '<tr><td><strong>AI systems register</strong><br><span class="small muted">CSV</span></td><td>AI systems; Reports</td><td>Each AI system or model: purpose, type, role, status, owner, supplier, indicative classification, key date, AI Act articles that apply, impact assessment status and dates, personal data, notes.</td><td>AI inventory for management, auditors and the DPO; first view of AI Act obligations.</td></tr>' +
+        '<tr><td><strong>Backup</strong><br><span class="small muted">JSON</span></td><td>Data</td><td>Full backup: every project. Single backup: the open project. Statuses, findings, questionnaires, evidence, actions, risks, assets, AI systems, KPIs, snapshots. Not the licensed texts.</td><td>Moving to another device; keeping a copy.</td></tr>' +
         '</tbody></table></div>' +
         '<h3>Import from Excel</h3><p>Save your sheet as CSV. First column: the ISO 27001 control number (A.5.1 or 5.1). Optional columns, recognised by their headers: <em>Status</em> (Implemented, In progress, Not started, Not applicable), <em>Applicable</em> (Yes/No), <em>Justification</em>, <em>Owner</em>, <em>Evidence</em>, <em>Last reviewed</em> (YYYY-MM-DD). Commas or semicolons both work. You see a preview before anything changes; empty cells keep the current value. The SoA exported by this tool can be imported back.</p><p>ISO 42001 has its own import on the Reports page: first column the clause or Annex A number (6.1.2, Cl. 9 or A.6.2.4). Keep a Name column: ISO 42001 shares numbers with ISO 27001 and, for 6.1.2 to 6.1.4, between its clauses and Annex A, so the name decides; rows whose name fits neither are skipped, not guessed. Sub-clause rows such as 9.1, 9.2 and 9.3 count towards their clause, and the weakest status is used. A file that looks like the other standard is refused, so one SoA never overwrites the other.</p>'],
       ["data", "Your data, projects and backups", '<ul>' +
         '<li>Everything is stored in this browser on this device. Nothing is sent to a server; the page cannot make network calls.</li>' +
-        '<li>Another browser, another device or clearing browser data means an empty workbench. <strong>Download a full backup</strong> (all projects) from Reports &amp; data regularly and restore it wherever you need it. A reminder appears when the last backup is older than 14 days.</li>' +
+        '<li>Another browser, another device or clearing browser data means an empty workbench. <strong>Download a full backup</strong> (all projects) from Data regularly and restore it wherever you need it. A reminder appears when the last backup is older than 14 days.</li>' +
         '<li><strong>Auto-save to a file</strong> (Chrome and Edge on a computer): choose a file once, for example in a synced folder, and every change is written to it. After a browser restart, press <em>Resume auto-save</em> once.</li>' +
         '<li>Each project is a separate workspace with its own frameworks and data. Switch, create or manage projects with the <em>Project</em> selector at the top right.</li>' +
         '<li>Licensed standard texts you load yourself stay in this browser and are never exported.</li></ul>'],
@@ -2350,7 +2353,7 @@
         '<li><strong>ISO/IEC standards are copyrighted</strong> by ISO and IEC. This tool shows only clause and control numbers with their official short titles, used to identify them. It contains no control text, guidance or other content of the standards. Buy the standards from ISO or your national standards body (in Cyprus: CYS).</li>' +
         '<li>The one-line summaries under each control are <strong>our own plain-language descriptions</strong>, written from general practice. They are not the wording of the standards and do not replace them.</li>' +
         '<li>EU acts are cited by article number and official heading from EUR-Lex; notes are our own words. CBC entries are English summaries, not an official translation.</li>' +
-        '<li>Please do not add copyrighted text to shared copies, exports or forks of this tool. If you hold a licence, load the texts locally (Reports &amp; data).</li>' +
+        '<li>Please do not add copyrighted text to shared copies, exports or forks of this tool. If you hold a licence, load the texts locally (Data).</li>' +
         '<li><strong>Code:</strong> GNU AGPL-3.0. Changed versions that are shared or offered online must publish their source under the same licence and keep the attribution "EU GRC Workbench by Iakovos Ellinas".</li>' +
         '<li><strong>Mapping data, summaries and descriptions:</strong> CC BY-NC-SA 4.0. Free to use for your own organisation (also inside a company), study and research, with credit. Selling it, putting it in a paid product or using it for paid services to third parties, such as consulting or audit engagements, needs written permission from the author.</li>' +
         '<li>Mappings are professional judgement at article level. A link means the control contributes evidence, not that it satisfies the requirement in full. This tool is not legal advice or an audit opinion.</li></ul>'],
@@ -2364,6 +2367,11 @@
     });
   }
 
+  /* Small screens: the header folds into one Menu button. */
+  function setMenu(open) {
+    var b = $("#menuBtn"), m = $("#topMenu"); if (!b || !m) return;
+    b.setAttribute("aria-expanded", open ? "true" : "false"); m.classList.toggle("open", !!open);
+  }
   function showGloss(id) {
     go("guide");
     var t = document.getElementById(id ? "gl-" + id : "g-glossary") || document.getElementById("g-glossary");
@@ -2616,7 +2624,8 @@
     if (QS.key === "gdpr" && curCat() === "ai") h += '<p class="fwnote small">This is the full GDPR questionnaire, the same as in the Security category; answers are shared. Questions on Art. 5, 6, 7, 9, 13 to 15, 17, 21, 22, 25, 28, 30, 35, 36 and 44-49 are the most relevant to AI systems.</p>';
     if (QS.hidden) h += '<p class="fwnote small">' + QS.hidden + ' question' + (QS.hidden === 1 ? " is" : "s are") + ' hidden because ' + (QS.key === "aiact" ? 'the articles do not apply to any active system in your <a href="#" data-goto="aisystems">AI systems register</a>.' : 'the articles do not apply according to the ' + esc(FW[QS.key].short) + ' profile in the Framework view.') + '</p>';
     var qpf = !QS.anchor && profOf(QS.key);
-    if (qpf && profAnswered(qpf.key) < qpf.def.fields.length) h += '<p class="fwnote small">Answer the ' + esc(qpf.def.title) + ' in the <a href="#" data-goto="frameworks">Framework view</a> first: questions on articles that do not apply to you are then hidden (' + esc(qpf.def.qhint || "for example Art. 16 or Art. 5 to 14, depending on the simplified framework") + ').</p>';
+    /* The profile sits here too, so profile, questions and Apply are one page. */
+    if (qpf) h += (profAnswered(qpf.key) < qpf.def.fields.length ? '<p class="fwnote small"><strong>Step 1: answer the ' + esc(qpf.def.title) + ' below.</strong> Questions on articles that do not apply to you are then hidden (' + esc(qpf.def.qhint || "for example Art. 16 or Art. 5 to 14, depending on the simplified framework") + ').</p>' : "") + profCard(qpf, QS.key);
     h += '<div class="card qprog"><strong id="qDone">' + done + ' of ' + Q.length + ' answered</strong>' + (inc ? ' <span class="small qmiss">' + inc + ' answer' + (inc === 1 ? " needs" : "s need") + ' details</span>' : "") + (A[QS.appliedKey] ? ' <span class="small muted">Last applied ' + esc(A[QS.appliedKey]) + '</span>' : "") +
       '<div class="bar" role="img" aria-label="' + done + ' of ' + Q.length + ' answered"><span class="b-ok" data-w="' + (Q.length ? Math.round(done / Q.length * 100) : 0) + '"></span></div>' +
       '<p class="small"><strong>How to answer.</strong> <strong>Yes</strong>: it exists, is approved, is applied in practice and you can show evidence. <strong>Partial</strong>: some of that is missing; set which parts are in place and say what is missing. ' +
@@ -2649,6 +2658,13 @@
       openEvidence(null, QS.items(q), function () { closePanel(); renderQuestionnaire(); });
     };
     $("#qApply", el).addEventListener("click", qApplyPanel);
+    $all("select[data-prof]", el).forEach(function (sel) {
+      sel.addEventListener("change", function () {
+        var k = this.getAttribute("data-prof"); S.profile = S.profile || {}; S.profile[k] = S.profile[k] || {};
+        if (this.value) S.profile[k][this.getAttribute("data-pf")] = this.value; else delete S.profile[k][this.getAttribute("data-pf")];
+        save(); var y = window.scrollY; renderQuestionnaire(); var p = $(".profcard", el); if (p) p.open = true; window.scrollTo(0, y);
+      });
+    });
     $("#qCsv", el).addEventListener("click", function () { download("questionnaire-" + QS.key + "-" + stamp() + ".csv", csv(qRows(QS))); });
     $("#qClear", el).addEventListener("click", function () {
       if (!confirm("Clear the answers and notes of this questionnaire? Statuses already applied are not changed.")) return;
@@ -2978,6 +2994,11 @@
       done: rep.length === rf.length, info: rep.length + " of " + rf.length + " reports opened", k: "report:" + (rf.filter(function (f) { return !(S.reported || {})[f.id]; })[0] || rf[0]).id });
     return steps;
   }
+  /* The one main button of the Dashboard: the next step of the path. */
+  function pathContinue() {
+    var st = pathSteps(curCat()), cur = st.filter(function (x) { return !x.done && !x.skip && x.k; })[0];
+    return cur ? '<button class="btn" data-next="' + esc(cur.k) + '">Continue: ' + esc(cur.t) + '</button>' : '<button class="btn" data-goto="reports">Open the reports</button>';
+  }
   function pathCard() {
     var cat = curCat(), st = pathSteps(cat), done = st.filter(function (x) { return x.done || x.skip; }).length, cur = -1;
     st.forEach(function (x, i) { if (cur < 0 && !x.done && !x.skip) cur = i; });
@@ -3090,7 +3111,7 @@
   function autoStop() {
     AUTO = { handle: null, state: "off", last: "", name: "", t: null };
     if (window.indexedDB) idb("readwrite", function (st) { return st.delete("autosave"); }).catch(function () { /* ignore */ });
-    renderBackupBanner(); if (current === "reports") renderReports(); toast("Auto-save is off");
+    renderBackupBanner(); if (current === "reports" || current === "data") renderReports(); toast("Auto-save is off");
   }
   function autoWrite(now) {
     if (AUTO.state !== "on" || !AUTO.handle) return;
@@ -3308,8 +3329,9 @@
   /* ---------- Global events ---------- */
   document.addEventListener("click", function (e) {
     var t = e.target;
-    var nav = t.closest(".tabs button"); if (nav) { go(nav.dataset.view); return; }
-    var cb = t.closest("[data-cat]"); if (cb) { setCat(cb.dataset.cat); return; }
+    var mb = t.closest("#menuBtn"); if (mb) { setMenu(mb.getAttribute("aria-expanded") !== "true"); return; }
+    var nav = t.closest(".tabs button"); if (nav) { setMenu(false); go(nav.dataset.view); return; }
+    var cb = t.closest("[data-cat]"); if (cb) { setMenu(false); setCat(cb.dataset.cat); return; }
     var ca = t.closest("[data-catadd]"); if (ca) { addCat(ca.dataset.catadd); return; }
     if (t.closest("#catPick")) { chooseStandards(); return; }
     var gto = t.closest("[data-goto]"); if (gto) { e.preventDefault(); go(gto.dataset.goto); return; }
@@ -3318,7 +3340,7 @@
     if (t.closest(".inl")) return;
     var nx = t.closest("[data-next]"); if (nx) { doNext(nx.dataset.next); return; }
     if (!t.closest("#gSearchWrap")) { var gr = $("#gResults"); if (gr) gr.hidden = true; }
-    if (t.closest(".gres")) { $("#gResults").hidden = true; }
+    if (t.closest(".gres")) { $("#gResults").hidden = true; setMenu(false); }
     var chip = t.closest("[data-ctl]"); if (chip) { e.stopPropagation(); openControl(chip.dataset.ctl); return; }
     var rq = t.closest("[data-req]"); if (rq) { openReq(rq.dataset.req); return; }
     var rk = t.closest("[data-risk]"); if (rk) { openRisk(rk.dataset.risk); return; }
@@ -3329,7 +3351,7 @@
   });
   document.addEventListener("keydown", function (e) {
     if (e.key === "/" && !/input|textarea|select/i.test((e.target.tagName || ""))) { e.preventDefault(); $("#gSearch").focus(); return; }
-    if (e.key === "Escape") { closePanel(); $("#gResults").hidden = true; }
+    if (e.key === "Escape") { closePanel(); setMenu(false); $("#gResults").hidden = true; }
     if ((e.key === "Enter" || e.key === " ") && e.target.matches && e.target.matches("tr.click")) { e.preventDefault(); e.target.click(); }
   });
   $("#panelClose").addEventListener("click", closePanel);
@@ -3340,7 +3362,8 @@
   $("#projSel").addEventListener("change", function () {
     var v = this.value;
     if (v === "__new") { this.value = META.active; newProjectPanel(); return; }
-    if (v === "__manage") { this.value = META.active; go("reports"); var pc = document.getElementById("projCard"); if (pc) pc.scrollIntoView({ block: "start" }); return; }
+    setMenu(false);
+    if (v === "__manage") { this.value = META.active; go("data"); var pc = document.getElementById("projCard"); if (pc) pc.scrollIntoView({ block: "start" }); return; }
     switchProject(v); toast("Opened " + projName());
   });
   function newProjectPanel() {
@@ -3377,10 +3400,10 @@
   autoInit();
   try { history.scrollRestoration = "manual"; } catch (e) { /* ignore */ }
   var start = (location.hash || "").replace("#", "");
-  go(["dashboard", "controls", "frameworks", "aisystems", "evidence", "actions", "risks", "assets", "reports", "report", "assessment", "questionnaire", "guide", "about"].indexOf(start) >= 0 ? start : "dashboard");
+  go(["dashboard", "controls", "frameworks", "aisystems", "evidence", "actions", "risks", "assets", "reports", "data", "report", "assessment", "questionnaire", "guide", "about"].indexOf(start) >= 0 ? start : "dashboard");
   window.addEventListener("load", function () { window.scrollTo(0, 0); });
   window.addEventListener("hashchange", function () {
     var v = (location.hash || "").replace("#", "");
-    if (v !== current && ["dashboard", "controls", "frameworks", "aisystems", "evidence", "actions", "risks", "assets", "reports", "report", "assessment", "questionnaire", "guide", "about"].indexOf(v) >= 0) go(v);
+    if (v !== current && ["dashboard", "controls", "frameworks", "aisystems", "evidence", "actions", "risks", "assets", "reports", "data", "report", "assessment", "questionnaire", "guide", "about"].indexOf(v) >= 0) go(v);
   });
 })();
