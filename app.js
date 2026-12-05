@@ -71,6 +71,20 @@
     if (st.cat !== "sec" && st.cat !== "ai") st.cat = "sec";
     st.org = String(st.org || ""); st.scope = String(st.scope || "");
     if (!st.quest || typeof st.quest !== "object" || Array.isArray(st.quest)) st.quest = {};
+    /* 1.19: one question per control. Answers to the old grouped ISO questions move to each control's own question. */
+    var LQ = D.legacyQ || {}, W = { impl: "yes", prog: "partly", none: "no", na: "na" };
+    Object.keys(LQ).forEach(function (oid) {
+      var o = st.quest[oid]; if (!o) return;
+      LQ[oid].forEach(function (c) {
+        var nid = (D.iso27001.some(function (x) { return x.id === c; }) ? "i27-" : "i42-") + c;
+        if (st.quest[nid] && st.quest[nid].a) return;
+        var n = {}; ["doc", "owner", "when", "gap", "note", "date", "reused"].forEach(function (k) { if (o[k]) n[k] = o[k]; });
+        if (o.a) n.a = o.a === "partly" ? (W[(o.per || {})[c] || (o.pre || {})[c] || "prog"] || "partly") : o.a;
+        if (n.a === "partly") n.gap = n.gap || "Carried over from the earlier grouped question: say what is missing for this control.";
+        if (n.a || n.doc || n.owner) st.quest[nid] = n;
+      });
+      delete st.quest[oid];
+    });
     if (!Array.isArray(st.snapshots)) st.snapshots = [];
     if (!st.reported || typeof st.reported !== "object" || Array.isArray(st.reported)) st.reported = {};
     return st;
@@ -2295,7 +2309,7 @@
         '<li><strong>Typical evidence:</strong> each control shows examples of evidence auditors usually ask for, in our own words.</li>' +
         '<li><strong>Owner filter:</strong> Controls, Frameworks and Actions can show only the items of one owner, so each person sees their own work.</li></ul>'],
       ["quest", "Questionnaires", '<p>Each category has a questionnaire for its anchor standard, and each framework has its own (DORA, DORA RTS, NIS2, NIS2 IR, GDPR, CBC, EU AI Act). Pick one with the tabs at the top of the Questionnaire page. The EU AI Act questionnaire shows only what applies to your AI systems, based on the register.</p><ul>' +
-        '<li><strong>Anchor questionnaires.</strong> ' + D.questions.length + ' questions cover every ISO 27001 clause and Annex A control; ' + D.aiQuestions.length + ' questions cover every ISO 42001 item. Applying them sets the anchor standard, and the frameworks of the category follow from it.</li>' +
+        '<li><strong>Anchor questionnaires.</strong> ' + D.questions.length + ' questions, one per ISO 27001 clause and Annex A control; ' + D.aiQuestions.length + ' questions, one per ISO 42001 clause and Annex A control. Each answer belongs to one item only, so the picture stays clear. Questions are grouped (clauses 4 to 10, then the Annex A themes); open one group at a time, show only unanswered questions, or mark a whole group Not applicable with one reason. Applying them sets the anchor standard, and the frameworks of the category follow from it.</li>' +
         '<li><strong>Framework questionnaires</strong> ask about the requirements of one framework and set those requirements directly. After applying, you can choose which ISO controls behind them to update too; nothing changes there without your confirmation, because one requirement often covers only part of a control.</li>' +
         '<li><strong>What your answer must show.</strong> Every question lists, item by item, what has to be in place for the answer to cover it. Read it before answering: if one point is missing, the answer is Partial, not Yes.</li>' +
         '<li><strong>Answers.</strong> <em>Yes</em>: it exists, is approved, is applied in practice and you can show evidence. <em>Partial</em>: some of that is missing; set which items are in place and say what is missing. <em>No</em>: it does not exist. <em>Not applicable</em>: it does not apply to you; give the reason. <em>Not sure</em>: changes nothing.</li>' +
@@ -2444,7 +2458,7 @@
   /* ---------- Questionnaires ----------
      One per anchor standard (ISO 27001 in Security, ISO 42001 in AI governance) and one per framework.
      Answers are kept per question; "Apply" writes them to the items the questionnaire covers. */
-  var qsel = {};
+  var qsel = {}, qview = { only: false, open: {} };
   var QCOV = { impl: "covered", prog: "partial", none: "gap", na: "na" };
   var QFROM = { covered: "impl", partial: "prog", gap: "none", na: "na" };
   function qSets(cat) {
@@ -2668,26 +2682,52 @@
       '<strong>No</strong>: it does not exist. <strong>Not applicable</strong>: it does not apply to you; give the reason. <strong>Not sure</strong>: changes nothing. ' +
       'For Yes and Partial, name the document or record and its owner, so that the answer can be checked.</p></div>';
     h += qReuseSummary(QS);
-    var area = "", n = 0;
-    Q.forEach(function (q) {
-      n++;
-      if (q.area !== area) { if (area) h += '</div>'; h += '<h2 class="qarea">' + esc(q.area) + '</h2><div class="qlist">'; area = q.area; }
-      h += qCard(QS, q, n);
+    /* Questions are grouped by topic. Each group opens and closes and shows its own progress. */
+    var areas = [], byArea = {};
+    Q.forEach(function (q, i) { if (!byArea[q.area]) { byArea[q.area] = []; areas.push(q.area); } byArea[q.area].push({ q: q, n: i + 1 }); });
+    var isAns = function (q) { return A[q.id] && A[q.id].a; };
+    var firstOpen = areas.filter(function (ar) { return byArea[ar].some(function (x) { return !isAns(x.q); }); })[0];
+    h += '<div class="toolbar qtools"><label class="check small"><input type="checkbox" id="qOnly"' + (qview.only ? " checked" : "") + '> Show only unanswered questions</label>' +
+      '<button class="btn ghost small" id="qOpenAll">Open all groups</button><button class="btn ghost small" id="qCloseAll">Close all groups</button></div>';
+    areas.forEach(function (ar, ai) {
+      var list = byArea[ar], dn = list.filter(function (x) { return isAns(x.q); }).length, key = QS.key + "|" + ar;
+      var open = qview.open[key] != null ? qview.open[key] : ar === firstOpen;
+      var shown = list.filter(function (x) { return !qview.only || !isAns(x.q); });
+      h += '<details class="qgrp" data-area="' + esc(key) + '"' + (open ? " open" : "") + '><summary><span class="qarea">' + esc(ar) + '</span> <span class="small muted qgcount" data-ai="' + ai + '">' + dn + ' of ' + list.length + ' answered</span>' + (dn === list.length ? ' <span class="pill s-impl">Done</span>' : "") + '</summary>' +
+        (dn < list.length ? '<div class="toolbar"><button class="btn ghost small" data-qna="' + esc(ar) + '">Mark the ' + (list.length - dn) + ' unanswered here Not applicable</button></div>' : "") +
+        '<div class="qlist">' + (shown.length ? shown.map(function (x) { return qCard(QS, x.q, x.n); }).join("") : '<p class="small muted">All questions in this group are answered.</p>') + '</div></details>';
     });
-    if (area) h += '</div>';
     el.innerHTML = h; setWidths(el);
+    $all("details.qgrp", el).forEach(function (d) { d.addEventListener("toggle", function () { qview.open[d.dataset.area] = d.open; }); });
+    $("#qOnly", el).addEventListener("change", function () { qview.only = this.checked; renderQuestionnaire(); });
+    $("#qOpenAll", el).addEventListener("click", function () { $all("details.qgrp", el).forEach(function (d) { d.open = true; qview.open[d.dataset.area] = true; }); });
+    $("#qCloseAll", el).addEventListener("click", function () { $all("details.qgrp", el).forEach(function (d) { d.open = false; qview.open[d.dataset.area] = false; }); });
+    $all("[data-qna]", el).forEach(function (b) {
+      b.addEventListener("click", function (e) {
+        e.preventDefault(); e.stopPropagation();
+        var ar = b.dataset.qna, todo = byArea[ar].filter(function (x) { return !isAns(x.q); });
+        openPanel("Not applicable: " + ar, '<p class="small">' + todo.length + ' unanswered question' + (todo.length === 1 ? "" : "s") + ' in <strong>' + esc(ar) + '</strong> will be answered Not applicable. Give the reason once; it is kept with each answer and goes into the Statement of Applicability when you apply.</p>' +
+          '<div class="field"><label for="qnaWhy">Reason</label><textarea id="qnaWhy" placeholder="e.g. No software development in scope: all development is bought as a service"></textarea></div><div class="toolbar"><button class="btn" id="qnaGo">Mark Not applicable</button></div>', function (body) {
+          $("#qnaGo", body).addEventListener("click", function () {
+            var why = $("#qnaWhy", body).value.trim(); if (!why) { toast("Give the reason first"); $("#qnaWhy", body).focus(); return; }
+            todo.forEach(function (x) { S.quest[x.q.id] = { a: "na", gap: why.slice(0, 500), date: today() }; });
+            save(); closePanel(); renderQuestionnaire(); toast(todo.length + " marked Not applicable; check them, then apply");
+          });
+        });
+      });
+    });
     el.onchange = qChange;
     el.onclick = function (e) {
       var t = e.target.closest("[data-qset],[data-qev],[data-qreuse],[data-qjump],#qReuseAll"); if (!t) return;
       if (t.dataset.qset) { qsel[curCat()] = t.dataset.qset; renderQuestionnaire(); return; }
-      if (t.dataset.qjump) { e.preventDefault(); var tg = $("#q-" + t.dataset.qjump); if (tg) { tg.scrollIntoView({ block: "start" }); var r0 = tg.querySelector("input[data-q]"); if (r0) r0.focus({ preventScroll: true }); } return; }
+      if (t.dataset.qjump) { e.preventDefault(); var tg = document.getElementById("q-" + t.dataset.qjump); if (tg) { var dj = tg.closest("details"); if (dj) dj.open = true; tg.scrollIntoView({ block: "start" }); var r0 = tg.querySelector("input[data-q]"); if (r0) r0.focus({ preventScroll: true }); } return; }
       if (t.id === "qReuseAll") {
         var nU = 0, nP = 0; QS.Q.forEach(function (x) { var ax = (S.quest || {})[x.id]; if (ax && (ax.a || ax.pre)) return; var rx = qReuse(QS, x); if (!rx) return; qReuseTake(QS, x, rx); if (rx.ans) nU++; else nP++; });
         save(); renderQuestionnaire(); toast(nU + " answer" + (nU === 1 ? "" : "s") + " taken" + (nP ? ", " + nP + " prefilled in part" : "") + "; check them, then apply"); return;
       }
       if (t.dataset.qreuse) {
         var qx = QS.Q.filter(function (x) { return x.id === t.dataset.qreuse; })[0], rr = qx && qReuse(QS, qx);
-        if (rr) { qReuseTake(QS, qx, rr); save(); renderQuestionnaire(); var cd = $("#q-" + qx.id); if (cd) cd.scrollIntoView({ block: "center" }); }
+        if (rr) { qReuseTake(QS, qx, rr); save(); renderQuestionnaire(); var cd = document.getElementById("q-" + qx.id); if (cd) cd.scrollIntoView({ block: "center" }); }
         return;
       }
       var q = QS.Q.filter(function (x) { return x.id === t.dataset.qev; })[0]; if (!q) return;
@@ -2730,7 +2770,7 @@
     else if (t.dataset.qf) o[t.dataset.qf] = t.value.trim().slice(0, 500);
     else if (t.dataset.qn) o.note = t.value.trim().slice(0, 4000);
     S.quest[qid] = o; save();
-    var q = QS.Q.filter(function (x) { return x.id === qid; })[0], card = $("#q-" + qid);
+    var q = QS.Q.filter(function (x) { return x.id === qid; })[0], card = document.getElementById("q-" + qid);
     if (t.dataset.qf && card) {          // keep focus: only refresh the "Add: ..." hint
       var miss = qMissing(o), mEl = $(".qmiss", card);
       if (miss.length) { if (!mEl) { mEl = document.createElement("p"); mEl.className = "small qmiss"; $(".qdet", card).insertAdjacentElement("afterend", mEl); } mEl.textContent = "Add: " + miss.join(", "); }
@@ -2739,10 +2779,12 @@
     if (t.dataset.q) {
       if (q && card) {
         card.outerHTML = qCard(QS, q, Number($(".qn", card).textContent));
-        var nr = $('#q-' + qid + ' input[data-q][value="' + t.value + '"]'); if (nr) nr.focus();
+        var nr = (document.getElementById("q-" + qid) || document).querySelector('input[data-q][value="' + t.value + '"]'); if (nr) nr.focus();
       }
       var Q = QS.Q, done = Q.filter(function (x) { return S.quest[x.id] && S.quest[x.id].a; }).length;
       $("#qDone").textContent = done + " of " + Q.length + " answered";
+      var cd2 = document.getElementById("q-" + qid), dg = cd2 && cd2.closest("details.qgrp");
+      if (dg && q) { var inA = Q.filter(function (x) { return x.area === q.area; }), dA = inA.filter(function (x) { return S.quest[x.id] && S.quest[x.id].a; }).length; var cs = $(".qgcount", dg); if (cs) cs.textContent = dA + " of " + inA.length + " answered"; }
       var b = $("#view-questionnaire .qprog .b-ok"); if (b) b.style.width = Math.round(done / Q.length * 100) + "%";
     }
   }
