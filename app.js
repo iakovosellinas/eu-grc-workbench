@@ -50,6 +50,13 @@
     ["controls", "reqs", "kpis"].forEach(function (k) { if (!st[k] || typeof st[k] !== "object" || Array.isArray(st[k])) st[k] = {}; });
     ["risks", "assets", "evidence", "actions", "aiSystems"].forEach(function (k) { if (!Array.isArray(st[k])) st[k] = []; });
     st.aiSystems = st.aiSystems.filter(function (x) { return x && typeof x === "object" && x.id; });
+    /* framework profiles: only known keys and fields, string values */
+    var pin = st.profile && typeof st.profile === "object" ? st.profile : {}; st.profile = {};
+    Object.keys(D.profiles || {}).forEach(function (k) {
+      var src = pin[k] && typeof pin[k] === "object" ? pin[k] : {}, out = {};
+      D.profiles[k].fields.forEach(function (f) { var v = src[f.id]; if (typeof v === "string" && f.options.some(function (o) { return o[0] === v; })) out[f.id] = v; });
+      st.profile[k] = out;
+    });
     st.aiSystems.forEach(function (x) {
       ["roles", "prohib", "transp"].forEach(function (k) { if (!Array.isArray(x[k])) x[k] = []; });
       if (!x.impact || typeof x.impact !== "object") x.impact = {};
@@ -160,9 +167,32 @@
   function ctlStatus(id) { var c = S.controls[id]; return c ? (c.applicable === false ? "na" : c.status || "none") : "none"; }
 
   /* Requirement coverage: manual override wins, else derived from mapped ISO items. */
+  /* Framework profile (e.g. DORA: entity type, microenterprise, simplified framework, TLPT). An item's "when"
+     lists [field, allowed values]; an unanswered field never excludes anything. */
+  function profOf(fw) { var P = D.profiles || {}; for (var k in P) if (P[k].fws.indexOf(fw) >= 0) return { key: k, def: P[k] }; return null; }
+  function profVals(key) { S.profile = S.profile || {}; return S.profile[key] || {}; }
+  function profApplies(rid) {
+    var R = REQ[rid], pr = R && profOf(R.fw); if (!pr) return null;
+    var v = profVals(pr.key), why = [], unknown = false;
+    if (v.etype === "out") return { known: true, on: false, why: "your entity is not in scope (Art. 2)" };
+    (R.item.when || []).forEach(function (w) {
+      var f = w[0], cur = v[f];
+      if (!cur) { unknown = true; return; }
+      if (w[1].indexOf(cur) < 0) { var rs = (D.profileReasons || {})[f] || {}; why.push(rs[cur] || rs._ || f); }
+    });
+    return { known: !unknown || why.length > 0, on: !why.length, why: why.join("; "), key: pr.key };
+  }
+  function profNotes(it, pr) {
+    var v = profVals(pr.key), out = [];
+    if (it.micro && v.micro === "yes") out.push("Microenterprise: " + it.micro);
+    if (it.snote && v.simplified === "yes") out.push("Simplified framework (Art. 16): " + it.snote);
+    return out;
+  }
+  function profAnswered(key) { var pr = (D.profiles || {})[key], v = profVals(key); return pr ? pr.fields.filter(function (f) { return v[f.id]; }).length : 0; }
   function reqCoverage(rid) {
     var o = S.reqs[rid];
     if (o && o.status) return { v: o.status, manual: true };
+    var pa = profApplies(rid); if (pa && !pa.on) return { v: "na", prof: true, why: pa.why };
     if (REQ[rid] && REQ[rid].fw === "aiact") { var ap = aiApplies(rid); if (ap.known && !ap.on) return { v: "na", reg: true }; }
     return reqCalc(rid);
   }
@@ -825,6 +855,14 @@
 
   /* ---------- Frameworks ---------- */
   var activeFw = "dora", ff = { cov: "" };
+  function profCard(pfr) {
+    var d = pfr.def, v = profVals(pfr.key), n = profAnswered(pfr.key), open = n < d.fields.length;
+    return '<details class="card profcard"' + (open ? " open" : "") + '><summary><strong>' + esc(d.title) + '</strong> <span class="small muted">' + n + ' of ' + d.fields.length + ' answered' + (open ? " (unanswered questions exclude nothing)" : "") + '</span></summary>' +
+      '<p class="small">' + esc(d.intro) + '</p><div class="profgrid">' + d.fields.map(function (fl) {
+        return '<label class="field"><span>' + esc(fl.label) + '</span><select data-prof="' + esc(pfr.key) + '" data-pf="' + esc(fl.id) + '"><option value="">Not answered</option>' +
+          fl.options.map(function (o) { return '<option value="' + esc(o[0]) + '"' + (v[fl.id] === o[0] ? " selected" : "") + '>' + esc(o[1]) + '</option>'; }).join("") + '</select><span class="small muted">' + esc(fl.help) + '</span></label>';
+      }).join("") + '</div>' + ((D.infoOnly || {})[activeFw] ? '<p class="small muted">' + esc(D.infoOnly[activeFw]) + '</p>' : "") + '</details>';
+  }
   function renderFrameworks() {
     var el = $("#view-frameworks"), cat = curCat();
     var list = catFws(cat, false);
@@ -836,7 +874,7 @@
     }
     if (!list.some(function (x) { return x.id === activeFw; })) activeFw = list[0].id;
     var aiView = cat === "ai" && activeFw === "gdpr", isAiFw = !!AIFW[activeFw], hub = isAiFw ? "ISO 42001" : "ISO 27001";
-    var f = FW[activeFw], app = activeFw === "aiact" ? aiAppMap() : null;
+    var f = FW[activeFw], app = activeFw === "aiact" ? aiAppMap() : null, pfr = profOf(activeFw);
     var items = D.requirements[activeFw];
     var sum = aiView && !ff.all ? sumOf(itemsIn("gdpr", "ai")) : fwSummary(activeFw);
     var h = '<div class="view-head"><div><h1>Framework view: ' + esc(CAT[cat].short) + '</h1><p>' + (isAiFw ? "Each requirement with the ISO 42001 items that support it. Coverage is calculated from their status unless you assess the requirement directly." + " Items that ask for more than ISO 42001 (legal specifics in the AI Act) stay Partial until you assess them directly."
@@ -847,6 +885,7 @@
       (aiView ? '<label class="check small"><input type="checkbox" id="fAll"' + (ff.all ? " checked" : "") + '> Show all GDPR articles (the AI-relevant ones are shown by default)</label>' : "") +
       (app ? (app.known ? '<div class="fwnote small">Applicability comes from your <a href="#" data-goto="aisystems">AI systems register</a>: ' + Object.keys(app.by).length + ' of ' + items.length + ' articles apply to at least one active system; the others count as not applicable. This is indicative; set an article yourself to override it.</div>'
         : '<div class="fwnote small"><strong>Which articles apply to you?</strong> That depends on your role and the risk class of each AI system. Add your systems to the <a href="#" data-goto="aisystems">AI systems register</a> and this view keeps only the articles that apply. Until then all articles are shown.</div>') : "") +
+      (pfr ? profCard(pfr) : "") +
       '<div class="grid g4">' + stat(sum.covered, "Covered") + stat(sum.partial, "Partial") + stat(sum.gap, "Gap") + stat(sum.na, "Not applicable") + '</div>' +
       '<div class="toolbar" style-free><select id="fCov" aria-label="Filter by coverage"><option value="">All requirements</option>' +
       ["covered", "partial", "gap", "na"].map(function (v) { return '<option value="' + v + '"' + (ff.cov === v ? " selected" : "") + '>' + COVTXT[v] + '</option>'; }).join("") + '<option value="direct"' + (ff.cov === "direct" ? " selected" : "") + '>Needs a direct assessment</option></select>' + ownerSelect("fO") +
@@ -863,8 +902,9 @@
       var sup = supIds(it.id);
       h += '<tr class="click" tabindex="0" data-req="' + esc(it.id) + '"><td class="id">' + esc(it.ref || it.id) + '</td><td>' + esc(it.name) +
         ((it.desc || it.hint) ? '<div class="small muted">' + esc(it.desc || it.hint) + '</div>' : "") + (it.from ? '<div class="small muted">Applies from: ' + esc(it.from) + '</div>' : "") +
+        (pfr && cov.v !== "na" ? profNotes(it, pfr).map(function (t) { return '<div class="small fwnote">' + esc(t) + '</div>'; }).join("") : "") +
         ((S.reqs[it.id] || {}).gap && cov.v !== "covered" && cov.v !== "na" ? '<div class="gapline">Missing: ' + esc(gapShort((S.reqs[it.id] || {}).gap)) + '</div>' : "") + '</td>' +
-        '<td><span class="pill s-' + cov.v + '">' + COVTXT[cov.v] + '</span>' + (cov.manual ? ' <span class="small muted">assessed</span>' : "") + (cov.reg ? ' <span class="small muted">per register</span>' : "") + (cov.none && !cov.off ? ' <span class="small muted">no ' + hub + ' link</span>' : "") +
+        '<td><span class="pill s-' + cov.v + '">' + COVTXT[cov.v] + '</span>' + (cov.manual ? ' <span class="small muted">assessed</span>' : "") + (cov.reg ? ' <span class="small muted">per register</span>' : "") + (cov.prof ? ' <span class="small muted" title="' + esc(cov.why) + '">per profile</span>' : "") + (cov.none && !cov.off ? ' <span class="small muted">no ' + hub + ' link</span>' : "") +
         (app && app.known && app.by[it.id] && !cov.manual ? '<div class="small muted">Applies: ' + esc(app.by[it.id].map(function (s) { return s.name; }).slice(0, 3).join(", ") + (app.by[it.id].length > 3 ? " +" + (app.by[it.id].length - 3) : "")) + '</div>' : "") +
         (it.beyond && !cov.manual && cov.v !== "na" ? '<div class="beyond" title="' + esc(it.beyond) + '">' + (activeFw === "nistrmf" ? "+ more than ISO 42001" : "+ regulatory specifics") + '</div>' : "") + '</td>' +
         '<td class="hide-sm small">' + esc((S.reqs[it.id] || {}).owner || "") + '</td>' +
@@ -875,6 +915,13 @@
     $all(".fwtabs button", el).forEach(function (b) { b.addEventListener("click", function () { activeFw = b.dataset.fw; ff.cov = ""; renderFrameworks(); }); });
     $("#fCov", el).addEventListener("change", function () { ff.cov = this.value; renderFrameworks(); });
     var fa = $("#fAll", el); if (fa) fa.addEventListener("change", function () { ff.all = this.checked; renderFrameworks(); });
+    $all("select[data-prof]", el).forEach(function (sel) {
+      sel.addEventListener("change", function () {
+        var k = this.getAttribute("data-prof"); S.profile = S.profile || {}; S.profile[k] = S.profile[k] || {};
+        if (this.value) S.profile[k][this.getAttribute("data-pf")] = this.value; else delete S.profile[k][this.getAttribute("data-pf")];
+        save(); renderFrameworks(); var p = $(".profcard", el); if (p) p.open = true;
+      });
+    });
     bindOwner(el, "fO", renderFrameworks);
     $("#fExport", el).addEventListener("click", function () { exportGap(activeFw); });
     $("#fActs", el).addEventListener("click", function () { actionsForGaps(activeFw, aiView && !ff.all ? itemsIn("gdpr", "ai") : null); });
@@ -890,7 +937,8 @@
       (ap ? '<div class="fwnote small">' + (!ap.known ? "Add your AI systems to the register to see whether this article applies to you." :
         ap.on ? "Applies, according to your AI systems register (indicative), to: " + esc(ap.by.map(function (s) { return s.name; }).join(", ")) + "." :
         "Does not apply to any active system in your AI systems register (indicative), so it counts as not applicable. Set your own assessment if you disagree.") + '</div>' : "") +
-      '<p>Coverage now: <span class="pill s-' + cov.v + '">' + COVTXT[cov.v] + '</span>' + (cov.manual ? ' <span class="small muted">(your assessment)</span>' : cov.reg ? ' <span class="small muted">(from the AI systems register)</span>' : sup.length ? ' <span class="small muted">(calculated from ' + hub + ')</span>' : "") + (cov.capped ? ' <span class="small muted">every linked ' + hub + ' item is implemented; confirm the part beyond ' + hub + ' to mark it covered</span>' : "") + '</p>' +
+      (profOf(R.fw) ? profNotes(it, profOf(R.fw)).map(function (t) { return '<div class="fwnote small">' + esc(t) + '</div>'; }).join("") : "") +
+      '<p>Coverage now: <span class="pill s-' + cov.v + '">' + COVTXT[cov.v] + '</span>' + (cov.manual ? ' <span class="small muted">(your assessment)</span>' : cov.reg ? ' <span class="small muted">(from the AI systems register)</span>' : cov.prof ? ' <span class="small muted">(per profile: ' + esc(cov.why) + ')</span>' : sup.length ? ' <span class="small muted">(calculated from ' + hub + ')</span>' : "") + (cov.capped ? ' <span class="small muted">every linked ' + hub + ' item is implemented; confirm the part beyond ' + hub + ' to mark it covered</span>' : "") + '</p>' +
       (it.beyond ? '<div class="fwnote"><strong>Beyond ' + hub + ':</strong> ' + esc(it.beyond) + ' ' + hub + ' gives evidence but does not cover this. Assess it directly.</div>' : "") +
       '<div class="row2"><div class="field"><label for="rSt">Your assessment</label><select id="rSt"><option value="">' + (sup.length || (ap && ap.known) ? "Use the calculation" : "Not assessed") + '</option>' +
       ["covered", "partial", "gap", "na"].map(function (v) { return '<option value="' + v + '"' + (o.status === v ? " selected" : "") + '>' + (is42 && v === "covered" ? "Implemented" : is42 && v === "partial" ? "In progress" : is42 && v === "gap" ? "Not started" : COVTXT[v]) + '</option>'; }).join("") + '</select></div>' +
@@ -1247,7 +1295,7 @@
     var rows = [["Framework", "Reference", "Requirement", "Coverage", "Assessed directly", "Supporting " + hubN + " items", "Their status", "Gap / finding", "Recommendation", "Note", "Beyond " + hubN]];
     D.requirements[fw].forEach(function (it) {
       var cov = reqCoverage(it.id), sup = supIds(it.id), o = S.reqs[it.id] || {};
-      rows.push([FW[fw].short, it.ref || it.id, it.name, COVTXT[cov.v], cov.manual ? "Yes" : cov.reg ? "No (not applicable per AI systems register)" : "No",
+      rows.push([FW[fw].short, it.ref || it.id, it.name, COVTXT[cov.v], cov.manual ? "Yes" : cov.reg ? "No (not applicable per AI systems register)" : cov.prof ? "No (not applicable per profile: " + cov.why + ")" : "No",
         sup.map(supLbl).join("; "), sup.map(function (s) { return supLbl(s) + " " + statusText(supSt(s)); }).join("; "), gapText(fw, it).t, recText(fw, it).t, o.note || "", it.beyond || ""]);
     });
     download("gap-report-" + fw + "-" + stamp() + ".csv", csv(rows));
@@ -1425,6 +1473,7 @@
     n.evidence = Array.isArray(st.evidence) ? st.evidence : [];
     n.actions = Array.isArray(st.actions) ? st.actions : [];
     n.aiSystems = Array.isArray(st.aiSystems) ? st.aiSystems : [];
+    n.profile = st.profile && typeof st.profile === "object" ? st.profile : {};
     n.settings = st.settings && typeof st.settings === "object" ? st.settings : { reviewMonths: 12 };
     n.quest = st.quest && typeof st.quest === "object" ? st.quest : {};
     n.snapshots = Array.isArray(st.snapshots) ? st.snapshots : [];
@@ -1996,14 +2045,25 @@
     var summary = "Of " + (sum.total - sum.na) + " applicable " + (fw === "iso27001" ? "clauses and controls" : "requirements") + ", " + sum.covered + " are " + covWord(fw, "covered").toLowerCase() + ", " + sum.partial + " " + covWord(fw, "partial").toLowerCase() + " and " + sum.gap + " " + covWord(fw, "gap").toLowerCase() + "." +
       (beyondOpen ? " " + beyondOpen + " requirements contain obligations beyond " + (AIFW[fw] ? "ISO 42001" : "ISO 27001") + " that have not been assessed directly yet." : "") +
       (groups.length > 1 ? " Weakest area: " + groups.slice().sort(function (a, b) { return fwScore(a) - fwScore(b); })[0].name + "." : "");
+    var scope = profScope(fw);
     var method = function (anyAuto) {
-      return [methodText(fw),
-        "Score counts partial coverage as half; not applicable items are excluded."]
+      return scope.concat([methodText(fw)]).concat([
+        "Score counts partial coverage as half; not applicable items are excluded."])
         .concat(anyAuto ? ["Text marked auto was generated from the recorded data where no finding or recommendation was written; review it before sharing."] : [])
         .concat(["This is a self-assessment based on the information recorded. It is not an audit opinion or legal advice, and evidence has not been verified unless stated.",
           "ISO/IEC numbers and short titles are used for identification only; no text of the standards is included. EU acts: EUR-Lex. Prepared with EU GRC Workbench by Iakovos Ellinas."]);
     };
     return { sum: sum, rows: rows, open: open, beyondOpen: beyondOpen, groups: groups, key: key, acts: acts, summary: summary, method: method };
+  }
+  /* Scoping for a framework report: the profile answers and the articles it rules out, with the reason. */
+  function profScope(fw) {
+    var pr = profOf(fw); if (!pr) return [];
+    var v = profVals(pr.key), ans = pr.def.fields.map(function (f) { var o = f.options.filter(function (x) { return x[0] === v[f.id]; })[0]; return f.label + ": " + (o ? o[1] : "not answered"); });
+    var na = D.requirements[fw].filter(function (it) { var c = reqCoverage(it.id); return c.prof; }).map(function (it) { return it.ref + " (" + reqCoverage(it.id).why + ")"; });
+    var out = ["Scope and profile. " + ans.join("; ") + "."];
+    out.push(na.length ? "Not applicable per profile: " + na.join("; ") + "." : "No article is ruled out by the profile" + (profAnswered(pr.key) < pr.def.fields.length ? " (some profile questions are not answered, so all articles are assessed)." : "."));
+    if ((D.infoOnly || {})[fw]) out.push(D.infoOnly[fw]);
+    return out;
   }
   function methodText(fw) {
     if (fw === "iso27001" || fw === "iso42001") return "Status is taken from each clause and control as recorded in the workbench." + (fw === "iso42001" && catOn("sec") ? " Items not set directly take the status of the ISO 27001 controls linked to them." : "");
@@ -2057,7 +2117,7 @@
       '<h2>5. Remediation plan</h2>' + (acts.length ? '<table class="long"><thead><tr><th>Action</th><th>For</th><th>Owner</th><th>Due</th><th>Status</th></tr></thead><tbody>' +
         acts.map(function (a) { return '<tr><td>' + esc(a.title) + '</td><td class="small">' + esc(itemName(a.link)) + '</td><td>' + esc(a.owner || "") + '</td><td>' + esc(a.due || "") + (actionLate(a) ? ' <span class="pill s-gap">overdue</span>' : "") + '</td><td>' + esc(a.status) + '</td></tr>'; }).join("") + '</tbody></table>'
         : '<p>No open actions yet. Use <em>Create actions for open gaps</em> in the framework view, or add actions per item.</p>') +
-      '<h2>6. Method and limitations</h2><ul class="small">' +
+      '<h2>6. Method and limitations</h2><ul class="small">' + profScope(fw).map(function (t) { return '<li>' + esc(t) + '</li>'; }).join("") +
       '<li>' + esc(methodText(fw)) + '</li>' +
       '<li>Score counts partial coverage as half; not applicable items are excluded.</li>' +
       (anyAuto ? '<li>Text marked <span class="auto">auto</span> was generated from the recorded data where no finding or recommendation was written; review it before sharing.</li>' : "") +
@@ -2078,7 +2138,7 @@
     var rows = [["Framework", "Reference", "Requirement", "Area", "Status", "Assessed directly", "Gap / finding", "Recommendation", "Text generated", "Owner", "Target date", "Evidence", "Supporting " + hubN + " items", "Beyond " + hubN]];
     itemsOf(fw).forEach(function (it) {
       var cov = itemCov(fw, it), o = itemRec(fw, it), g = gapText(fw, it), rc = recText(fw, it);
-      rows.push([FW[fw].short, fw === "iso27001" ? label(it) : (it.ref || it.id), it.name, it.group || "", covWord(fw, cov.v), cov.manual ? "Yes" : "No", g.t, rc.t,
+      rows.push([FW[fw].short, fw === "iso27001" ? label(it) : (it.ref || it.id), it.name, it.group || "", covWord(fw, cov.v), cov.manual ? "Yes" : cov.prof ? "No (not applicable per profile: " + cov.why + ")" : "No", g.t, rc.t,
         (g.auto || rc.auto) ? "Auto (review)" : (g.t || rc.t ? "Written" : ""), o.owner || "", o.due || "", evShared(it.id).map(function (e) { return e.title; }).join("; "),
         fw === "iso27001" ? "" : supIds(it.id).map(function (s) { return supLbl(s) + " " + statusText(supSt(s)); }).join("; "), fw === "iso27001" ? "" : (it.beyond || "")]);
     });
@@ -2169,7 +2229,8 @@
         '<li><strong>Coverage rule:</strong> a requirement is <em>Covered</em> when all its applicable linked controls are Implemented, <em>Partial</em> when some are started, <em>Gap</em> when none are. Controls marked not applicable are left out.</li>' +
         '<li><strong>Direct assessment:</strong> open a requirement to set your own assessment, owner, review and target dates. Your assessment overrides the calculation. If you mark it Covered or Partial, the tool offers to update the ISO controls behind it; nothing changes unless you tick them.</li>' +
         '<li><strong>+ regulatory specifics</strong> marks requirements with obligations that no ISO control covers (deadlines, registers, notifications). Covered there means the ISO side is in place; check the rest directly.</li>' +
-        '<li><strong>Requirements with no ISO link</strong> (mostly AI-specific items in ISO 42001) are always assessed directly.</li>' +
+        '<li><strong>Requirements with no ISO link</strong> (for example DORA Art. 4, 31(12) and 42(3), and AI-specific items in ISO 42001) are always assessed directly.</li>' +
+        '<li><strong>Each framework stands on its own.</strong> It holds every article that sets an obligation for the organisation, linked to ISO or not, so a framework gap assessment is complete. DORA and its RTS have a <em>profile</em> at the top of the Framework view (entity type, microenterprise, simplified framework of Art. 16, TLPT, third-country critical providers); articles that do not apply show as <em>Not applicable (per profile)</em> with the reason, and paragraphs that do not apply to microenterprises are noted under each article. Articles addressed only to authorities are listed there as information.</li>' +
         '<li><strong>In AI governance the hub is ISO 42001.</strong> The EU AI Act articles and NIST AI RMF subcategories are linked to the ISO 42001 items that support them, with the same coverage rule. <em>+ more than ISO 42001</em> marks NIST subcategories that ask for more than the linked items.</li>' +
         '<li><strong>Quick editing:</strong> change status and owner straight in the Controls table; click the number or name to open all details. Tick several controls to bulk edit status, applicability, owner or justification.</li>' +
         '<li><strong>Typical evidence:</strong> each control shows examples of evidence auditors usually ask for, in our own words.</li>' +
@@ -2327,9 +2388,12 @@
     var Q = s.Q, hidden = 0, app = null;
     if (s.key === "aiact") {
       app = aiAppMap();
-      if (app.known) Q = Q.filter(function (q) { var keep = q.items.some(function (i) { return app.by[i]; }); if (!keep) hidden++; return keep; });
-      else app = null;
+      if (!app.known) app = null;
+    } else if (!anchor && profOf(s.key)) {
+      /* DORA and RTS: questions and articles that the profile rules out are hidden */
+      app = { by: {} }; D.requirements[s.key].forEach(function (it) { var pa = profApplies(it.id); if (!pa || pa.on) app.by[it.id] = true; });
     }
+    if (app) Q = Q.filter(function (q) { var keep = q.items.some(function (i) { return app.by[i]; }); if (!keep) hidden++; return keep; });
     return { key: s.key, sets: sets, Q: Q, hidden: hidden, anchor: anchor, ctl: ctlKind,
       std: ctlKind ? "ISO 27001" : s.key === "iso42001" ? "ISO 42001" : FW[s.key].short,
       appliedKey: s.key === "iso27001" ? "_applied" : s.key === "iso42001" ? "_appliedAi" : "_applied_" + s.key,
@@ -2397,7 +2461,9 @@
     if (QS.sets.length > 1) h += '<div class="tabs2 qsets" role="tablist" aria-label="Questionnaire">' + QS.sets.map(function (s) {
       return '<button role="tab" data-qset="' + esc(s.key) + '" aria-selected="' + (s.key === QS.key) + '"' + (s.key === QS.key ? ' class="on"' : "") + '>' + esc(s.label) + '</button>'; }).join("") + '</div>';
     if (QS.key === "gdpr" && curCat() === "ai") h += '<p class="fwnote small">This is the full GDPR questionnaire, the same as in the Security category; answers are shared. Questions on Art. 5, 13, 14, 22, 25, 28, 30, 35 and 44-49 are the most relevant to AI systems.</p>';
-    if (QS.hidden) h += '<p class="fwnote small">' + QS.hidden + ' question' + (QS.hidden === 1 ? " is" : "s are") + ' hidden because the articles do not apply to any active system in your <a href="#" data-goto="aisystems">AI systems register</a>.</p>';
+    if (QS.hidden) h += '<p class="fwnote small">' + QS.hidden + ' question' + (QS.hidden === 1 ? " is" : "s are") + ' hidden because ' + (QS.key === "aiact" ? 'the articles do not apply to any active system in your <a href="#" data-goto="aisystems">AI systems register</a>.' : 'the articles do not apply according to the ' + esc(FW[QS.key].short) + ' profile in the Framework view.') + '</p>';
+    var qpf = !QS.anchor && profOf(QS.key);
+    if (qpf && profAnswered(qpf.key) < qpf.def.fields.length) h += '<p class="fwnote small">Answer the ' + esc(qpf.def.title) + ' in the <a href="#" data-goto="frameworks">Framework view</a> first: questions on articles that do not apply to you are then hidden (for example Art. 16 or Art. 5 to 14, depending on the simplified framework).</p>';
     h += '<div class="card qprog"><strong id="qDone">' + done + ' of ' + Q.length + ' answered</strong>' + (inc ? ' <span class="small qmiss">' + inc + ' answer' + (inc === 1 ? " needs" : "s need") + ' details</span>' : "") + (A[QS.appliedKey] ? ' <span class="small muted">Last applied ' + esc(A[QS.appliedKey]) + '</span>' : "") +
       '<div class="bar" role="img" aria-label="' + done + ' of ' + Q.length + ' answered"><span class="b-ok" data-w="' + (Q.length ? Math.round(done / Q.length * 100) : 0) + '"></span></div>' +
       '<p class="small"><strong>How to answer.</strong> <strong>Yes</strong>: it exists, is approved, is applied in practice and you can show evidence. <strong>Partial</strong>: some of that is missing; set which parts are in place and say what is missing. ' +
@@ -2613,6 +2679,8 @@
     if (no) out.push({ n: no, t: "applicable controls without an owner", k: "c-noowner" });
     var ne = items.filter(function (c) { return ctlStatus(c.id) === "impl" && !hasEv(c.id); }).length;
     if (ne) out.push({ n: ne, t: "implemented controls without evidence", k: "c-noev" });
+    var dpr = (D.profiles || {}).dora;
+    if (dpr && (vis("dora") || vis("rts")) && profAnswered("dora") < dpr.fields.length) out.push({ n: dpr.fields.length - profAnswered("dora"), t: "DORA profile questions unanswered: answer them so articles that do not apply (e.g. Art. 16 or Art. 5 to 14) drop out", k: "f-prof:" + (vis("dora") ? "dora" : "rts") });
     var direct = [], noAct = [];
     catFws("sec", false).forEach(function (f) {
       D.requirements[f.id].forEach(function (it) {
@@ -2680,6 +2748,7 @@
     else if (p[0] === "c-noowner") { cf = { q: "", group: "", status: "", fw: "", x: "noowner" }; go("controls"); }
     else if (p[0] === "c-noev") { cf = { q: "", group: "", status: "", fw: "", x: "noev" }; go("controls"); }
     else if (p[0] === "f-direct") { activeFw = p[1]; ff.cov = "direct"; go("frameworks"); }
+    else if (p[0] === "f-prof") { activeFw = p[1]; ff.cov = ""; go("frameworks"); }
     else if (p[0] === "f-gap") { activeFw = p[1]; ff.cov = "gap"; go("frameworks"); }
     else if (p[0] === "a-late") { af.show = "overdue"; go("actions"); }
     else if (p[0] === "evid") go("evidence");
@@ -2971,6 +3040,7 @@
     if (prev) sum[0].push("Score % on " + prev.date);
     sum[0].splice(1, 0, "Category");
     byCat().forEach(function (g) { g.fws.forEach(function (f) { var s = fwSummary(f.id), r = [f.name, g.cat.short, s.covered, s.partial, s.gap, s.na, s.total, fwScore(s)]; if (prev) r.push(prev.scores[f.id] == null ? "" : prev.scores[f.id]); sum.push(r); }); });
+    onList().forEach(function (f) { var sc = profScope(f.id); if (sc.length) { sum.push([""]); sum.push([FW[f.id].short + ": scope and profile"]); sc.forEach(function (t) { sum.push([t]); }); } });
     var sheets = [{ name: "Summary", rows: sum, widths: [52, 16, 10, 10, 10, 14, 8, 9, 16] }];
     if (vis("iso27001")) sheets.push({ name: "SoA ISO 27001", rows: rowsOf(exportSoA), widths: [9, 40, 11, 40, 16, 18, 40, 13] });
     if (vis("iso42001")) sheets.push({ name: "SoA ISO 42001", rows: rowsOf(exportSoA42), widths: [9, 40, 11, 40, 16, 18, 40, 13] });
