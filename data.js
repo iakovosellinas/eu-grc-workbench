@@ -30,11 +30,14 @@
  */
 
 window.GRC_DATA = {
-  version: "1.18.0",
+  version: "1.18.1",
   updated: "2026-12-05",
 
   /* Newest first. Shown to returning users when the reference data changes. */
   changelog: [
+    { version: "1.18.1", date: "2026-12-05", items: [
+      "Fixes from the independent check: the ISO 42001 item panel, gap assessment report, CSV exports, Guide and About no longer mention ISO 27001 support for ISO 42001."
+    ] },
     { version: "1.18.0", date: "2026-12-05", items: [
       "ISO 42001 is now fully independent of ISO 27001. An AI management system (AIMS) has its own scope, policy, risk and impact assessment, internal audit and management review, so no ISO 27001 status, answer or link is used for ISO 42001 any more. The links from ISO 42001 to the EU AI Act and the NIST AI RMF stay."
     ] },
