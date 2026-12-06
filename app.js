@@ -934,7 +934,7 @@
     var maps = D.map[id] || [];
     var byFw = {};
     maps.forEach(function (rid) { if (REQ[rid] && vis(REQ[rid].fw)) (byFw[REQ[rid].fw] = byFw[REQ[rid].fw] || []).push(REQ[rid].item); });
-    var h = '<p class="small muted">' + esc(c.group) + '</p>' + (c.desc ? '<p class="desc">' + esc(c.desc) + '</p>' : "") + (c.note ? '<div class="fwnote">' + esc(c.note) + '</div>' : "") +
+    var h = '<p class="small muted">' + esc(c.group) + '</p>' + '<p class="small rsrc">Official source: ' + srcA(srcOf("iso27001", c), "ISO/IEC 27001 on iso.org") + ' <span class="muted">(ISO publishes no page per control; the text is in the purchased standard)</span></p>' + (c.desc ? '<p class="desc">' + esc(c.desc) + '</p>' : "") + (c.note ? '<div class="fwnote">' + esc(c.note) + '</div>' : "") +
       '<div class="row2"><div class="field"><label for="pStatus">Status</label><select id="pStatus">' + STATUS.filter(function (s) { return s.v !== "na"; }).map(function (s) { return '<option value="' + s.v + '"' + (r.status === s.v ? " selected" : "") + '>' + s.t + '</option>'; }).join("") + '</select></div>' +
       '<div class="field"><label for="pApp">Applicable</label><select id="pApp"><option value="yes"' + (r.applicable !== false ? " selected" : "") + '>Yes</option><option value="no"' + (r.applicable === false ? " selected" : "") + '>No (excluded)</option></select></div></div>' +
       '<div class="field"><label for="pJust">Justification (for the Statement of Applicability)</label><textarea id="pJust" placeholder="Why it is included or excluded">' + esc(r.justification) + '</textarea></div>' +
@@ -1057,7 +1057,8 @@
     var it = R.item, o = S.reqs[rid] || {}, cov = reqCoverage(rid), sup = supIds(rid), hub = hubOf(rid);
     var is42 = R.fw === "iso42001";
     var ap = R.fw === "aiact" ? aiApplies(rid) : null;
-    var h = '<p class="small muted">' + esc(FW[R.fw].name) + (R.fw === "nistrmf" ? " · official subcategory text from NIST" : "") + '</p>' + ((it.desc || it.hint) ? '<p class="desc">' + esc(it.desc || it.hint) + '</p>' : "") +
+    var h = '<p class="small muted">' + esc(FW[R.fw].name) + (R.fw === "nistrmf" ? " · official subcategory text from the NIST AI RMF Core (NIST AI 100-1); the source link opens the Playbook guidance for it" : "") + '</p>' +
+      '<p class="small rsrc">Official source: ' + srcA(srcOf(R.fw, it)) + '</p>' + ((it.desc || it.hint) ? '<p class="desc">' + esc(it.desc || it.hint) + '</p>' : "") +
       (it.from ? '<p class="small"><strong>Applies from:</strong> ' + esc(it.from) + '</p>' : "") +
       (ap ? '<div class="fwnote small">' + (!ap.known ? "Add your AI systems to the register to see whether this article applies to you." :
         ap.on ? "Applies, according to your AI systems register (indicative), to: " + esc(ap.by.map(function (s) { return s.name; }).join(", ")) + "." :
@@ -2891,8 +2892,9 @@
     its.forEach(function (c) { now[QS.st(c)]++; });
     var miss = qMissing(a), evs = qEvidence(QS, q), per = a.per || {};
     var rl = qRuleOf(q.id), rfrom = qRulesFrom(q.id);
+    var qsl = qSrcLinks(QS, q);
     var h = '<div class="card q" id="q-' + esc(q.id) + '"><p class="small muted qof">Question ' + n + ' of ' + QS.Q.length + '</p><p class="qtext"><span class="qn">' + n + '</span>' + esc(q.text) + '</p>' +
-      (q.refs ? '<p class="small muted">Reference: ' + esc(q.refs) + '</p>' : "") +
+      (q.refs || qsl ? '<p class="small muted qsrc">' + (q.refs ? 'Reference: ' + esc(q.refs) : "") + (qsl ? (q.refs ? " · " : "") + 'Official source: ' + qsl : "") + '</p>' : "") +
       (a.rule && rl ? '<p class="small qrule"><strong>Set to Not applicable by your answer to question ' + (qNumIn(QS, a.rule) || "") + '</strong> (' + esc(rl.ref) + '). Indicative: if it does apply to you, change the answer.</p>' : "") +
       (rfrom.length ? '<p class="small muted qrulehint">If you answer Not applicable here, ' + rfrom.map(function (r) { var ns = r.then.map(function (t) { return qNumIn(QS, t); }).filter(Boolean); return ns.length ? 'question' + (ns.length === 1 ? " " : "s ") + ns.join(", ") + (ns.length === 1 ? " is" : " are") + ' also marked Not applicable (' + esc(r.ref) + ')' : ""; }).filter(Boolean).join("; ") + ', unless already answered.</p>' : "");
     var bul = (q.bullets || []).filter(function (b) { return its.indexOf(b[0]) >= 0; });
@@ -3371,13 +3373,45 @@
     });
   }
 
+  /* Official source of one item, as specific as the source allows: the article on EUR-Lex (#art_N, the annex for the
+   * NIS2 IR), the page of the paragraph in the CBC consolidation, the subcategory in the NIST AI RMF Playbook.
+   * ISO publishes no page per clause or control, so ISO items link to the standard's page on iso.org. */
+  var EURLEX = { dora: 1, rts: 1, nis2: 1, nis2ir: 1, gdpr: 1, aiact: 1 };
+  function srcOf(fw, it) {
+    var f = FW[fw] || {}, ref = String((it && it.ref) || ""), base = String(f.source || "").split("#")[0], m, cp = D.cbcPdf;
+    if (EURLEX[fw] && base.indexOf("eur-lex.europa.eu") >= 0) {
+      if ((m = /^Art\.\s*(\d+[a-z]?)\b/.exec(ref))) return { url: base + "#art_" + m[1], label: f.short + " " + ref + " (EUR-Lex" + (/^Art\.\s*\d+[a-z]?(\(|$)/.test(ref) ? "" : ", opens at Art. " + m[1]) + ")", exact: true };
+      if (/^Annex/.test(ref)) return { url: base + "#anx_1", label: f.short + " Annex (section " + ref.replace(/^Annex\s*(s\.)?\s*/, "") + " within it; EUR-Lex)", exact: true };
+    }
+    if (fw === "cbc" && cp && cp.pages && (m = /^Para\.\s*(\d+[AB]?)(\(\d+\))?/.exec(ref))) {
+      var pg = cp.pages[m[1] + (m[2] || "")] || cp.pages[m[1]];
+      if (pg) return { url: cp.url + "#page=" + pg, label: "CBC Directive Para. " + m[1] + (m[2] || "") + ", unofficial consolidation by the CBC, in Greek (centralbank.cy), p. " + pg, exact: true };
+    }
+    if (fw === "nistrmf" && (m = /^(GOVERN|MAP|MEASURE|MANAGE)\s+(\d+)\.(\d+)$/.exec(ref))) {
+      var fn = m[1].toLowerCase();
+      return { url: "https://airc.nist.gov/airmf-resources/playbook/" + fn + "/#" + fn + "-" + m[2] + "-" + m[3], label: ref + " (NIST AI RMF Playbook, airc.nist.gov)", exact: true };
+    }
+    return { url: base, label: (f.name || fw) + (/^iso/.test(fw) ? " (iso.org; ISO publishes no page per clause or control)" : ""), exact: false };
+  }
+  function srcA(s, txt) { return '<a href="' + esc(s.url) + '" target="_blank" rel="noopener" title="' + esc(s.label) + '">' + esc(txt || s.label) + '</a>'; }
+  /* Source links of a question: one per distinct source location of its items. */
+  function qSrcLinks(QS, q) {
+    var seen = {}, out = [];
+    (q.controls || q.items || []).forEach(function (id) {
+      var R = REQ[id], fw = R ? R.fw : ISO[id] ? "iso27001" : null; if (!fw) return;
+      var s = srcOf(fw, R ? R.item : ISO[id]), t = s.exact ? (R.item.ref || R.item.id) : /^iso/.test(fw) ? FW[fw].short + " (iso.org)" : s.label;
+      if (seen[s.url + "|" + t]) return; seen[s.url + "|" + t] = 1;
+      out.push(srcA(s, t));
+    });
+    return out.join(", ");
+  }
   /* ---------- 4. Action library: one suggested action per requirement, with its official source ---------- */
   function libAction(fw, it) {
-    var f = FW[fw];
-    if (fw === "iso27001") return { title: "Implement ISO 27001 " + label(it) + " " + it.name, detail: it.desc || "", src: f.source, srcLabel: "ISO/IEC 27001 (iso.org); numbers and titles only" };
+    var f = FW[fw], s = srcOf(fw, it);
+    if (fw === "iso27001") return { title: "Implement ISO 27001 " + label(it) + " " + it.name, detail: it.desc || "", src: s.url, srcLabel: "ISO/IEC 27001 (iso.org; no page per control); numbers and titles only" };
     var txt = it.hint || it.desc || "";
     return { title: "Meet " + f.short + " " + (it.ref || it.id) + ": " + it.name, detail: txt + (it.beyond ? (txt ? " " : "") + "Also: " + it.beyond : ""),
-      src: f.source, srcLabel: f.name + ", " + (it.ref || it.id) };
+      src: s.url, srcLabel: s.label };
   }
   function libPanel(fw0, only) {
     var fws = onList().filter(function (f) { return itemsOf(f.id) && itemsOf(f.id).length; });

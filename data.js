@@ -30,11 +30,14 @@
  */
 
 window.GRC_DATA = {
-  version: "1.23.0",
+  version: "1.23.1",
   updated: "2026-12-06",
 
   /* Newest first. Shown to returning users when the reference data changes. */
   changelog: [
+    { version: "1.23.1", date: "2026-12-06", items: [
+      "Official source links now open the exact place: the article on EUR-Lex for DORA, the DORA RTS, NIS2, GDPR and the EU AI Act (the Annex for the NIS2 Implementing Regulation), the page of the paragraph in the CBC's unofficial consolidation of its Directive (in Greek, centralbank.cy) and the subcategory in the NIST AI RMF Playbook. ISO publishes no page per clause or control, so ISO 27001 and ISO 42001 link to the standard on iso.org. Shown in each requirement, each question and the action library."
+    ] },
     { version: "1.23.0", date: "2026-12-06", items: [
       "Questionnaires: applicability rules (for example DORA Art. 28 Not applicable marks the dependent third-party questions Not applicable, with the reason; indicative and changeable), a section navigator with progress, Question x of N, Next unanswered, and a filter for unanswered, gaps or answers missing details.",
       "Audit-ready answers (on/off): a justification and a document or record are required before an answer is applied. Excel template and import of answers (.xlsx or .csv) with a preview; a preview of every status change before you apply.",
@@ -1270,6 +1273,10 @@ window.GRC_DATA = {
   /* 1.23: applicability rules between questions of the same questionnaire. When the trigger question is answered
      with one of the answers in "a", the questions in "then" that are still unanswered are marked Not applicable
      with the reason "why". Indicative judgement based on the article cited in "ref"; the user can change any answer. */
+  /* Page of each paragraph in the unofficial consolidation of the CBC Internal Governance Directive, in Greek,
+   * published by the Central Bank of Cyprus. Checked against the PDF of 27 July 2026 (77 pages). Used for #page= links. */
+  cbcPdf: { url: "https://www.centralbank.cy/images/media/pdf_el/2026-07-27-GOVERNANCE-DIRECTIVE-2021-UP-TO-(N2)-2026-CI-UNOFFICIAL-CONSOL-GR.pdf", date: "2026-07-27",
+    pages: {"5": 9, "6": 10, "7": 12, "8": 16, "9": 17, "10": 18, "11": 18, "12": 19, "13": 19, "14": 20, "15": 20, "16": 21, "17": 22, "18": 22, "19": 23, "20": 24, "21": 25, "22": 26, "23": 26, "24": 27, "25": 27, "26": 27, "27": 28, "28": 28, "29": 29, "30": 29, "31": 30, "32": 33, "33": 33, "34": 33, "35": 34, "36": 35, "37": 36, "38": 37, "39": 38, "40": 39, "41": 40, "42": 40, "43": 42, "44": 43, "45": 43, "46": 44, "47": 44, "48": 44, "49": 44, "50": 45, "51": 45, "52": 47, "53": 48, "54": 49, "55": 49, "56": 50, "57": 50, "58": 53, "59": 54, "60": 55, "61": 55, "62": 56, "63": 57, "64": 57, "65": 57, "66": 58, "67": 58, "68": 59, "69": 59, "70": 59, "71": 60, "72": 61, "73": 64, "74": 65, "75": 65, "76": 66, "77": 66, "78": 67, "79": 68, "80": 69, "81": 69, "82": 70, "83": 70, "84": 71, "85": 71, "86": 72, "51B": 46, "51A": 45, "7(16)": 14, "52(1)": 47, "52(2)": 48, "52(3)": 48, "52(4)": 48, "75(1)": 65, "75(2)": 66} },
   qRules: [
     { "if": "dora-q-tprm", a: ["na"], then: ["dora-q-precontract", "dora-i-DORA-29", "dora-q-contracts", "dora-q-exit", "dora-q-ctpp", "dora-i-DORA-31"], ref: "DORA Art. 28(1)",
       why: "No ICT services are used from ICT third-party service providers, so the third-party risk duties that build on Art. 28 have nothing to apply to (indicative; confirm, including intra-group providers)." },
