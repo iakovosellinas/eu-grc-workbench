@@ -453,3 +453,18 @@ input.vh:focus-visible + label.btn { outline: 2px solid var(--gold); outline-off
   .mattab th, .mattab td { white-space: normal !important; padding: .4rem .35rem; }
   .mattab select { max-width: 6.8rem; width: 100%; }
 }
+
+/* Supervisory focus (1.24.0): subtle marker, details on demand */
+.sftag { display: inline-block; font-size: .7rem; font-weight: 600; letter-spacing: .01em; color: var(--navy-2); background: var(--tint); border: 1px solid var(--gold); border-radius: 999px; padding: 0 .45rem; line-height: 1.45; white-space: nowrap; vertical-align: .1em; }
+.sfbox { margin: .35rem 0 .5rem; }
+.sfbox > summary { cursor: pointer; list-style: none; display: inline-flex; align-items: center; gap: .3rem; min-height: 28px; }
+.sfbox > summary::-webkit-details-marker { display: none; }
+.sfbox > summary::after { content: "\25BE"; font-size: .7rem; color: var(--accent); }
+.sfbox[open] > summary::after { content: "\25B4"; }
+.sfbox > summary:focus-visible { outline: 2px solid var(--navy-2); outline-offset: 2px; border-radius: 4px; }
+.sflist { margin: .35rem 0 .2rem; padding: .45rem .6rem .45rem 1.4rem; background: var(--tint); border-left: 3px solid var(--gold); border-radius: 4px; font-size: .86rem; }
+.sflist li + li { margin-top: .4rem; }
+.sfcheck { display: block; margin-top: .15rem; }
+.sfnote { margin: .2rem 0 0; }
+.sfsrc { margin-top: .15rem; color: var(--muted); }
+@media print { .sfbox > summary::after { content: ""; } }
