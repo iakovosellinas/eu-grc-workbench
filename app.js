@@ -72,7 +72,7 @@
   function normalize(st) {
     st = st && typeof st === "object" ? st : blank();
     ["controls", "reqs", "kpis"].forEach(function (k) { if (!st[k] || typeof st[k] !== "object" || Array.isArray(st[k])) st[k] = {}; });
-    ["risks", "assets", "evidence", "actions", "aiSystems"].forEach(function (k) { if (!Array.isArray(st[k])) st[k] = []; });
+    ["risks", "assets", "evidence", "actions", "aiSystems"].forEach(function (k) { if (!Array.isArray(st[k])) st[k] = []; st[k] = st[k].filter(function (x) { return x && typeof x === "object"; }); });
     st.aiSystems = st.aiSystems.filter(function (x) { return x && typeof x === "object" && x.id; });
     /* framework profiles: only known keys and fields, string values */
     var pin = st.profile && typeof st.profile === "object" ? st.profile : {}; st.profile = {};
@@ -148,6 +148,24 @@
     if (!st.hist || typeof st.hist !== "object" || Array.isArray(st.hist)) st.hist = {};
     if (!st.histBase || typeof st.histBase !== "object") st.histBase = histState(st);   // start of the history: today's statuses
     if (!st.reported || typeof st.reported !== "object" || Array.isArray(st.reported)) st.reported = {};
+    /* 1.23: maturity, sign-off, assessment rounds, residual risk, audit-ready answers */
+    ["maturity", "signoff", "rounds", "roundDue"].forEach(function (k) { if (!st[k] || typeof st[k] !== "object" || Array.isArray(st[k])) st[k] = {}; });
+    Object.keys(st.maturity).forEach(function (fw) {
+      var m = st.maturity[fw]; if (!m || typeof m !== "object" || Array.isArray(m)) { delete st.maturity[fw]; return; }
+      Object.keys(m).forEach(function (g) { var x = m[g]; if (!x || typeof x !== "object") { delete m[g]; return; } ["c", "t"].forEach(function (k) { if (!(typeof x[k] === "number" && x[k] >= 0 && x[k] <= 5 && x[k] === Math.round(x[k]))) delete x[k]; }); if (!Object.keys(x).length) delete m[g]; });
+    });
+    Object.keys(st.signoff).forEach(function (fw) { var o = st.signoff[fw]; if (!o || typeof o !== "object") { delete st.signoff[fw]; return; } ["prep", "prepDate", "rev", "revDate", "status"].forEach(function (k) { if (o[k] != null) o[k] = String(o[k]).slice(0, 120); }); if (o.status && ["Draft", "Reviewed", "Final"].indexOf(o.status) < 0) o.status = "Draft"; if (o.snap && (typeof o.snap !== "object" || !o.snap.cov || typeof o.snap.cov !== "object" || typeof o.snap.h !== "string")) delete o.snap; });
+    /* Until 1.22 one "Prepared by" served every report: carry it over once to each framework. */
+    if (!st.signMig) { var pp = String(st.settings.preparer || "").slice(0, 120); if (pp) D.frameworks.forEach(function (f) { if (!st.signoff[f.id]) st.signoff[f.id] = { prep: pp, status: "Draft" }; }); st.signMig = 1; }
+    Object.keys(st.rounds).forEach(function (fw) { if (!Array.isArray(st.rounds[fw])) delete st.rounds[fw]; else st.rounds[fw] = st.rounds[fw].filter(function (r) { return r && typeof r === "object" && r.id && r.cov && typeof r.cov === "object" && r.sum && typeof r.sum === "object"; }).map(function (r) {
+      if (!r.quest || typeof r.quest !== "object") r.quest = {}; r.date = String(r.date || "").slice(0, 10); r.label = String(r.label || "").slice(0, 80); r.score = Number(r.score) || 0; r.id = String(r.id);
+      ["covered", "partial", "gap", "na", "total"].forEach(function (k) { r.sum[k] = Number(r.sum[k]) || 0; });
+      Object.keys(r.cov).forEach(function (id) { if (["covered", "partial", "gap", "na"].indexOf(r.cov[id]) < 0) delete r.cov[id]; });
+      return r; }); });
+    Object.keys(st.roundDue).forEach(function (fw) { if (!/^\d{4}-\d{2}-\d{2}$/.test(String(st.roundDue[fw]))) delete st.roundDue[fw]; });
+    st.risks.forEach(function (r) { ["rlik", "rimp"].forEach(function (k) { if (r[k] == null || r[k] === "") { delete r[k]; return; } var v = Number(r[k]); if (v >= 1 && v <= 5 && v === Math.round(v)) r[k] = v; else delete r[k]; }); });
+    st.settings.strict = st.settings.strict === true;
+    try { qRulesAll(st); } catch (e) { /* rules are a convenience */ }
     return st;
   }
   var META = load(META_KEY, null);
@@ -528,6 +546,8 @@
   }
   function setWidths(root) {
     $all("[data-w]", root).forEach(function (el) { el.style.width = el.getAttribute("data-w") + "%"; });
+    $all("[data-l]", root).forEach(function (el) { el.style.left = el.getAttribute("data-l") + "%"; });
+    $all("[data-h]", root).forEach(function (el) { el.style.height = el.getAttribute("data-h") + "%"; });
   }
 
   /* ---------- Dashboard ---------- */
@@ -577,13 +597,7 @@
       '</div>';
 
     if (!empty) h += '<div class="grid g2">' + nextCard() + progressCard() + '</div>';
-    h += '<div class="grid g2" style-free><div class="card"><h2>Coverage by framework</h2><div class="cov">';
-    catFws(cat, true).forEach(function (f) {
-      var s = fwSummaryIn(f.id, cat), t = s.total - s.na || 1;
-      h += '<span class="name">' + esc(f.short) + (f.id === "gdpr" && isAi ? ' <span class="small muted">(AI-relevant)</span>' : "") + '</span>' + covBar(s) +
-        '<span class="pct">' + Math.round((s.covered + s.partial * 0.5) / t * 100) + '%</span>';
-    });
-    h += '</div><div class="legend"><span><i class="b-ok"></i>Covered</span><span><i class="b-part"></i>Partial</span><span><i class="b-gap"></i>Gap</span><span>% counts partial as half</span></div></div>';
+    h += '<div class="grid g2" style-free>' + overviewCard(cat);
 
     // Top gaps
     var gaps = [];
@@ -621,7 +635,7 @@
         '<td class="hide-sm small muted">' + esc(v.date || "") + '</td></tr>';
     });
     if (!isAi) h += '</tbody></table></div></div>';
-    h += '<div class="card"><h2>Open risks by likelihood and impact</h2>' + heatMap() + '<p class="small muted">Count of open risks in each cell. Score = likelihood × impact (1-25).</p></div></div>';
+    h += '<div class="card"><h2>Open risks by likelihood and impact (inherent)</h2>' + heatMap() + '<p class="small muted">Count of open risks in each cell. Score = likelihood × impact (1-25).</p></div></div>';
     var due = reviewList().filter(function (x) { return dueState(x.next); });
     var lateActs = S.actions.filter(function (a) { return a.status !== "Done" && dueState(a.due); }).sort(function (a, b) { return a.due < b.due ? -1 : 1; });
     h += '<div class="grid g2"><div class="card"><h2>Due for review (' + due.length + ')</h2><p class="small"><a href="#" data-goto="due">See everything due across all frameworks</a>, and add it to your calendar.</p>' + (due.length ? '<ul class="maplist">' + due.slice(0, 10).map(function (x) {
@@ -1265,12 +1279,15 @@
     var rows = S.risks.slice().sort(function (a, b) { return riskScore(b) - riskScore(a); });
     var h = '<div class="view-head"><div><h1>Risk register</h1><p>Likelihood and impact on a 1-5 scale. Link each risk to the controls that treat it' + (catOn("ai") ? ", and AI risks to the AI system they concern" : "") + '.</p></div>' +
       '<div class="toolbar"><button class="btn" id="addRisk">Add risk</button></div></div>' +
-      '<div class="tablewrap"><table><thead><tr><th>Risk</th><th>Score</th><th class="hide-sm">Asset or AI system</th><th class="hide-sm">Treatment</th><th class="hide-sm">Owner</th><th>Status</th></tr></thead><tbody>';
+      (S.risks.length ? (function () { var op = S.risks.filter(function (r) { return r.status !== "Closed"; }), hi = heatMapOf("inh"), hr = heatMapOf("res");
+        return '<div class="grid g3 riskgrid"><div class="card"><h2>Open risks: inherent and residual</h2>' + riskLevelsTable(op) + '<p class="small muted">Inherent: before treatment. Residual: after the treating controls. Scores are likelihood × impact (1-25).</p></div>' +
+          '<div class="card"><h2>Inherent</h2>' + hi.html + '</div><div class="card"><h2>Residual</h2>' + (hr.n ? hr.html : '<p class="small muted">Set the residual likelihood and impact of a risk to see it here.</p>') + '</div></div>'; })() : "") +
+      '<div class="tablewrap"><table><thead><tr><th>Risk</th><th>Inherent to residual</th><th class="hide-sm">Asset or AI system</th><th class="hide-sm">Treatment</th><th class="hide-sm">Owner</th><th>Status</th></tr></thead><tbody>';
     if (!rows.length) h += '<tr><td colspan="6" class="empty">No risks yet.</td></tr>';
     rows.forEach(function (r) {
       var sc = riskScore(r), lv = riskLevel(sc), a = S.assets.filter(function (x) { return x.id === r.asset; })[0], sy = r.system ? S.aiSystems.filter(function (x) { return x.id === r.system; })[0] : null;
-      h += '<tr class="click" tabindex="0" data-risk="' + esc(r.id) + '"><td>' + esc(r.title) + '<div class="small muted">' + esc(r.threat || "") + '</div></td>' +
-        '<td><span class="pill lvl-' + lv + '">' + sc + ' ' + lv + '</span></td><td class="hide-sm">' + esc([a ? a.name : "", sy ? "AI system: " + sy.name : ""].filter(Boolean).join("; ")) + '</td>' +
+      h += '<tr class="click" tabindex="0" data-risk="' + esc(r.id) + '"><td>' + esc(r.title) + (r.src ? ' <span class="auto">suggested</span>' : "") + '<div class="small muted">' + esc(String(r.threat || "").slice(0, 200)) + '</div></td>' +
+        '<td>' + riskPair(r) + '</td><td class="hide-sm">' + esc([a ? a.name : "", sy ? "AI system: " + sy.name : ""].filter(Boolean).join("; ")) + '</td>' +
         '<td class="hide-sm">' + esc(r.treatment || "") + '</td><td class="hide-sm">' + esc(r.owner || "") + '</td><td>' + esc(r.status || "Open") + '</td></tr>';
     });
     h += '</tbody></table></div>';
@@ -1279,14 +1296,23 @@
   }
   function opts(list, sel) { return list.map(function (v) { return '<option' + (String(v) === String(sel) ? " selected" : "") + '>' + esc(v) + '</option>'; }).join(""); }
   function openRisk(id, pre) {
-    var r = id ? S.risks.filter(function (x) { return x.id === id; })[0] : { id: uid(), title: "", threat: "", asset: "", system: (pre && pre.system) || "", likelihood: 3, impact: 3, treatment: "Mitigate", controls: "", owner: "", due: "", status: "Open" };
+    pre = pre || {};
+    var sug = !id && pre.suggest;
+    var r = id ? S.risks.filter(function (x) { return x.id === id; })[0] : { id: uid(), title: pre.title || "", threat: pre.threat || "", asset: "", system: pre.system || "", likelihood: sug ? "" : 3, impact: sug ? "" : 3, treatment: "Mitigate", controls: pre.controls || "", owner: pre.owner || "", due: "", status: "Open" };
     if (!r) return;
-    var h = '<div class="field"><label for="kT">Risk title</label><input type="text" id="kT" value="' + esc(r.title) + '"></div>' +
+    var lvOpts = function (v, none) { return (none ? '<option value="">' + none + '</option>' : "") + [1, 2, 3, 4, 5].map(function (n) { return '<option value="' + n + '"' + (String(n) === String(v) ? " selected" : "") + '>' + n + '</option>'; }).join(""); };
+    var h = (sug ? '<p class="fwnote small"><strong>Suggested from a questionnaire answer.</strong> Indicative: check the wording, then set likelihood and impact yourself. Nothing is saved until you press Save.</p>' : "") +
+      (r.src && id ? '<p class="small muted">Suggested from a questionnaire answer (indicative).</p>' : "") +
+      '<div class="field"><label for="kT">Risk title</label><input type="text" id="kT" value="' + esc(r.title) + '"></div>' +
       '<div class="field"><label for="kTh">Threat and vulnerability</label><textarea id="kTh">' + esc(r.threat) + '</textarea></div>' +
       '<div class="field"><label for="kA">Asset</label><select id="kA"><option value="">None</option>' + S.assets.map(function (a) { return '<option value="' + esc(a.id) + '"' + (a.id === r.asset ? " selected" : "") + '>' + esc(a.name) + '</option>'; }).join("") + '</select></div>' +
       (S.aiSystems.length ? '<div class="field"><label for="kSy">AI system</label><select id="kSy"><option value="">None</option>' + S.aiSystems.map(function (a) { return '<option value="' + esc(a.id) + '"' + (a.id === r.system ? " selected" : "") + '>' + esc(a.name) + '</option>'; }).join("") + '</select></div>' : "") +
-      '<div class="row2"><div class="field"><label for="kL">Likelihood (1-5)</label><select id="kL">' + opts([1, 2, 3, 4, 5], r.likelihood) + '</select></div>' +
-      '<div class="field"><label for="kI">Impact (1-5)</label><select id="kI">' + opts([1, 2, 3, 4, 5], r.impact) + '</select></div></div>' +
+      '<p class="small"><strong>Inherent risk</strong>: before the treating controls.</p>' +
+      '<div class="row2"><div class="field"><label for="kL">Inherent likelihood (1-5)</label><select id="kL">' + lvOpts(r.likelihood, sug ? "Choose" : "") + '</select></div>' +
+      '<div class="field"><label for="kI">Inherent impact (1-5)</label><select id="kI">' + lvOpts(r.impact, sug ? "Choose" : "") + '</select></div></div>' +
+      '<p class="small"><strong>Residual risk</strong>: after the treating controls work as planned. Leave it unset until you can judge it.</p>' +
+      '<div class="row2"><div class="field"><label for="kRL">Residual likelihood</label><select id="kRL">' + lvOpts(r.rlik, "Not set") + '</select></div>' +
+      '<div class="field"><label for="kRI">Residual impact</label><select id="kRI">' + lvOpts(r.rimp, "Not set") + '</select></div></div>' +
       '<div class="row2"><div class="field"><label for="kTr">Treatment</label><select id="kTr">' + opts(["Mitigate", "Accept", "Transfer", "Avoid"], r.treatment) + '</select></div>' +
       '<div class="field"><label for="kS">Status</label><select id="kS">' + opts(["Open", "In treatment", "Closed"], r.status) + '</select></div></div>' +
       '<div class="field"><label for="kC">Treating controls (ISO 27001 or ISO 42001 numbers, comma separated)</label><input type="text" id="kC" value="' + esc(r.controls) + '" placeholder="A.5.15, A.8.5"></div>' +
@@ -1297,7 +1323,13 @@
       $("#kSave", body).addEventListener("click", function () {
         var t = $("#kT", body).value.trim(); if (!t) { toast("Give the risk a title"); return; }
         r.title = t; r.threat = $("#kTh", body).value.trim(); r.asset = $("#kA", body).value; if ($("#kSy", body)) r.system = $("#kSy", body).value;
+        if (!$("#kL", body).value || !$("#kI", body).value) { toast("Set the inherent likelihood and impact"); ($("#kL", body).value ? $("#kI", body) : $("#kL", body)).focus(); return; }
+        var rl = $("#kRL", body).value, ri = $("#kRI", body).value;
+        if (!!rl !== !!ri) { toast("Set both residual likelihood and impact, or neither"); (rl ? $("#kRI", body) : $("#kRL", body)).focus(); return; }
+        if (rl && Number(rl) * Number(ri) > Number($("#kL", body).value) * Number($("#kI", body).value) && !confirm("The residual risk is higher than the inherent risk. Keep it?")) return;
         r.likelihood = Number($("#kL", body).value); r.impact = Number($("#kI", body).value);
+        if (rl) { r.rlik = Number(rl); r.rimp = Number(ri); } else { delete r.rlik; delete r.rimp; }
+        if (sug && pre.src) { r.src = pre.src; r.created = today(); }
         r.treatment = $("#kTr", body).value; r.status = $("#kS", body).value;
         r.controls = $("#kC", body).value.trim(); r.owner = $("#kO", body).value.trim(); r.due = $("#kD", body).value;
         if (!id) S.risks.push(r);
@@ -1421,10 +1453,11 @@
     download("gap-report-" + fw + "-" + stamp() + ".csv", csv(rows));
   }
   function exportRisks() {
-    var rows = [["Risk", "Threat", "Asset", "AI system", "Likelihood", "Impact", "Score", "Level", "Treatment", "Treating controls", "Owner", "Due", "Status"]];
+    var rows = [["Risk", "Threat", "Asset", "AI system", "Inherent likelihood", "Inherent impact", "Inherent score", "Inherent level", "Residual likelihood", "Residual impact", "Residual score", "Residual level", "Treatment", "Treating controls", "Owner", "Due", "Status", "Source"]];
     S.risks.forEach(function (r) {
       var a = S.assets.filter(function (x) { return x.id === r.asset; })[0], sc = riskScore(r), sy = r.system ? S.aiSystems.filter(function (x) { return x.id === r.system; })[0] : null;
-      rows.push([r.title, r.threat, a ? a.name : "", sy ? sy.name : "", r.likelihood, r.impact, sc, riskLevel(sc), r.treatment, r.controls, r.owner, r.due, r.status]);
+      var rs = riskRes(r);
+      rows.push([r.title, r.threat, a ? a.name : "", sy ? sy.name : "", r.likelihood, r.impact, sc, riskLevel(sc), r.rlik || "", r.rimp || "", rs == null ? "" : rs, rs == null ? "" : riskLevel(rs), r.treatment, r.controls, r.owner, r.due, r.status, r.src ? "Suggested from questionnaire (indicative)" : ""]);
     });
     download("risk-register-" + stamp() + ".csv", csv(rows));
   }
@@ -1605,6 +1638,8 @@
     n.wizardDone = !!st.wizardDone; n.chosen = !!st.chosen;
     n.certGoal = st.certGoal && typeof st.certGoal === "object" ? st.certGoal : {};
     n.reported = st.reported && typeof st.reported === "object" ? st.reported : {};
+    ["maturity", "signoff", "rounds", "roundDue"].forEach(function (k) { if (st[k] && typeof st[k] === "object") n[k] = st[k]; });
+    if (st.signMig) n.signMig = 1;
     n.cat = st.cat;
     n.savedAt = new Date().toISOString().slice(0, 16).replace("T", " ");
     return normalize(n);
@@ -1795,7 +1830,7 @@
       return true;
     }).sort(function (a, b) { return (a.due || "9999") < (b.due || "9999") ? -1 : 1; });
     var h = '<div class="view-head"><div><h1>Actions</h1><p>Work to close gaps and treat risks, with owners and due dates. Create them from any control or requirement, or in bulk from the gaps of a framework.</p></div>' +
-      '<div class="toolbar">' + ownerSelect("aO") + '<button class="btn" id="acAdd">Add action</button></div></div>' +
+      '<div class="toolbar">' + ownerSelect("aO") + '<button class="btn" id="acAdd">Add action</button><button class="btn ghost" id="acLib">Action library</button></div></div>' +
       '<div class="fwtabs" role="group" aria-label="Show actions">' + [["open", "Open"], ["overdue", "Overdue"], ["done", "Done"], ["all", "All"]].map(function (x) {
         var n = x[0] === "open" ? S.actions.filter(function (a) { return a.status !== "Done"; }).length : x[0] === "overdue" ? S.actions.filter(actionLate).length : x[0] === "done" ? S.actions.filter(function (a) { return a.status === "Done"; }).length : S.actions.length;
         return '<button data-af="' + x[0] + '" aria-pressed="' + (af.show === x[0]) + '">' + x[1] + ' (' + n + ')</button>';
@@ -1810,6 +1845,7 @@
     h += '</tbody></table></div>';
     el.innerHTML = h;
     $("#acAdd", el).addEventListener("click", function () { openAction(null, {}); });
+    $("#acLib", el).addEventListener("click", function () { libPanel(); });
     bindOwner(el, "aO", renderActions);
     $all("[data-af]", el).forEach(function (b) { b.addEventListener("click", function () { af.show = b.dataset.af; renderActions(); }); });
   }
@@ -2202,7 +2238,8 @@
     var el = $("#view-assessment");
     if (!vis(assessFw)) assessFw = onList()[0].id;
     var fw = assessFw, f = FW[fw], AD = assessData(fw), sum = AD.sum, rows = AD.rows, groups = AD.groups, key = AD.key, acts = AD.acts, beyondOpen = AD.beyondOpen;
-    var prevS = prevSnapshot();
+    var prevS = prevSnapshot(), sg = signOf(fw), sw = signWarn(fw), sn = 0, sec = function (t) { return '<h2>' + (++sn) + '. ' + t + '</h2>'; };
+    var rks = risksFor(fw).filter(function (r) { return r.status !== "Closed"; }).sort(function (a, b) { return riskScore(b) - riskScore(a); }), mAny = Object.keys(matOf(fw)).length > 0;
     var anyAuto = false;
     var cell = function (x) { if (!x.t) return '<span class="muted">-</span>'; if (x.auto) anyAuto = true; return esc(x.t) + (x.auto ? ' <span class="auto">auto</span>' : ""); };
     var sel1 = false;
@@ -2213,24 +2250,26 @@
       }).join("") + '</optgroup>';
     }).join("");
     var h = '<div class="toolbar noprint"><label class="small" for="asFw">Framework</label><select id="asFw">' + opts + '</select>' +
-      '<label class="small" for="asBy">Prepared by</label><input type="text" id="asBy" value="' + esc(S.settings.preparer || "") + '" placeholder="Name, role">' +
+      '<button class="btn ghost" id="asSign">Sign-off: ' + esc(sg.status) + (sw.length ? " (check)" : "") + '</button>' +
       '<label class="check small"><input type="checkbox" id="asAll"' + (S.settings.assessAll ? " checked" : "") + '> Show covered items in the detail</label>' +
       '<button class="btn" id="asPrint">Print or save as PDF</button><button class="btn ghost" id="asDocx">Word (.docx)</button><button class="btn ghost" id="asCsv">Excel (CSV)</button><button class="btn ghost" data-goto="reports">Back</button></div>' +
-      '<article class="report"><header><p class="small muted">Gap assessment · ' + esc(today()) + (S.settings.preparer ? " · Prepared by " + esc(S.settings.preparer) : "") + '</p>' +
+      (sw.length ? '<div class="fwnote small noprint"><strong>Sign-off:</strong> ' + sw.map(esc).join(" ") + '</div>' : "") +
+      '<article class="report"><header><p class="small muted">Gap assessment · ' + esc(today()) + (sg.prep ? " · Prepared by " + esc(sg.prep) : "") + (sg.rev ? " · Reviewed by " + esc(sg.rev) + (sg.revDate ? " on " + esc(sg.revDate) : "") : "") + ' · Status: ' + esc(sg.status) + '</p>' +
       '<h1>' + esc(S.org || projName() || "Organisation") + '</h1><p><strong>' + esc(f.name) + '</strong>' + (S.scope ? '<br>Scope: ' + esc(S.scope) : "") + '</p></header>' +
-      '<h2>1. Executive summary</h2><div class="kpis">' +
+      sec("Executive summary") + '<div class="kpis">' +
       '<div><b>' + fwScore(sum) + '%</b><span>overall score</span></div><div><b>' + sum.covered + '</b><span>' + covWord(fw, "covered").toLowerCase() + '</span></div>' +
       '<div><b>' + sum.partial + '</b><span>' + covWord(fw, "partial").toLowerCase() + '</span></div><div><b>' + sum.gap + '</b><span>' + covWord(fw, "gap").toLowerCase() + '</span></div>' +
-      '<div><b>' + acts.length + '</b><span>open actions</span></div></div>' +
+      '<div><b>' + acts.length + '</b><span>open actions</span></div>' + (rks.length ? '<div><b>' + rks.length + '</b><span>open risks</span></div>' : "") + '</div>' +
       '<p>' + esc(AD.summary) + '</p>' + (prevS && prevS.scores[fw] != null ? '<p>Progress: ' + prevS.scores[fw] + '% on ' + esc(prevS.date) + ', ' + fwScore(sum) + '% now ' + delta(prevS.scores[fw], fwScore(sum)) + '.</p>' : "") +
-      '<h2>2. Coverage by area</h2><table><thead><tr><th>Area</th><th>' + covWord(fw, "covered") + '</th><th>' + covWord(fw, "partial") + '</th><th>' + covWord(fw, "gap") + '</th><th>N/A</th><th>Score</th></tr></thead><tbody>' +
+      sec("Coverage by area") + '<table><thead><tr><th>Area</th><th>' + covWord(fw, "covered") + '</th><th>' + covWord(fw, "partial") + '</th><th>' + covWord(fw, "gap") + '</th><th>N/A</th><th>Score</th></tr></thead><tbody>' +
       groups.map(function (g) { return '<tr><td>' + esc(g.name) + '</td><td>' + g.covered + '</td><td>' + g.partial + '</td><td>' + g.gap + '</td><td>' + g.na + '</td><td>' + fwScore(g) + '%</td></tr>'; }).join("") + '</tbody></table>' +
-      '<h2>3. Key findings</h2>' + (key.length ? '<ol class="findings">' + key.map(function (r) {
+      '<section class="' + (mAny ? "" : "noprint") + '" id="asMat">' + sec("Maturity by area (indicative)") + matHtml(fw, groups) + '</section>' +
+      sec("Key findings") + (key.length ? '<ol class="findings">' + key.map(function (r) {
         var g = gapText(fw, r.it), rc = recText(fw, r.it);
         return '<li><strong>' + esc((fw === "iso27001" ? label(r.it) : (r.it.ref || r.it.id)) + " " + r.it.name) + '</strong> <span class="pill s-' + r.cov.v + '">' + covWord(fw, r.cov.v) + '</span>' +
           (g.t ? '<div><em>Gap:</em> ' + cell(g) + '</div>' : "") + (rc.t ? '<div><em>Recommendation:</em> ' + cell(rc) + '</div>' : "") + '</li>';
       }).join("") + '</ol>' : '<p>No open gaps.</p>') +
-      '<h2>4. Detailed assessment</h2><table class="long detail"><thead><tr><th>Ref.</th><th>Requirement</th><th>Status</th><th>Gap / finding</th><th>Recommendation</th><th>Owner / target</th></tr></thead><tbody>';
+      sec("Detailed assessment") + '<table class="long detail"><thead><tr><th>Ref.</th><th>Requirement</th><th>Status</th><th>Gap / finding</th><th>Recommendation</th><th>Owner / target</th></tr></thead><tbody>';
     var last = "";
     rows.forEach(function (r) {
       if (!S.settings.assessAll && (r.cov.v === "covered" || r.cov.v === "na")) return;
@@ -2241,18 +2280,49 @@
         '<td>' + cell(recText(fw, r.it)) + '</td><td class="small">' + esc(r.o.owner || "") + (r.o.due ? '<br>' + esc(r.o.due) : "") + '</td></tr>';
     });
     h += '</tbody></table>' + (!S.settings.assessAll ? '<p class="small muted">Only items with gaps are listed; ' + (sum.covered + sum.na) + ' ' + covWord(fw, "covered").toLowerCase() + ' or not applicable items are left out.</p>' : "") +
-      '<h2>5. Remediation plan</h2>' + (acts.length ? '<table class="long"><thead><tr><th>Action</th><th>For</th><th>Owner</th><th>Due</th><th>Status</th></tr></thead><tbody>' +
+      sec("Remediation plan") + (acts.length ? '<table class="long"><thead><tr><th>Action</th><th>For</th><th>Owner</th><th>Due</th><th>Status</th></tr></thead><tbody>' +
         acts.map(function (a) { return '<tr><td>' + esc(a.title) + '</td><td class="small">' + esc(itemName(a.link)) + '</td><td>' + esc(a.owner || "") + '</td><td>' + esc(a.due || "") + (actionLate(a) ? ' <span class="pill s-gap">overdue</span>' : "") + '</td><td>' + esc(a.status) + '</td></tr>'; }).join("") + '</tbody></table>'
-        : '<p>No open actions yet. Use <em>Create actions for open gaps</em> in the framework view, or add actions per item.</p>') +
-      '<h2>6. Method and limitations</h2><ul class="small">' + profScope(fw).map(function (t) { return '<li>' + esc(t) + '</li>'; }).join("") +
+        : '<p>No open actions yet. Use <em>Create actions for open gaps</em> in the framework view, the <button class="linkish noprint" id="asLib">action library</button>, or add actions per item.</p>') +
+      (rks.length ? sec("Open risks: inherent and residual") + '<table class="long"><thead><tr><th>Risk</th><th>Inherent</th><th>Residual</th><th>Treatment</th><th>Owner</th></tr></thead><tbody>' + rks.map(function (r) { var rs = riskRes(r); return '<tr><td>' + esc(r.title) + (r.src ? ' <span class="auto">suggested</span>' : "") + '</td><td>' + riskScore(r) + ' ' + riskLevel(riskScore(r)) + '</td><td>' + (rs == null ? "not set" : rs + " " + riskLevel(rs)) + '</td><td>' + esc(r.treatment || "") + '</td><td>' + esc(r.owner || "") + '</td></tr>'; }).join("") + '</tbody></table>' : "") +
+      sec("Gap timeline") + timelineHtml(fw) +
+      sec("Assessment rounds") + '<div id="asRounds">' + roundsHtml(fw, rdPick[fw]) + '</div>' +
+      sec("Method and limitations") + '<ul class="small">' + profScope(fw).map(function (t) { return '<li>' + esc(t) + '</li>'; }).join("") +
       '<li>' + esc(methodText(fw)) + '</li>' +
       '<li>Score counts partial coverage as half; not applicable items are excluded.</li>' +
       (anyAuto ? '<li>Text marked <span class="auto">auto</span> was generated from the recorded data where no finding or recommendation was written; review it before sharing.</li>' : "") +
       '<li>This is a self-assessment based on the information recorded. It is not an audit opinion or legal advice, and evidence has not been verified unless stated.</li>' +
-      '<li>ISO/IEC numbers and short titles are used for identification only; no text of the standards is included. EU acts: EUR-Lex. Prepared with EU GRC Workbench.</li></ul></article>';
+      '<li>ISO/IEC numbers and short titles are used for identification only; no text of the standards is included. EU acts: EUR-Lex. Prepared with EU GRC Workbench.</li>' +
+      (mAny ? '<li>Maturity levels are set by the assessor on an indicative scale of our own (0 to 5); they are judgement, not a measurement.</li>' : "") +
+      (rks.some(function (r) { return r.src; }) ? '<li>Risks marked suggested were proposed from questionnaire gaps; likelihood and impact were set by the user.</li>' : "") + '</ul>' +
+      sec("Sign-off") + '<table class="signtab"><thead><tr><th></th><th>Name</th><th>Date</th></tr></thead><tbody>' + signRows(fw).map(function (r) { return '<tr><td>' + esc(r[0]) + '</td><td>' + esc(r[1]) + '</td><td>' + esc(r[2]) + '</td></tr>'; }).join("") + '</tbody></table>' +
+      (sw.length ? '<p class="small">' + sw.map(esc).join(" ") + '</p>' : "") + '</article>';
     el.innerHTML = h;
+    setWidths(el);
+    $("#asSign", el).addEventListener("click", function () { signPanel(fw); });
+    var al = $("#asLib", el); if (al) al.addEventListener("click", function () { libPanel(fw); });
+    $all("select[data-mat]", el).forEach(function (sl) {
+      sl.addEventListener("change", function () {
+        S.maturity = S.maturity || {}; var M = S.maturity[fw] = S.maturity[fw] || {}, g = this.dataset.mat, k = this.dataset.mk, x = M[g] = M[g] || {};
+        if (this.value === "") delete x[k]; else x[k] = Number(this.value);
+        if (!Object.keys(x).length) delete M[g];
+        save(); var y = window.scrollY; renderAssessment(); window.scrollTo(0, y);
+        var back = $all("select[data-mat]").filter(function (z) { return z.dataset.mat === g && z.dataset.mk === k; })[0]; if (back) back.focus({ preventScroll: true });
+      });
+    });
+    var rdc = $("#rdClose", el); if (rdc) rdc.addEventListener("click", function () { roundPanel(fw); });
+    var bindRounds = function () {
+      var rp = $("#rdPick"); if (rp) rp.addEventListener("change", function () { rdPick[fw] = this.value; $("#asRounds").innerHTML = roundsHtml(fw, rdPick[fw]); bindRounds(); var b2 = $("#rdPick"); if (b2) b2.focus(); });
+      var c2 = $("#rdCsv"); if (c2) c2.addEventListener("click", function () { var r = roundsOf(fw).filter(function (x) { return x.id === c2.dataset.rd; })[0]; if (r) roundCsv(fw, r); });
+      var d2 = $("#rdDel"); if (d2) d2.addEventListener("click", function () {
+        if (!confirm("Delete this round? Its record, including the saved answers, cannot be recovered.")) return;
+        S.rounds[fw] = roundsOf(fw).filter(function (x) { return x.id !== d2.dataset.rd; }); delete rdPick[fw]; save(); renderAssessment(); toast("Round deleted");
+      });
+      var rc2 = $("#rdClose"); if (rc2 && rc2 !== rdc) rc2.addEventListener("click", function () { roundPanel(fw); });
+      setWidths($("#asRounds"));
+    };
+    bindRounds();
     $("#asFw", el).addEventListener("change", function () { assessFw = this.value; renderAssessment(); });
-    $("#asBy", el).addEventListener("change", function () { S.settings.preparer = this.value.trim().slice(0, 120); save(); renderAssessment(); });
+
     $("#asAll", el).addEventListener("change", function () { S.settings.assessAll = this.checked; save(); renderAssessment(); });
     $("#asCsv", el).addEventListener("click", function () { exportAssessment(fw); });
     $("#asDocx", el).addEventListener("click", function () { exportAssessmentDocx(fw); });
@@ -2269,6 +2339,10 @@
         (g.auto || rc.auto) ? "Auto (review)" : (g.t || rc.t ? "Written" : ""), o.owner || "", o.due || "", evShared(it.id).map(function (e) { return e.title; }).join("; "),
         fw === "iso27001" ? "" : supIds(it.id).map(function (s) { return supLbl(s) + " " + statusText(supSt(s)); }).join("; "), fw === "iso27001" ? "" : (it.beyond || "")]);
     });
+    if (!CAPTURE) {
+      rows.push([]); signRows(fw).forEach(function (r) { rows.push(r); });
+      var mr = matRows(fw, assessData(fw).groups); if (mr.length) { rows.push([]); rows.push(["Maturity (indicative): area", "Coverage", "Current", "Target", "Gap"]); mr.forEach(function (r) { rows.push(r); }); }
+    }
     download("gap-assessment-" + fw + "-" + stamp() + ".csv", csv(rows));
   }
 
@@ -2295,7 +2369,7 @@
       byCat().map(function (g) { return (catList().length > 1 ? '<tr class="grouprow"><td colspan="' + (prevB ? 7 : 6) + '">' + esc(g.cat.name) + '</td></tr>' : "") + g.fws.map(function (f) { var s2 = fwSummary(f.id), sc = fwScore(s2); return '<tr><td>' + esc(f.short) + (f.id === "gdpr" && catList().length > 1 ? ' <span class="small muted">(also in AI governance)</span>' : "") + '</td><td>' + s2.covered + '</td><td>' + s2.partial + '</td><td>' + s2.gap + '</td><td>' + s2.na + '</td><td>' + sc + '%</td>' + (prevB ? '<td>' + (prevB.scores[f.id] == null ? "-" : delta(prevB.scores[f.id], sc)) + '</td>' : "") + '</tr>'; }).join(""); }).join("") +
       '</tbody></table><p class="small muted">Score counts partial coverage as half. ' + (catOn("sec") || catOn("ai") ? "Coverage is based on " + (catOn("sec") && catOn("ai") ? "implemented ISO 27001 controls (security) and ISO 42001 items (AI governance)" : catOn("sec") ? "implemented ISO 27001 controls" : "implemented ISO 42001 items") + " and direct assessments; requirements marked * also contain obligations beyond " + (catOn("sec") && catOn("ai") ? "those standards" : catOn("sec") ? "ISO 27001" : "ISO 42001") + "." : "Coverage is based on direct assessments.") + '</p>' +
       '<h2>Main gaps and partial items</h2>' + (gaps.length ? '<ol>' + gaps.slice(0, 10).map(function (g) { return '<li>' + esc(g.f.short + " " + (g.it.ref || g.it.id) + " " + g.it.name) + (g.it.beyond ? " *" : "") + ' <span class="pill s-' + g.v + '">' + COVTXT[g.v] + '</span></li>'; }).join("") + '</ol>' + (gaps.length > 10 ? '<p class="small muted">' + (gaps.length - 10) + ' more open items in the gap assessment reports.</p>' : "") : '<p>No open gaps.</p>') +
-      '<h2>Top risks</h2>' + (open.length ? '<table><thead><tr><th>Risk</th><th>Score</th><th>Owner</th><th>Treatment due</th></tr></thead><tbody>' + open.slice(0, 8).map(function (r) { return '<tr><td>' + esc(r.title) + '</td><td>' + riskScore(r) + ' ' + riskLevel(riskScore(r)) + '</td><td>' + esc(r.owner || "") + '</td><td>' + esc(r.due || "") + '</td></tr>'; }).join("") + '</tbody></table>' : '<p>No open risks recorded.</p>') +
+      '<h2>Top risks</h2>' + (open.length ? '<table><thead><tr><th>Risk</th><th>Inherent</th><th>Residual</th><th>Owner</th><th>Treatment due</th></tr></thead><tbody>' + open.slice(0, 8).map(function (r) { var rs = riskRes(r); return '<tr><td>' + esc(r.title) + '</td><td>' + riskScore(r) + ' ' + riskLevel(riskScore(r)) + '</td><td>' + (rs == null ? "not set" : rs + " " + riskLevel(rs)) + '</td><td>' + esc(r.owner || "") + '</td><td>' + esc(r.due || "") + '</td></tr>'; }).join("") + '</tbody></table>' : '<p>No open risks recorded.</p>') +
       '<h2>Attention points</h2><ul><li>' + late.length + ' overdue action' + (late.length === 1 ? "" : "s") + '</li><li>' + reviewDue.length + ' evidence or control review' + (reviewDue.length === 1 ? "" : "s") + ' overdue</li><li>' +
       (offKpi.length ? offKpi.length + ' KPI' + (offKpi.length === 1 ? "" : "s") + ' off target: ' + esc(offKpi.map(function (k) { return k.name + " (" + S.kpis[k.id].value + (k.unit === "%" ? "%" : "") + " vs " + k.target + (k.unit === "%" ? "%" : "") + ")"; }).join("; ")) : "All recorded KPIs on target") + '</li></ul>' +
       '<p class="small muted">Prepared with EU GRC Workbench. Mappings are professional judgement, not an audit opinion. ISO/IEC numbers and short titles are used for identification only; no text of the standards is included.</p></article>';
@@ -2337,6 +2411,7 @@
     });
     S.actions.forEach(function (a) { if (a.status !== "Done") push({ date: a.due, what: "Action", name: a.title, owner: a.owner, fws: a.link && !/^risk:/.test(a.link) ? fwsOf(a.link) : [], attr: 'data-act="' + esc(a.id) + '"' }); });
     S.risks.forEach(function (r) { if (r.status !== "Closed") push({ date: r.due, what: "Risk treatment", name: r.title, owner: r.owner, fws: [], attr: 'data-risk="' + esc(r.id) + '"' }); });
+    Object.keys(S.roundDue || {}).forEach(function (fw) { if (FW[fw] && vis(fw)) push({ date: S.roundDue[fw], what: "Assessment round", name: "Next " + FW[fw].short + " assessment round", owner: signOf(fw).prep, fws: [fw], attr: 'data-round="' + esc(fw) + '"' }); });
     return out.sort(function (a, b) { return a.date < b.date ? -1 : a.date > b.date ? 1 : 0; });
   }
   function icsEsc(t) { return String(t || "").replace(/\\/g, "\\\\").replace(/[,;]/g, "\\$&").replace(/\r?\n/g, " "); }
@@ -2474,6 +2549,11 @@
         '<li><strong>Direct links between frameworks.</strong> Requirements on the same subject in different laws of one category are linked directly (for example DORA Art. 19 and NIS2 Art. 23, NIS2 Art. 21 and the NIS2 Implementing Regulation, EU AI Act Art. 27 and the GDPR DPIA). Each requirement shows its links under <em>Linked in other frameworks</em>, with any evidence recorded on the linked item. Questionnaire answers are offered through them. Most links cover only part of the other requirement, so a Yes or a No counts as Partial; Not applicable is never carried over, and answers to articles that do not apply to you (profile or AI systems register) are not used. Articles without a link are answered in their own framework. For financial entities DORA applies instead of NIS2 Art. 21 and 23 (NIS2 Art. 4). The links are indicative.</li>' +
         '<li><strong>Answer once, reuse it.</strong> An answer in one questionnaire is offered in the others through the direct links: in Security through ISO 27001 (for example, after DORA the ISO 27001 questionnaire shows which questions you already answered, which only in part, and what is left); in AI governance through ISO 42001 (EU AI Act answers feed ISO 42001, as Partial at most, and ISO 42001 answers feed the EU AI Act; ISO 27001 answers are never used for ISO 42001). Take one answer or all of them, check them, then apply. Where an item asks for more than its source, a Yes is offered only as Partial.</li>' +
         '<li><strong>Nothing changes until you apply.</strong> You see how many items will change first; statuses you already set are kept unless you choose to overwrite them.</li>' +
+        '<li><strong>Applicability rules.</strong> Some answers decide others: for example, Not applicable to DORA Art. 28 (no ICT third-party services) marks the dependent third-party questions Not applicable, with the reason and the article. Only unanswered questions are changed, and they change back if you change the first answer. The rules are indicative; change any answer that does apply to you.</li>' +
+        '<li><strong>Find your way.</strong> The section buttons show each section with answered and gap counts; <em>Next unanswered</em> takes you to the next open question; <em>Show</em> filters to unanswered questions, gaps (No or Partial) or answers missing details.</li>' +
+        '<li><strong>Audit-ready answers.</strong> Tick it to require a justification and a document or record for Yes and Partial (and what is missing for No) before an answer is applied. Incomplete answers stay in the questionnaire and are listed when you apply.</li>' +
+        '<li><strong>Answer in Excel.</strong> <em>Excel template</em> downloads every question with the answers so far. Fill it in, then <em>Import answers</em> (.xlsx or .csv): you see a preview, choose whether to keep or replace answers already recorded, and nothing is applied until you press Apply answers. The Apply panel lists every status change before you confirm.</li>' +
+        '<li><strong>From a gap to a risk or an action.</strong> On a No or Partial answer, <em>Suggest a risk</em> opens a prefilled risk; you set likelihood and impact (indicative). <em>Plan actions from the library</em> proposes one action per requirement with a link to the official text.</li>' +
         '<li><strong>Example of a good answer</strong> (access rights): Yes · Document: Access Management Procedure v2 · Owner: IT Manager · Reviewed: 2026-09-15 · Evidence: quarterly access review reports Q1-Q3 2026. <strong>Not enough</strong>: "Yes, we review access" with no document, owner or record.</li>' +
         '<li>Export the answers to CSV as a record of the workshop. They are also in the Excel workbook and the backup.</li></ul>'],
       ["aisys", "AI systems register and the EU AI Act", '<p>The EU AI Act sets obligations by role and by the risk of each AI system. The register (tab <em>AI systems</em>, in the AI governance category) turns that into a list you can work with.</p><ol>' +
@@ -2495,6 +2575,8 @@
         '<li><strong>Assess what ISO 27001 does not cover.</strong> Open the requirements marked <em>+ regulatory specifics</em> or <em>no ISO 27001 link</em> and set your own assessment (for DORA, for example: register of information, incident reporting deadlines, TLPT).</li>' +
         '<li><strong>Write the findings.</strong> In each open control or requirement, fill in <em>Gap / finding</em> (what is missing or not working) and <em>Recommendation</em> (what should be done). Where you leave them empty the report generates them from your data and marks them <span class="auto">auto</span>.</li>' +
         '<li><strong>Plan the remediation.</strong> Use <em>Create actions for open gaps</em> in the framework view, then set owners and due dates.</li>' +
+        '<li><strong>Set maturity and sign off.</strong> In the report, set the current and target maturity of each area (indicative 0 to 5 scale) and press <em>Sign-off</em> to record who prepared and who reviewed it, the dates and the status (Draft, Reviewed, Final). The report warns if the same person did both, or if statuses changed after the review.</li>' +
+        '<li><strong>Repeat it.</strong> Close the round when the assessment is complete (for example yearly). The next report compares itself with the previous round, item by item, and the gap timeline shows when each gap opened and closed.</li>' +
         '<li><strong>Produce the report.</strong> Frameworks, <em>Gap assessment report</em> (or Reports). Add <em>Prepared by</em>, decide whether covered items appear in the detail, then print or save as PDF, or download it as Word (.docx) to edit before sending. The Excel workbook holds everything in one file.</li>' +
         '<li><strong>Review before sharing.</strong> Read every <span class="auto">auto</span> text, check evidence, and remember that the report reflects what was recorded: it is a self-assessment, not an audit opinion.</li></ol>'],
       ["evidence", "Evidence and reviews", '<ul>' +
@@ -2617,7 +2699,7 @@
   /* ---------- Questionnaires ----------
      One per anchor standard (ISO 27001 in Security, ISO 42001 in AI governance) and one per framework.
      Answers are kept per question; "Apply" writes them to the items the questionnaire covers. */
-  var qsel = {}, qview = { only: false, open: {} };
+  var qsel = {}, qview = { filter: "all", open: {} };
   var QCOV = { impl: "covered", prog: "partial", none: "gap", na: "na" };
   var QFROM = { covered: "impl", partial: "prog", gap: "none", na: "na" };
   function qSets(cat) {
@@ -2665,8 +2747,11 @@
   function qMissing(a) {
     var m = [];
     if (!a || !a.a) return m;
+    var strict = S.settings && S.settings.strict;
     if (a.a === "yes" || a.a === "partly") { if (!a.doc) m.push("document or record"); if (!a.owner) m.push("owner"); }
+    if (strict && (a.a === "yes" || a.a === "partly") && !a.why) m.push("justification");
     if (a.a === "partly" && !a.gap) m.push("what is missing");
+    if (strict && a.a === "no" && !a.gap) m.push("what is missing");
     if (a.a === "na" && !a.gap) m.push("reason");
     return m;
   }
@@ -2754,8 +2839,9 @@
     }
     if (!r.ans) o.pre = r.per;   // partly answered elsewhere: the covered items are prefilled when the user picks Partial
     if (r.doc) { if (!o.doc && r.doc.doc) o.doc = r.doc.doc; if (!o.owner && r.doc.owner) o.owner = r.doc.owner; if (!o.when && r.doc.when) o.when = r.doc.when; }
-    o.reused = r.sets.join(", ");
+    o.reused = r.sets.join(", "); delete o.rule;
     S.quest[q.id] = o;
+    qRulesAll();
   }
   function qReuseBox(QS, q, a) {
     if (a.a) return a.reused ? '<p class="small qreused">Answer taken from ' + esc(a.reused) + '. Check that it holds for ' + esc(QS.std) + ' too before you apply.</p>' : "";
@@ -2804,8 +2890,11 @@
     var a = (S.quest || {})[q.id] || {}, its = QS.items(q), now = { impl: 0, prog: 0, none: 0, na: 0 };
     its.forEach(function (c) { now[QS.st(c)]++; });
     var miss = qMissing(a), evs = qEvidence(QS, q), per = a.per || {};
-    var h = '<div class="card q" id="q-' + esc(q.id) + '"><p class="qtext"><span class="qn">' + n + '</span>' + esc(q.text) + '</p>' +
-      (q.refs ? '<p class="small muted">Reference: ' + esc(q.refs) + '</p>' : "");
+    var rl = qRuleOf(q.id), rfrom = qRulesFrom(q.id);
+    var h = '<div class="card q" id="q-' + esc(q.id) + '"><p class="small muted qof">Question ' + n + ' of ' + QS.Q.length + '</p><p class="qtext"><span class="qn">' + n + '</span>' + esc(q.text) + '</p>' +
+      (q.refs ? '<p class="small muted">Reference: ' + esc(q.refs) + '</p>' : "") +
+      (a.rule && rl ? '<p class="small qrule"><strong>Set to Not applicable by your answer to question ' + (qNumIn(QS, a.rule) || "") + '</strong> (' + esc(rl.ref) + '). Indicative: if it does apply to you, change the answer.</p>' : "") +
+      (rfrom.length ? '<p class="small muted qrulehint">If you answer Not applicable here, ' + rfrom.map(function (r) { var ns = r.then.map(function (t) { return qNumIn(QS, t); }).filter(Boolean); return ns.length ? 'question' + (ns.length === 1 ? " " : "s ") + ns.join(", ") + (ns.length === 1 ? " is" : " are") + ' also marked Not applicable (' + esc(r.ref) + ')' : ""; }).filter(Boolean).join("; ") + ', unless already answered.</p>' : "");
     var bul = (q.bullets || []).filter(function (b) { return its.indexOf(b[0]) >= 0; });
     if (bul.length) h += '<div class="qguide"><p class="qgh">What your answer must show</p><ul class="qbul">' + bul.map(function (b) {
       return '<li><span class="qref">' + esc(QS.lbl(b[0])) + '</span> ' + esc(b[1]) + '</li>'; }).join("") + '</ul></div>';
@@ -2819,11 +2908,15 @@
         ["impl", "prog", "none", "na"].map(function (k) { return '<option value="' + k + '"' + (v === k ? " selected" : "") + '>' + QSTEXT[k] + '</option>'; }).join("") + '</select></div>';
     }).join("") + '</div>';
     if (a.a && a.a !== "unsure") h += '<div class="qdet">' +
+      (a.a === "yes" || a.a === "partly" ? '<label class="wide">Justification: how it is met' + (S.settings.strict ? " (required)" : "") + '<input type="text" data-qf="why" data-qid="' + esc(q.id) + '" value="' + esc(a.why || "") + '" placeholder="e.g. Policy approved by the board on 2026-03-01 and applied to all staff"></label>' : "") +
       '<label>Document or record<input type="text" data-qf="doc" data-qid="' + esc(q.id) + '" value="' + esc(a.doc || "") + '" placeholder="e.g. Access Control Policy v3"></label>' +
       '<label>Owner<input type="text" data-qf="owner" data-qid="' + esc(q.id) + '" value="' + esc(a.owner || "") + '"></label>' +
       '<label>Approved or last reviewed<input type="date" data-qf="when" data-qid="' + esc(q.id) + '" value="' + esc(a.when || "") + '"></label>' +
-      (a.a !== "yes" ? '<label class="wide">' + (a.a === "na" ? "Reason it does not apply" : "What is missing") + '<input type="text" data-qf="gap" data-qid="' + esc(q.id) + '" value="' + esc(a.gap || "") + '"></label>' : "") + '</div>' +
+      (a.a !== "yes" ? '<label class="wide">' + (a.a === "na" ? "Reason it does not apply" : "What is missing") + (S.settings.strict || a.a !== "no" ? " (required)" : "") + '<input type="text" data-qf="gap" data-qid="' + esc(q.id) + '" value="' + esc(a.gap || "") + '"></label>' : "") + '</div>' +
       (miss.length ? '<p class="small qmiss">Add: ' + esc(miss.join(", ")) + '</p>' : "");
+    if (a.a === "no" || a.a === "partly") { var rk = qRiskOf(q.id), libFw = QS.key; h += '<div class="toolbar qgapbar">' +
+      (rk ? '<button class="btn ghost small" data-qrisk="' + esc(q.id) + '">Open the linked risk (' + riskScore(rk) + (riskRes(rk) != null ? " to " + riskRes(rk) : "") + ')</button>' : '<button class="btn ghost small" data-qrisk="' + esc(q.id) + '">Suggest a risk from this gap</button>') +
+      (itemsOf(libFw) ? '<button class="btn ghost small" data-qlib="' + esc(q.id) + '">Plan actions from the library</button>' : "") + '</div>'; }
     h += '<textarea class="qnote" data-qn="' + esc(q.id) + '" rows="1" placeholder="Discussion notes (optional)" aria-label="Notes for question ' + n + '">' + esc(a.note || "") + '</textarea>' +
       '<div class="small qevrow"><strong>Evidence on these items:</strong> ' + (evs.length ? evs.slice(0, 4).map(function (e) { return '<button class="linkish" data-ev="' + esc(e.id) + '">' + esc(e.title) + '</button>'; }).join(", ") + (evs.length > 4 ? " +" + (evs.length - 4) : "") : '<span class="muted">none yet</span>') +
       ' <button class="btn ghost small" data-qev="' + esc(q.id) + '">Add evidence</button></div>' +
@@ -2839,7 +2932,9 @@
     var h = '<div class="view-head"><div><h1>Questionnaire: ' + esc(QS.std) + '</h1><p>' + Q.length + ' questions in plain language' +
       (QS.anchor ? ' that cover every ' + QS.std + ' clause and Annex A control' + (QS.key === "iso42001" ? '; the EU AI Act and NIST AI RMF views follow from it.' : '; the frameworks of this category follow from it.') : ' on the requirements of ' + esc(FW[QS.key].name) + '.') +
       ' Each question lists what your answer must show. Nothing changes until you apply the answers. New to the terms? See the <a href="#" data-gloss="">glossary</a>.</p></div>' +
-      '<div class="toolbar"><button class="btn" id="qApply">Apply answers to ' + esc(QS.std) + '</button><button class="btn ghost" id="qCsv">Export answers (CSV)</button><button class="btn ghost" id="qClear">Clear answers</button></div></div>';
+      '<div class="toolbar"><button class="btn" id="qApply">Apply answers to ' + esc(QS.std) + '</button><button class="btn ghost" id="qCsv">Export answers (CSV)</button>' +
+      '<button class="btn ghost" id="qTpl">Excel template</button><input type="file" id="qImp" accept=".xlsx,.csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/csv" class="vh"><label class="btn ghost fileb" for="qImp">Import answers</label>' +
+      '<button class="btn ghost" id="qClear">Clear answers</button></div></div>';
     if (QS.sets.length > 1) h += '<div class="tabs2 qsets" role="tablist" aria-label="Questionnaire">' + QS.sets.map(function (s) {
       return '<button role="tab" data-qset="' + esc(s.key) + '" aria-selected="' + (s.key === QS.key) + '"' + (s.key === QS.key ? ' class="on"' : "") + '>' + esc(s.label) + '</button>'; }).join("") + '</div>';
     if (QS.key === "gdpr" && curCat() === "ai") h += '<p class="fwnote small">This is the full GDPR questionnaire, the same as in the Security category; answers are shared. Questions on Art. 5, 6, 7, 9, 13 to 15, 17, 21, 22, 25, 28, 30, 35, 36 and 44-49 are the most relevant to AI systems.</p>';
@@ -2852,7 +2947,8 @@
       '<div class="bar" role="img" aria-label="' + done + ' of ' + Q.length + ' answered"><span class="b-ok" data-w="' + (Q.length ? Math.round(done / Q.length * 100) : 0) + '"></span></div>' +
       '<p class="small"><strong>How to answer.</strong> <strong>Yes</strong>: it exists, is approved, is applied in practice and you can show evidence. <strong>Partial</strong>: some of that is missing; set which parts are in place and say what is missing. ' +
       '<strong>No</strong>: it does not exist. <strong>Not applicable</strong>: it does not apply to you; give the reason. <strong>Not sure</strong>: changes nothing. ' +
-      'For Yes and Partial, name the document or record and its owner, so that the answer can be checked.</p></div>';
+      'For Yes and Partial, name the document or record and its owner, so that the answer can be checked.</p>' +
+      '<label class="check small"><input type="checkbox" id="qStrict"' + (S.settings.strict ? " checked" : "") + '> Audit-ready answers: require a justification and a document or record (and what is missing for No) before an answer is applied</label></div>' + qNavHtml(QS);
     h += qReuseSummary(QS);
     /* Questions are grouped by topic. Each group opens and closes and shows its own progress. */
     var areas = [], byArea = {};
@@ -2862,19 +2958,31 @@
     /* Many small groups (e.g. one article each): show them all open, so nobody has to open each one. */
     var smallGroups = areas.length && Q.length / areas.length < 3;
     var firstOpen = areas.filter(function (ar) { return byArea[ar].some(function (x) { return !isAns(x.q); }); })[0];
-    h += '<div class="toolbar qtools"><label class="check small"><input type="checkbox" id="qOnly"' + (qview.only ? " checked" : "") + '> Show only unanswered questions</label>' +
+    var fcnt = function (f) { return Q.filter(function (q) { return qMatch(A[q.id], f); }).length; };
+    h += '<div class="toolbar qtools"><label class="small" for="qFilter">Show</label><select id="qFilter">' + QFILT.map(function (f) { return '<option value="' + f[0] + '"' + (qview.filter === f[0] ? " selected" : "") + '>' + f[1] + ' (' + fcnt(f[0]) + ')</option>'; }).join("") + '</select>' +
+      '<button class="btn ghost small" id="qNext">Next unanswered</button>' +
       '<button class="btn ghost small" id="qOpenAll">Open all groups</button><button class="btn ghost small" id="qCloseAll">Close all groups</button></div>';
     areas.forEach(function (ar, ai) {
       var list = byArea[ar], dn = list.filter(function (x) { return isAns(x.q); }).length, key = QS.key + "|" + ar;
       var open = qview.open[key] != null ? qview.open[key] : (smallGroups || ar === firstOpen);
-      var shown = list.filter(function (x) { return !qview.only || !isAns(x.q); });
+      var shown = list.filter(function (x) { return qMatch(A[x.q.id], qview.filter); });
       h += '<details class="qgrp" data-area="' + esc(key) + '"' + (open ? " open" : "") + '><summary><span class="qarea">' + esc(ar) + '</span> <span class="small muted qgcount">' + dn + ' of ' + list.length + ' answered</span>' + (dn === list.length ? ' <span class="pill s-impl">Done</span>' : "") + '</summary>' +
         (naN(list) ? '<div class="toolbar qnabar"><button class="btn ghost small" data-qna="' + esc(ar) + '">Mark the ' + naN(list) + ' unanswered here Not applicable</button></div>' : "") +
-        '<div class="qlist">' + (shown.length ? shown.map(function (x) { return qCard(QS, x.q, x.n); }).join("") : '<p class="small muted">All questions in this group are answered.</p>') + '</div></details>';
+        '<div class="qlist">' + (shown.length ? shown.map(function (x) { return qCard(QS, x.q, x.n); }).join("") : '<p class="small muted">' + (qview.filter === "open" ? "All questions in this group are answered." : qview.filter === "all" ? "" : "No question in this group matches the filter.") + '</p>') + '</div></details>';
     });
     el.innerHTML = h; setWidths(el);
     $all("details.qgrp", el).forEach(function (d) { d.addEventListener("toggle", function () { qview.open[d.dataset.area] = d.open; }); });
-    $("#qOnly", el).addEventListener("change", function () { qview.only = this.checked; renderQuestionnaire(); var qo = $("#qOnly"); if (qo) qo.focus(); });
+    $("#qFilter", el).addEventListener("change", function () { qview.filter = this.value; renderQuestionnaire(); var qo = $("#qFilter"); if (qo) qo.focus(); });
+    $("#qStrict", el).addEventListener("change", function () { S.settings.strict = this.checked; save(); var y = window.scrollY; renderQuestionnaire(); window.scrollTo(0, y); var st = $("#qStrict"); if (st) st.focus({ preventScroll: true }); });
+    $("#qNext", el).addEventListener("click", function () {
+      var cur = document.activeElement && document.activeElement.closest ? document.activeElement.closest(".card.q") : null, curN = cur ? qNumIn(QS, cur.id.slice(2)) : (qview.last && qview.last.k === QS.key ? qNumIn(QS, qview.last.id) : 0);
+      var todo = Q.filter(function (q) { return !isAns(q); }), nx = todo.filter(function (q) { return qNumIn(QS, q.id) > curN; })[0] || todo[0];
+      if (!nx) { toast("Every question is answered"); return; }
+      if (!document.getElementById("q-" + nx.id)) { qview.filter = "open"; renderQuestionnaire(); }
+      qview.last = { k: QS.key, id: nx.id }; qJump(nx.id);
+    });
+    $("#qTpl", el).addEventListener("click", function () { qTemplate(QS); });
+    $("#qImp", el).addEventListener("change", function () { var f = this.files && this.files[0]; this.value = ""; qImportFile(QS, f); });
     $("#qOpenAll", el).addEventListener("click", function () { $all("details.qgrp", el).forEach(function (d) { d.open = true; qview.open[d.dataset.area] = true; }); });
     $("#qCloseAll", el).addEventListener("click", function () { $all("details.qgrp", el).forEach(function (d) { d.open = false; qview.open[d.dataset.area] = false; }); });
     $all("[data-qna]", el).forEach(function (b) {
@@ -2885,8 +2993,8 @@
           '<div class="field"><label for="qnaWhy">Reason</label><textarea id="qnaWhy" placeholder="e.g. No software development in scope: all development is bought as a service"></textarea></div><div class="toolbar"><button class="btn" id="qnaGo">Mark Not applicable</button></div>', function (body) {
           $("#qnaGo", body).addEventListener("click", function () {
             var why = $("#qnaWhy", body).value.trim(); if (!why) { toast("Give the reason first"); $("#qnaWhy", body).focus(); return; }
-            todo.forEach(function (x) { var o = S.quest[x.q.id] || {}; o.a = "na"; o.gap = why.slice(0, 500); o.date = today(); S.quest[x.q.id] = o; });
-            save(); closePanel(); renderQuestionnaire(); toast(todo.length + " marked Not applicable; check them, then apply");
+            todo.forEach(function (x) { var o = S.quest[x.q.id] || {}; o.a = "na"; o.gap = why.slice(0, 500); o.date = today(); delete o.rule; S.quest[x.q.id] = o; });
+            qRulesAll(); save(); closePanel(); renderQuestionnaire(); toast(todo.length + " marked Not applicable; check them, then apply");
             var sm = document.querySelector('details.qgrp[data-area="' + (QS.key + "|" + ar).replace(/["\\]/g, "\\$&") + '"] > summary'); if (sm) sm.focus();
           });
         });
@@ -2894,7 +3002,17 @@
     });
     el.onchange = qChange;
     el.onclick = function (e) {
-      var t = e.target.closest("[data-qset],[data-qev],[data-qreuse],[data-qjump],#qReuseAll"); if (!t) return;
+      var t = e.target.closest("[data-qset],[data-qev],[data-qreuse],[data-qjump],[data-qrisk],[data-qlib],[data-qarea],#qReuseAll"); if (!t) return;
+      if (t.dataset.qarea) {
+        var dga = $all("details.qgrp", el).filter(function (d) { return d.dataset.area === t.dataset.qarea; })[0];
+        if (dga) { dga.open = true; qview.open[dga.dataset.area] = true; dga.scrollIntoView({ block: "start" }); var smm = $("summary", dga); if (smm) smm.focus({ preventScroll: true }); }
+        return;
+      }
+      if (t.dataset.qrisk || t.dataset.qlib) {
+        var qq = QS.Q.filter(function (x) { return x.id === (t.dataset.qrisk || t.dataset.qlib); })[0]; if (!qq) return;
+        if (t.dataset.qrisk) qSuggestRisk(QS, qq); else libPanel(QS.key, QS.items(qq));
+        return;
+      }
       if (t.dataset.qset) { qsel[curCat()] = t.dataset.qset; renderQuestionnaire(); return; }
       if (t.dataset.qjump) { e.preventDefault(); var tg = document.getElementById("q-" + t.dataset.qjump); if (tg) { var dj = tg.closest("details"); if (dj) dj.open = true; tg.scrollIntoView({ block: "start" }); var r0 = tg.querySelector("input[data-q]"); if (r0) r0.focus({ preventScroll: true }); } return; }
       if (t.id === "qReuseAll") {
@@ -2928,12 +3046,12 @@
   }
   function qAnsText(a) { var x = QANS.filter(function (y) { return y[0] === (a || {}).a; })[0]; return x ? x[1] : ""; }
   function qRows(QS) {
-    var rows = [["Area", "Reference", "Question", "Answer", "Document or record", "Owner", "Approved or reviewed", "What is missing / reason", "Per item (Partial)", "Notes", QS.std + " items", "Answered on"]];
+    var rows = [["Question ID", "Area", "Reference", "Question", "Answer", "Justification (how it is met)", "Document or record", "Owner", "Approved or reviewed", "What is missing / reason", "Per item (Partial)", "Notes", QS.std + " items", "Answered on", "Set by"]];
     QS.Q.forEach(function (q) {
       var a = (S.quest || {})[q.id] || {};
-      rows.push([q.area, q.refs || "", q.text, qAnsText(a), a.doc || "", a.owner || "", a.when || "", a.gap || "",
+      rows.push([q.id, q.area, q.refs || "", q.text, qAnsText(a), a.why || "", a.doc || "", a.owner || "", a.when || "", a.gap || "",
         a.a === "partly" ? QS.items(q).map(function (c) { return QS.lbl(c) + ": " + QSTEXT[qPartOf(QS.items(q), a, c)]; }).join("; ") : "",
-        a.note || "", QS.items(q).map(QS.lbl).join("; "), a.date || ""]);
+        a.note || "", QS.items(q).map(QS.lbl).join("; "), a.date || "", a.rule ? "Applicability rule (" + ((qRuleOf(q.id) || {}).ref || "") + ")" : a.reused ? "Reused from " + a.reused : a.imported ? "Imported " + a.imported : ""]);
     });
     return rows;
   }
@@ -2941,11 +3059,19 @@
     var t = e.target, QS = qSet(); if (!QS) return; S.quest = S.quest || {};
     var qid = t.dataset.q || t.dataset.qp || t.dataset.qid || t.dataset.qn; if (!qid) return;
     var o = S.quest[qid] || {};
-    if (t.dataset.q) { o.a = t.value; o.date = today(); delete o.reused; }
+    if (t.dataset.q) { o.a = t.value; o.date = today(); delete o.reused; delete o.rule; }
     else if (t.dataset.qp) { o.per = o.per || {}; o.per[t.dataset.it] = t.value; }
-    else if (t.dataset.qf) o[t.dataset.qf] = t.value.trim().slice(0, 500);
+    else if (t.dataset.qf) { o[t.dataset.qf] = t.value.trim().slice(0, 500); delete o.rule; }
     else if (t.dataset.qn) o.note = t.value.trim().slice(0, 4000);
-    S.quest[qid] = o; save();
+    S.quest[qid] = o;
+    var ruled = t.dataset.q ? qRulesAll() : 0;
+    save();
+    if (ruled) {      // other questions changed through an applicability rule: redraw, keep the place
+      var y0 = window.scrollY; renderQuestionnaire(); window.scrollTo(0, y0);
+      var nr0 = (document.getElementById("q-" + qid) || document).querySelector('input[data-q][value="' + t.value + '"]'); if (nr0) nr0.focus({ preventScroll: true });
+      toast(ruled + " related question" + (ruled === 1 ? "" : "s") + " updated by the applicability rule" + (S.quest[(QS.appliedKey)] ? ". Already applied? Press Apply answers to update their status too." : ""));
+      return;
+    }
     var q = QS.Q.filter(function (x) { return x.id === qid; })[0], card = document.getElementById("q-" + qid);
     if (t.dataset.qf && card) {          // keep focus: only refresh the "Add: ..." hint
       var miss = qMissing(o), mEl = $(".qmiss", card);
@@ -2965,6 +3091,7 @@
         var nN = inA.filter(function (x) { return !(S.quest[x.id] && S.quest[x.id].a) && !qIsClause(QS, x); }).length, nb = $(".qnabar", dg);
         if (nb) { if (nN) $("button", nb).textContent = "Mark the " + nN + " unanswered here Not applicable"; else nb.remove(); } }
       var b = $("#view-questionnaire .qprog .b-ok"); if (b) b.style.width = Math.round(done / Q.length * 100) + "%";
+      var nv = $("#qNav"); if (nv) nv.outerHTML = qNavHtml(QS);
     }
   }
   /* One entry per item. When several answered questions cover the same item (for example an article asked
@@ -2978,11 +3105,24 @@
     var L = QS.key === "iso27001" ? D.iso27001 : QS.key === "iso42001" ? (D.requirements.iso42001 || []) : null; if (!L) return false;
     return QS.items(q).some(function (c) { return L.some(function (x) { return x.id === c && x.type === "clause"; }); });
   }
+  /* Audit-ready mode: answers that are incomplete, and answers set by an applicability rule whose trigger answer is
+     incomplete, are held back. Every item such an answer covers is held, so a complete answer elsewhere cannot make it look better. */
+  function qHeld(QS) {
+    var A = S.quest || {}, qs = [], items = {};
+    if (!S.settings.strict) return { qs: qs, items: items };
+    var inc = function (a) { return a && QMAP[a.a] && qMissing(a).length; };
+    QS.Q.forEach(function (q) {
+      var a = A[q.id]; if (!a || !QMAP[a.a]) return;
+      if (inc(a) || (a.rule && inc(A[a.rule]))) { qs.push(q); QS.items(q).forEach(function (c) { items[c] = 1; }); }
+    });
+    return { qs: qs, items: items };
+  }
   function qPlan(QS) {
-    var by = {}, order = [];
+    var by = {}, order = [], hold = qHeld(QS).items;
     QS.Q.forEach(function (q) {
       var a = (S.quest || {})[q.id]; if (!a || !QMAP[a.a]) return;
       QS.items(q).forEach(function (c) {
+        if (hold[c]) return;     // audit-ready mode: held back
         var to = a.a === "partly" ? qPartOf(QS.items(q), a, c) : QMAP[a.a];
         var p = by[c];
         if (!p) { by[c] = { c: c, to: to, cur: QS.st(c), set: QS.isSet(c), note: a.note || "", a: a, q: q, parts: [{ q: q, a: a, to: to }] }; order.push(c); return; }
@@ -3023,7 +3163,8 @@
   function qApplyPanel() {
     var QS = qSet(); if (!QS) return;
     var plan = qPlan(QS);
-    if (!plan.length) { toast("Answer at least one question with Yes, Partial, No or Not applicable"); return; }
+    var hq = qHeld(QS), heldQ = hq.qs, held = hq.items, left = ruleLeftovers(QS);
+    if (!plan.length && !left.length) { toast(heldQ.length ? "Audit-ready mode: complete the details of the " + heldQ.length + " answer" + (heldQ.length === 1 ? "" : "s") + " first" : "Answer at least one question with Yes, Partial, No or Not applicable"); return; }
     var change = plan.filter(function (p) { return p.cur !== p.to; });
     var clash = change.filter(function (p) { return p.set; });
     var inc = QS.Q.filter(function (q) { return qMissing((S.quest || {})[q.id]).length; }).length;
@@ -3031,7 +3172,12 @@
     var finds = plan.filter(function (p) { var cur = QS.ctl ? (S.controls[p.c] || {}).gap : (S.reqs[p.c] || {}).gap; return (!cur || cur.indexOf(QGAPMARK) === 0) && (cur || "") !== qGapText(QS, p); }).length;
     openPanel("Apply answers to " + QS.std, (finds ? '<p>' + finds + ' item' + (finds === 1 ? "" : "s") + ': Gap / finding updated with what is missing.</p>' : "") + '<p>' + change.length + ' of ' + plan.length + ' answered items would change status' + (change.length ? ': ' : '.') +
       ["impl", "prog", "none", "na"].filter(function (k) { return by[k]; }).map(function (k) { return by[k] + " to " + (QS.ctl ? statusText(k) : COVTXT[QCOV[k]]).toLowerCase(); }).join(", ") + '.</p>' +
-      (inc ? '<div class="fwnote small">' + inc + ' answer' + (inc === 1 ? " is" : "s are") + ' missing details (document, owner or what is missing). You can apply now and add them later.</div>' : "") +
+      (heldQ.length ? '<div class="fwnote small"><strong>Audit-ready mode:</strong> ' + heldQ.length + ' answer' + (heldQ.length === 1 ? " is" : "s are") + ' held back until the justification and evidence are complete (question' + (heldQ.length === 1 ? " " : "s ") + heldQ.slice(0, 12).map(function (q) { return qNumIn(QS, q.id); }).join(", ") + (heldQ.length > 12 ? ", ..." : "") + '); answers that depend on them through an applicability rule are held too. The ' + Object.keys(held).length + ' item' + (Object.keys(held).length === 1 ? "" : "s") + ' they cover are not changed by any answer until then.</div>'
+        : inc ? '<div class="fwnote small">' + inc + ' answer' + (inc === 1 ? " is" : "s are") + ' missing details (document, owner or what is missing). You can apply now and add them later, or turn on audit-ready answers to require them.</div>' : "") +
+      (left.length ? '<label class="check fwnote small"><input type="checkbox" id="qLeft" checked> Clear the Not applicable status of ' + left.length + ' item' + (left.length === 1 ? "" : "s") + ' (' + esc(left.map(QS.lbl).join(", ")) + ') set earlier by an applicability rule whose first answer has since changed</label>' : "") +
+      (change.length ? '<details class="small"><summary>See the ' + change.length + ' status change' + (change.length === 1 ? "" : "s") + ' before you apply</summary><div class="tablewrap"><table><thead><tr><th>Item</th><th>Now</th><th>After</th><th>From question</th></tr></thead><tbody>' +
+        change.slice(0, 400).map(function (p) { var stx = function (k) { return QS.ctl ? statusText(k) : COVTXT[QCOV[k]]; }; return '<tr><td>' + esc(QS.lbl(p.c)) + '</td><td>' + esc(stx(p.cur)) + (p.set ? "" : ' <span class="muted">(not set)</span>') + '</td><td><strong>' + esc(stx(p.to)) + '</strong></td><td>' + p.parts.map(function (x) { return qNumIn(QS, x.q.id); }).filter(function (x, i, arr) { return arr.indexOf(x) === i; }).join(", ") + '</td></tr>'; }).join("") +
+        '</tbody></table></div></details>' : "") +
       (clash.length ? '<div class="fwnote">' + clash.length + ' of them already have a status set (' + clash.slice(0, 8).map(function (p) { return QS.lbl(p.c) + " " + QSTEXT[p.cur].toLowerCase(); }).join(", ") + (clash.length > 8 ? ", ..." : "") + ').</div>' +
         '<label class="check"><input type="checkbox" id="qOver"> Overwrite statuses already set</label>' : "") +
       '<p class="small muted">The document and owner go to each item\'s notes. What is missing goes to its Gap / finding, which shows in the gap assessment and the reports: for an item asked about in several questions, it lists the parts not in place with what they need, and the parts in place. Findings you wrote yourself are never replaced. Items marked Not applicable get the reason you gave as justification.' +
@@ -3040,10 +3186,16 @@
       $("#qNo", body).addEventListener("click", closePanel);
       $("#qGo", body).addEventListener("click", function () {
         var over = $("#qOver", body) ? $("#qOver", body).checked : true, n = 0, touched = [];
+        if ($("#qLeft", body) && $("#qLeft", body).checked) left.forEach(function (c) {
+          if (QS.ctl) { var rc0 = S.controls[c]; rc0.applicable = true; rc0.justification = ""; }
+          else { setReq(c, "status", ""); setReq(c, "justification", ""); }
+          n++;
+        });
         plan.forEach(function (p) {
           var a = p.a, why = a.gap || "", uniq = function (arr) { return arr.filter(function (x, i) { return x && arr.indexOf(x) === i; }); };
           var docs = uniq(p.parts.map(function (x) { return x.a.doc; })), owners = uniq(p.parts.map(function (x) { return x.a.owner; })), whens = uniq(p.parts.map(function (x) { return x.a.when; }));
-          var detail = [docs.length ? "Document: " + docs.join("; ") : "", owners.length ? "Owner: " + owners.join(", ") : "", whens.length ? "Approved or reviewed: " + whens.join(", ") : ""].filter(Boolean).join("; ");
+          var whys = uniq(p.parts.map(function (x) { return x.a.a === "yes" || x.a.a === "partly" ? x.a.why : ""; }));
+          var detail = [whys.length ? "Justification: " + whys.join("; ") : "", docs.length ? "Document: " + docs.join("; ") : "", owners.length ? "Owner: " + owners.join(", ") : "", whens.length ? "Approved or reviewed: " + whens.join(", ") : ""].filter(Boolean).join("; ");
           var noteTxt = uniq([detail].concat(p.parts.map(function (x) { return x.a.note; }))).join(" | ");
           var gapTxt = qGapText(QS, p);
           var applied = p.cur === p.to || !(p.set && !over);
@@ -3069,7 +3221,7 @@
         });
         var inPlan = {}; plan.forEach(function (p) { inPlan[p.c] = 1; });
         QS.Q.forEach(function (q) { QS.items(q).forEach(function (c) {      // answers removed or set to Not sure: drop their old findings
-          if (inPlan[c]) return;
+          if (inPlan[c] || held[c]) return;     // held back in audit-ready mode: keep the earlier finding
           if (QS.ctl) { var rc = S.controls[c]; if (rc && rc.gap && rc.gap.indexOf(QGAPMARK) === 0) delete rc.gap; }
           else { var ro = S.reqs[c]; if (ro && ro.gap && ro.gap.indexOf(QGAPMARK) === 0) setReq(c, "gap", ""); }
         }); });
@@ -3110,6 +3262,565 @@
         save(); closePanel(); render(current); toast(picked.length + " " + hubN + " item" + (picked.length === 1 ? "" : "s") + " updated");
       });
     });
+  }
+
+
+  /* ==================== 1.23: assessment features ==================== */
+
+  /* ---------- 1. Applicability rules between questions ----------
+     An answer of Not applicable to a trigger question marks the questions that depend on it Not applicable too,
+     with the reason. Only unanswered questions are touched; an answer set by a rule is removed again when the
+     trigger answer changes, unless the user has edited it. Indicative: the user can change any of them. */
+  var QRULES = D.qRules || [];
+  function qRulesAll(st) {
+    st = st || S;
+    var A = st.quest = st.quest || {}, changed = 0;
+    (D.qRules || []).forEach(function (r) {
+      var on = !!(A[r["if"]] && r.a.indexOf(A[r["if"]].a) >= 0);
+      r.then.forEach(function (t) {
+        var o = A[t];
+        if (on) {
+          if (o && o.a) return;
+          o = o || {}; o.a = "na"; o.gap = r.why; o.rule = r["if"]; o.date = today(); A[t] = o; changed++;
+        } else if (o && o.rule === r["if"]) {
+          delete o.a; delete o.rule; if (o.gap === r.why) delete o.gap; delete o.date;
+          if (!Object.keys(o).length) delete A[t];
+          changed++;
+        }
+      });
+    });
+    return changed;
+  }
+  function qRuleOf(qid) { return QRULES.filter(function (r) { return r.then.indexOf(qid) >= 0; })[0]; }
+  function qRulesFrom(qid) { return QRULES.filter(function (r) { return r["if"] === qid; }); }
+  /* Items still Not applicable from an earlier Apply of a rule-set answer, whose question is no longer answered. */
+  function ruleLeftovers(QS) {
+    var A = S.quest || {}, out = [];
+    QRULES.forEach(function (r) {
+      r.then.forEach(function (t) {
+        var q = QS.Q.filter(function (x) { return x.id === t; })[0]; if (!q || (A[t] && A[t].a)) return;
+        QS.items(q).forEach(function (c) {
+          var o = QS.ctl ? S.controls[c] : S.reqs[c];
+          if (o && o.justification === r.why && (QS.ctl ? o.applicable === false : o.status === "na") && out.indexOf(c) < 0) out.push(c);
+        });
+      });
+    });
+    return out;
+  }
+  function qById(qid) {
+    var all = D.questions.concat(D.aiQuestions); Object.keys(D.fwQuestions || {}).forEach(function (k) { all = all.concat(D.fwQuestions[k]); });
+    return all.filter(function (q) { return q.id === qid; })[0];
+  }
+  function qNumIn(QS, qid) { for (var i = 0; i < QS.Q.length; i++) if (QS.Q[i].id === qid) return i + 1; return 0; }
+
+  /* ---------- 2. Maturity, current and target, per area ---------- */
+  var MAT = [
+    [0, "0 Not in place", "Nothing exists yet."],
+    [1, "1 Initial", "Done ad hoc; depends on individuals; little or no documentation."],
+    [2, "2 Developing", "Partly documented; applied, but not everywhere or not consistently."],
+    [3, "3 Defined", "Documented, approved, assigned to owners and applied across the scope."],
+    [4, "4 Managed", "Measured and reviewed at set intervals; results reach management."],
+    [5, "5 Optimised", "Improved continuously from measurements, incidents, audits and tests."]
+  ];
+  function matOf(fw) { S.maturity = S.maturity || {}; return S.maturity[fw] || {}; }
+  function matSel(fw, g, k, v) {
+    return '<select class="noprint" data-mat="' + esc(g) + '" data-mk="' + k + '" aria-label="' + (k === "c" ? "Current" : "Target") + ' maturity of ' + esc(g) + '"><option value="">-</option>' +
+      MAT.map(function (m) { return '<option value="' + m[0] + '"' + (v === m[0] ? " selected" : "") + '>' + esc(m[1]) + '</option>'; }).join("") + '</select>';
+  }
+  function matHtml(fw, groups) {
+    var M = matOf(fw), any = groups.some(function (g) { return M[g.name]; });
+    var h = '<p class="small">Set where each area stands today and where it should be (for example in 12 months). The gap shows where to put effort first. The scale is our own and indicative; the coverage score next to it is calculated from the recorded statuses and is only a guide.</p>' +
+      '<details class="small noprint"><summary>The scale</summary><ul>' + MAT.map(function (m) { return '<li><strong>' + esc(m[1]) + '</strong>: ' + esc(m[2]) + '</li>'; }).join("") + '</ul></details>' +
+      '<table class="mattab"><thead><tr><th>Area</th><th class="matcov">Coverage</th><th>Current</th><th>Target</th><th>Gap</th><th class="matchart" aria-hidden="true">0 to 5</th></tr></thead><tbody>';
+    groups.forEach(function (g) {
+      var m = M[g.name] || {}, c = m.c, t = m.t, has = c != null && t != null, gap = has ? t - c : null;
+      h += '<tr><td>' + esc(g.name) + '</td><td class="matcov">' + fwScore(g) + '%</td>' +
+        '<td>' + matSel(fw, g.name, "c", c) + '<span class="printonly">' + (c != null ? esc(MAT[c][1]) : "-") + '</span></td>' +
+        '<td>' + matSel(fw, g.name, "t", t) + '<span class="printonly">' + (t != null ? esc(MAT[t][1]) : "-") + '</span></td>' +
+        '<td>' + (has ? '<strong class="' + (gap > 0 ? "matgap" : "") + '">' + (gap > 0 ? "+" + gap : gap) + '</strong>' + (gap < 0 ? '<div class="small muted">target below current</div>' : "") : '<span class="muted">-</span>') + '</td>' +
+        '<td class="matchart">' + (c != null || t != null ? '<div class="mbar" role="img" aria-label="Current ' + (c == null ? "not set" : c) + ', target ' + (t == null ? "not set" : t) + ' of 5">' +
+          (c != null ? '<span class="mcur" data-w="' + (c * 20) + '"></span>' : "") + (t != null ? '<i class="mtgt" data-l="' + (t * 20) + '"></i>' : "") + '</div>' : "") + '</td></tr>';
+    });
+    h += '</tbody></table>' + (any ? '<p class="small muted">Bar: current level; line: target. Gap = target minus current.</p>' : "");
+    return h;
+  }
+  function matRows(fw, groups) {
+    var M = matOf(fw);
+    return groups.filter(function (g) { return M[g.name] && (M[g.name].c != null || M[g.name].t != null); }).map(function (g) {
+      var m = M[g.name]; return [g.name, fwScore(g) + "%", m.c != null ? MAT[m.c][1] : "-", m.t != null ? MAT[m.t][1] : "-", m.c != null && m.t != null ? m.t - m.c : "-"];
+    });
+  }
+
+  /* ---------- 3. A suggested risk from a gap ---------- */
+  function qRiskOf(qid) { return S.risks.filter(function (r) { return r.src === "q:" + qid; })[0]; }
+  function qSuggestRisk(QS, q) {
+    var a = (S.quest || {})[q.id] || {}, its = QS.items(q);
+    var ex = qRiskOf(q.id); if (ex) { openRisk(ex.id); return; }
+    var first = its[0], nm = QS.ctl ? (ISO[first] || {}).name : REQ[first] ? REQ[first].item.name : "";
+    var ctls = [];
+    its.forEach(function (c) {
+      if (QS.ctl) ctls.push(label(ISO[c]));
+      else if (QS.key === "iso42001") ctls.push(QS.lbl(c));
+      else supRaw(c).forEach(function (s) { var l = supLbl(s); if (ctls.indexOf(l) < 0) ctls.push(l); });
+    });
+    openRisk(null, {
+      suggest: true, src: "q:" + q.id,
+      title: (QS.std + " " + (q.refs || its.map(QS.lbl).join(", ")) + ": " + (nm || q.area) + (a.a === "no" ? " not in place" : " only partly in place")).slice(0, 160),
+      threat: ("Requirement not met. " + (a.gap ? "What is missing: " + a.gap + ". " : "") + "From the " + QS.std + " questionnaire, question " + qNumIn(QS, q.id) + ": " + q.text).slice(0, 1500),
+      controls: ctls.join(", "), owner: a.owner || ""
+    });
+  }
+
+  /* ---------- 4. Action library: one suggested action per requirement, with its official source ---------- */
+  function libAction(fw, it) {
+    var f = FW[fw];
+    if (fw === "iso27001") return { title: "Implement ISO 27001 " + label(it) + " " + it.name, detail: it.desc || "", src: f.source, srcLabel: "ISO/IEC 27001 (iso.org); numbers and titles only" };
+    var txt = it.hint || it.desc || "";
+    return { title: "Meet " + f.short + " " + (it.ref || it.id) + ": " + it.name, detail: txt + (it.beyond ? (txt ? " " : "") + "Also: " + it.beyond : ""),
+      src: f.source, srcLabel: f.name + ", " + (it.ref || it.id) };
+  }
+  function libPanel(fw0, only) {
+    var fws = onList().filter(function (f) { return itemsOf(f.id) && itemsOf(f.id).length; });
+    if (!fws.length) { toast("Turn on a framework first"); return; }
+    var fw = fw0 && fws.some(function (f) { return f.id === fw0; }) ? fw0 : fws[0].id, openOnly = true;
+    function draw(body) {
+      var items = itemsOf(fw).filter(function (it) { return !only || only.indexOf(it.id) >= 0; });
+      var list = items.filter(function (it) { var v = itemCov(fw, it).v; return !openOnly || v === "gap" || v === "partial"; });
+      $("#libList", body).innerHTML = list.length ? list.map(function (it) {
+        var L = libAction(fw, it), v = itemCov(fw, it).v, has = openActionsFor(fw, it).length;
+        return '<li><label class="check"><input type="checkbox" value="' + esc(it.id) + '"' + (has ? "" : " checked") + '> <strong>' + esc(L.title) + '</strong> <span class="pill s-' + v + '">' + esc(covWord(fw, v)) + '</span>' + (has ? ' <span class="small muted">(already has an open action)</span>' : "") + '</label>' +
+          (L.detail ? '<div class="small">' + esc(L.detail) + '</div>' : "") +
+          '<div class="small"><a href="' + esc(L.src) + '" target="_blank" rel="noopener">Official source: ' + esc(L.srcLabel) + '</a></div></li>';
+      }).join("") : '<li class="muted">' + (openOnly ? "No open gaps or partial items here." : "No items.") + '</li>';
+      $("#libN", body).textContent = String($all("#libList input:checked", body).length);
+    }
+    openPanel("Action library", '<p class="small">One suggested action per requirement, in plain language, with a link to the official text. Pick the ones you want; they are added to Actions with a due date in 90 days, which you can change. The wording is a summary for planning: check it against the official text.</p>' +
+      (only ? "" : '<div class="row2"><div class="field"><label for="libFw">Framework</label><select id="libFw">' + fws.map(function (f) { return '<option value="' + f.id + '"' + (f.id === fw ? " selected" : "") + '>' + esc(f.short) + '</option>'; }).join("") + '</select></div>' +
+        '<div class="field"><label class="check libopen"><input type="checkbox" id="libOpen" checked> Only gaps and partial items</label></div></div>') +
+      '<ul class="maplist" id="libList"></ul><div class="toolbar"><button class="btn" id="libAdd">Add selected (<span id="libN">0</span>)</button></div>', function (body) {
+      draw(body);
+      var fs = $("#libFw", body); if (fs) fs.addEventListener("change", function () { fw = this.value; draw(body); });
+      var oo = $("#libOpen", body); if (oo) oo.addEventListener("change", function () { openOnly = this.checked; draw(body); });
+      $("#libList", body).addEventListener("change", function () { $("#libN", body).textContent = String($all("#libList input:checked", body).length); });
+      $("#libAdd", body).addEventListener("click", function () {
+        var ids = $all("#libList input:checked", body).map(function (x) { return x.value; }), n = 0;
+        ids.forEach(function (id) {
+          var it = itemsOf(fw).filter(function (x) { return x.id === id; })[0]; if (!it) return;
+          var L = libAction(fw, it);
+          S.actions.push({ id: uid(), title: L.title.slice(0, 200), link: it.id, owner: itemRec(fw, it).owner || "", due: inDays(90), status: "Open",
+            notes: ((L.detail ? L.detail + "\n" : "") + "Source: " + L.srcLabel + " " + L.src + "\nSuggested action from the library; check it against the official text.").slice(0, 4000), created: today(), lib: 1 });
+          n++;
+        });
+        if (!n) { toast("Pick at least one action"); return; }
+        save(); closePanel(); render(current); toast(n + " action" + (n === 1 ? "" : "s") + " added");
+      });
+    });
+  }
+
+  /* ---------- 5. Compliance overview: covered, partial, gap, not applicable and not yet assessed ---------- */
+  /* An ISO control counts as assessed once a status other than the default was recorded, or "Not implemented" was
+     recorded on purpose (with a finding, a review date or a change in the history). */
+  function ctlAssessed(id) {
+    var c = S.controls[id]; if (!c) return false;
+    return c.applicable === false || (c.status && c.status !== "none") || !!c.gap || !!c.reviewed || !!(S.hist[id] && S.hist[id].length);
+  }
+  function assessed(fw, id) {
+    if (fw === "iso27001") return ctlAssessed(id);
+    var o = S.reqs[id]; if (o && o.status) return true;
+    var c = reqCoverage(id); if (c.prof || c.reg) return true;
+    if (fw === "iso42001") return false;
+    return supIds(id).some(function (s) { return ISO[s] ? ctlAssessed(s) : !!(S.reqs[s] || {}).status; });
+  }
+  function fwBreak(fw, cat) {
+    var items = fw === "iso27001" ? D.iso27001 : itemsIn(fw, cat || curCat()), o = { covered: 0, partial: 0, gap: 0, na: 0, un: 0, total: items.length };
+    items.forEach(function (it) { var v = itemCov(fw, it).v; if (v === "gap" && !assessed(fw, it.id)) o.un++; else o[v]++; });
+    return o;
+  }
+  function covBar5(b, name) {
+    var T = b.total || 1, seg = [["covered", "b-ok", "Covered"], ["partial", "b-part", "Partial"], ["gap", "b-gap", "Gap"], ["na", "b-na", "Not applicable"], ["un", "b-un", "Not assessed"]];
+    var txt = seg.map(function (s) { return b[s[0]] + " " + s[2].toLowerCase(); }).join(", ");
+    return '<div class="bar bar5" role="img" aria-label="' + esc(name) + ': ' + txt + '">' + seg.map(function (s) {
+      return b[s[0]] ? '<span class="' + s[1] + '" data-w="' + (b[s[0]] / T * 100).toFixed(2) + '" title="' + s[2] + ': ' + b[s[0]] + ' of ' + b.total + ' (' + Math.round(b[s[0]] / T * 100) + '%)"></span>' : "";
+    }).join("") + '</div><div class="small muted bar5n">' + seg.filter(function (s) { return b[s[0]]; }).map(function (s) { return '<span><i class="' + s[1] + '"></i>' + b[s[0]] + " " + s[2].toLowerCase() + '</span>'; }).join("") + '</div>';
+  }
+  function overviewCard(cat) {
+    var h = '<div class="card"><h2>Compliance overview</h2><div class="cov cov5">';
+    catFws(cat, true).forEach(function (f) {
+      var b = fwBreak(f.id, cat), s = f.id === "iso27001" ? fwSummary(f.id) : fwSummaryIn(f.id, cat), t = s.total - s.na || 1;
+      h += '<span class="name">' + esc(f.short) + (f.id === "gdpr" && cat === "ai" ? ' <span class="small muted">(AI-relevant)</span>' : "") + '</span><div>' + covBar5(b, f.short) + '</div>' +
+        '<span class="pct" title="Score: partial counts as half; not applicable left out">' + Math.round((s.covered + s.partial * 0.5) / t * 100) + '%</span>';
+    });
+    return h + '</div><div class="legend"><span><i class="b-ok"></i>Covered</span><span><i class="b-part"></i>Partial</span><span><i class="b-gap"></i>Gap</span><span><i class="b-na"></i>Not applicable</span><span><i class="b-un"></i>Not assessed yet</span><span>% counts partial as half</span></div>' +
+      '<p class="small muted">Not assessed: no status recorded for the item, and none for the ISO items behind it. Point at a segment, or read the numbers under each bar.</p></div>';
+  }
+
+  /* ---------- 7. Sign-off: prepared by, reviewed by, status ---------- */
+  var SIGNST = ["Draft", "Reviewed", "Final"];
+  function signOf(fw) { S.signoff = S.signoff || {}; var o = S.signoff[fw] || {}; return { prep: o.prep || "", prepDate: o.prepDate || "", rev: o.rev || "", revDate: o.revDate || "", status: o.status || "Draft" }; }
+  /* Changes recorded in the history after the review date: the report no longer shows what was reviewed. */
+  /* What the reviewer saw: the coverage of every item (including coverage calculated from ISO controls), and a
+     fingerprint of the findings and questionnaire answers. Saved with a Reviewed or Final sign-off. */
+  function hashStr(t) { var h = 5381; for (var i = 0; i < t.length; i++) h = ((h << 5) + h + t.charCodeAt(i)) | 0; return String(h >>> 0); }
+  function signSnap(fw) {
+    var cov = {}, parts = [], A = S.quest || {};
+    itemsOf(fw).forEach(function (it) { cov[it.id] = itemCov(fw, it).v; var o = itemRec(fw, it); parts.push(it.id + "|" + (o.gap || "") + "|" + (o.rec || "")); });
+    qsOfFw(fw).forEach(function (q) { var a = A[q.id]; if (a) parts.push(q.id + "|" + [a.a, a.why, a.doc, a.owner, a.when, a.gap].join("|")); });
+    return { cov: cov, h: hashStr(parts.join("\n")) };
+  }
+  function changedSince(fw) {
+    var o = (S.signoff || {})[fw]; if (!o || !o.snap) return { n: 0, text: false };
+    var now = signSnap(fw), n = 0;
+    Object.keys(now.cov).forEach(function (id) { if (o.snap.cov[id] && o.snap.cov[id] !== now.cov[id]) n++; });
+    return { n: n, text: now.h !== o.snap.h };
+  }
+  function signWarn(fw) {
+    var s = signOf(fw), w = [];
+    if (s.status !== "Draft" && (!s.rev || !s.revDate)) w.push("A " + s.status.toLowerCase() + " report needs the reviewer's name and the review date.");
+    if (s.rev && s.prep && s.rev.trim().toLowerCase() === s.prep.trim().toLowerCase()) w.push("Prepared and reviewed by the same person: the review is not independent.");
+    if (s.status !== "Draft") {
+      var ch = changedSince(fw);
+      if (ch.n) w.push(ch.n + " item" + (ch.n === 1 ? " has" : "s have") + " a different coverage than when the report was reviewed (including changes to the ISO controls behind them): review again before you share.");
+      else if (ch.text) w.push("Findings or questionnaire answers changed after the review: review again before you share.");
+    }
+    if (s.revDate && s.prepDate && s.revDate < s.prepDate) w.push("The review date is before the preparation date.");
+    return w;
+  }
+  function signRows(fw) { var s = signOf(fw); return [["Prepared by", s.prep || "-", s.prepDate || "-"], ["Reviewed by", s.rev || "-", s.revDate || "-"], ["Status", s.status, ""]]; }
+
+  /* ---------- 9. Inherent and residual risk ---------- */
+  function riskRes(r) { return r.rlik && r.rimp ? Number(r.rlik) * Number(r.rimp) : null; }
+  function riskPair(r) {
+    var i = riskScore(r), rs = riskRes(r);
+    return '<span class="pill lvl-' + riskLevel(i) + '">' + i + ' ' + riskLevel(i) + '</span>' + (rs != null ? ' <span class="small muted">to</span> <span class="pill lvl-' + riskLevel(rs) + '">' + rs + ' ' + riskLevel(rs) + '</span>' : ' <span class="small muted">residual not set</span>');
+  }
+  function heatMapOf(kind) {
+    var grid = {}, n = 0;
+    S.risks.forEach(function (r) {
+      if (r.status === "Closed") return;
+      var l = kind === "res" ? r.rlik : r.likelihood, im = kind === "res" ? r.rimp : r.impact; if (!l || !im) return;
+      grid[l + "-" + im] = (grid[l + "-" + im] || 0) + 1; n++;
+    });
+    var h = '<div class="heat" role="table" aria-label="' + (kind === "res" ? "Residual" : "Inherent") + ' risk heat map"><span class="ax"></span>';
+    for (var i = 1; i <= 5; i++) h += '<span class="ax" role="columnheader">I' + i + '</span>';
+    for (var l = 5; l >= 1; l--) {
+      h += '<span class="ax" role="rowheader">L' + l + '</span>';
+      for (var im = 1; im <= 5; im++) { var c = grid[l + "-" + im] || 0; h += '<span class="cell lvl-' + riskLevel(l * im) + '" role="cell" aria-label="Likelihood ' + l + ', impact ' + im + ': ' + c + ' risks">' + (c || "") + '</span>'; }
+    }
+    return { html: h + '</div>', n: n };
+  }
+  function riskLevelsTable(list) {
+    var lv = ["critical", "high", "medium", "low"], cnt = function (f) { var o = {}; lv.forEach(function (k) { o[k] = 0; }); list.forEach(function (r) { var s = f(r); if (s != null) o[riskLevel(s)]++; }); return o; };
+    var a = cnt(riskScore), b = cnt(riskRes), notSet = list.filter(function (r) { return riskRes(r) == null; }).length;
+    return '<table class="small"><thead><tr><th>Level</th><th>Inherent</th><th>Residual</th></tr></thead><tbody>' + lv.map(function (k) { return '<tr><td><span class="pill lvl-' + k + '">' + k + '</span></td><td>' + a[k] + '</td><td>' + b[k] + '</td></tr>'; }).join("") +
+      (notSet ? '<tr><td>Residual not set</td><td></td><td>' + notSet + '</td></tr>' : "") + '</tbody></table>';
+  }
+  /* Risks that concern a framework: suggested from its questionnaire, or treated by its controls (ISO 27001 / ISO 42001). */
+  function risksFor(fw) {
+    var qs = fw === "iso27001" ? D.questions : fw === "iso42001" ? D.aiQuestions : (D.fwQuestions || {})[fw] || [], ids = {};
+    qs.forEach(function (q) { ids["q:" + q.id] = 1; });
+    var labels = fw === "iso27001" ? D.iso27001.map(label) : fw === "iso42001" ? D.requirements.iso42001.map(function (x) { return x.ref || x.id; }) : [];
+    return S.risks.filter(function (r) {
+      if (ids[r.src]) return true;
+      if (!labels.length || !r.controls) return false;
+      var cs = String(r.controls).split(/[,;]\s*/).map(function (x) { return x.trim(); });
+      return cs.some(function (c) { return labels.indexOf(c) >= 0; });
+    });
+  }
+
+  /* ---------- 10. Gap timeline, from the change history ---------- */
+  var OPEN = { none: 1, prog: 1, gap: 1, partial: 1 }, SHUT = { impl: 1, covered: 1, na: 1 };
+  function gapEvents(fw) {
+    var out = [];
+    itemsOf(fw).forEach(function (it) {
+      (S.hist[it.id] || []).forEach(function (e) {
+        var f = e.f || "", t = e.t || "", k = "";
+        if (OPEN[t] && !OPEN[f]) k = "opened";
+        else if (SHUT[t] && OPEN[f]) k = "closed";
+        else if (OPEN[t] && OPEN[f] && f !== t) k = (t === "prog" || t === "partial") ? "improved" : "worsened";
+        if (k) out.push({ d: e.d, k: k, it: it, f: f, t: t });
+      });
+    });
+    return out.sort(function (a, b) { return a.d < b.d ? 1 : a.d > b.d ? -1 : 0; });
+  }
+  function timelineHtml(fw) {
+    var ev = gapEvents(fw), ref = function (it) { return fw === "iso27001" ? label(it) : (it.ref || it.id); };
+    var h = '<p class="small">When each gap was opened and closed, from the change history (one entry per status change you saved). ' + (fw === "iso27001" || fw === "iso42001" ? "" : "Requirements whose coverage is calculated from the ISO items have no history of their own; see the ISO timeline for those. ") + '</p>';
+    if (!ev.length) return h + '<p class="muted">No status changes recorded yet for this framework.</p>';
+    var months = [], byM = {}, now = new Date();
+    for (var i = 11; i >= 0; i--) { var dt = new Date(now.getFullYear(), now.getMonth() - i, 1), k = ymd(dt).slice(0, 7); months.push(k); byM[k] = { opened: 0, closed: 0 }; }
+    ev.forEach(function (e) { var k = e.d.slice(0, 7); if (byM[k] && (e.k === "opened" || e.k === "closed")) byM[k][e.k]++; });
+    var mx = 1; months.forEach(function (m) { mx = Math.max(mx, byM[m].opened, byM[m].closed); });
+    h += '<div class="tline" role="img" aria-label="Gaps opened and closed per month over the last 12 months">' + months.map(function (m) {
+      return '<div class="tlm"><div class="tlb"><span class="tlo" data-h="' + Math.round(byM[m].opened / mx * 100) + '" title="' + m + ': ' + byM[m].opened + ' opened"></span><span class="tlc" data-h="' + Math.round(byM[m].closed / mx * 100) + '" title="' + m + ': ' + byM[m].closed + ' closed"></span></div><span class="tll">' + m.slice(5) + '/' + m.slice(2, 4) + '</span></div>';
+    }).join("") + '</div><div class="legend"><span><i class="b-gap"></i>Opened</span><span><i class="b-ok"></i>Closed</span><span>last 12 months</span></div>';
+    /* Oldest open gaps: when the current gap was opened. */
+    var openSince = {};
+    ev.slice().reverse().forEach(function (e) { if (e.k === "opened") openSince[e.it.id] = e.d; if (e.k === "closed") delete openSince[e.it.id]; });
+    var stillOpen = Object.keys(openSince).filter(function (id) { var it = itemsOf(fw).filter(function (x) { return x.id === id; })[0]; var v = itemCov(fw, it).v; return v === "gap" || v === "partial"; })
+      .sort(function (a, b) { return openSince[a] < openSince[b] ? -1 : 1; }).slice(0, 8);
+    if (stillOpen.length) h += '<p class="small"><strong>Open the longest:</strong> ' + stillOpen.map(function (id) { var it = itemsOf(fw).filter(function (x) { return x.id === id; })[0]; return esc(ref(it)) + ' since ' + esc(openSince[id].slice(0, 10)) + ' (' + daysSince(openSince[id].slice(0, 10)) + ' days)'; }).join("; ") + '.</p>';
+    h += '<table class="long small"><thead><tr><th>When</th><th>Item</th><th>Change</th></tr></thead><tbody>' + ev.slice(0, 40).map(function (e) {
+      return '<tr><td>' + esc(e.d) + '</td><td>' + esc(ref(e.it) + " " + e.it.name) + '</td><td><span class="pill ' + (e.k === "closed" || e.k === "improved" ? "s-impl" : "s-none") + '">' + e.k + '</span> <span class="muted">' + esc(histText(e.f, fw === "iso27001")) + ' to ' + esc(histText(e.t, fw === "iso27001")) + '</span></td></tr>';
+    }).join("") + '</tbody></table>' + (ev.length > 40 ? '<p class="small muted">' + (ev.length - 40) + ' older changes not shown.</p>' : "");
+    return h;
+  }
+
+  /* ---------- 14. Assessment rounds: close a round, compare with the previous one ---------- */
+  function qsOfFw(fw) { return fw === "iso27001" ? D.questions : fw === "iso42001" ? D.aiQuestions : (D.fwQuestions || {})[fw] || []; }
+  function appliedKeyOf(fw) { return fw === "iso27001" ? "_applied" : fw === "iso42001" ? "_appliedAi" : "_applied_" + fw; }
+  function roundsOf(fw) { S.rounds = S.rounds || {}; return S.rounds[fw] || []; }
+  function closeRound(fw, lbl, date, clear, next) {
+    var cov = {}, q = {}, A = S.quest || {};
+    itemsOf(fw).forEach(function (it) { cov[it.id] = itemCov(fw, it).v; });
+    qsOfFw(fw).forEach(function (x) { if (A[x.id]) q[x.id] = JSON.parse(JSON.stringify(A[x.id])); });
+    var sum = fwSummary(fw);
+    S.rounds = S.rounds || {}; S.rounds[fw] = roundsOf(fw).concat([{ id: uid(), date: date || today(), label: String(lbl || "").slice(0, 80), score: fwScore(sum), sum: sum, cov: cov, quest: q, sign: signOf(fw) }]);
+    if (S.rounds[fw].length > 20) S.rounds[fw] = S.rounds[fw].slice(-20);
+    if (clear) { qsOfFw(fw).forEach(function (x) { delete A[x.id]; }); delete A[appliedKeyOf(fw)]; }
+    S.roundDue = S.roundDue || {}; if (next) S.roundDue[fw] = next; else delete S.roundDue[fw];
+    if (S.signoff && S.signoff[fw]) S.signoff[fw] = { prep: S.signoff[fw].prep || "", status: "Draft" };   // a new cycle starts as a draft; the old sign-off stays in the round
+    save();
+  }
+  function roundCompare(fw, r) {
+    var rank = { gap: 0, partial: 1, covered: 2 }, better = [], worse = [], other = [];
+    itemsOf(fw).forEach(function (it) {
+      var a = r.cov[it.id], b = itemCov(fw, it).v; if (!a || a === b) return;
+      if (rank[a] != null && rank[b] != null) (rank[b] > rank[a] ? better : worse).push({ it: it, a: a, b: b }); else other.push({ it: it, a: a, b: b });
+    });
+    return { better: better, worse: worse, other: other };
+  }
+  function roundsHtml(fw, pick) {
+    var R = roundsOf(fw), due = (S.roundDue || {})[fw];
+    var h = '<p class="small">Close a round when an assessment is complete, for example each year. The round keeps the scores, the status of every item and the questionnaire answers, so the next round can be compared with it.' + (due ? ' Next round due: ' + duePill(due) + '.' : "") + '</p>' +
+      '<div class="toolbar noprint"><button class="btn ghost small" id="rdClose">Close this round</button></div>';
+    if (!R.length) return h + '<p class="muted">No round closed yet for this framework.</p>';
+    var r = R.filter(function (x) { return x.id === pick; })[0] || R[R.length - 1], c = roundCompare(fw, r), now = fwSummary(fw), sc = fwScore(now);
+    var ref = function (it) { return fw === "iso27001" ? label(it) : (it.ref || it.id); };
+    h += (R.length > 1 ? '<div class="noprint"><label class="small" for="rdPick">Compare with</label> <select id="rdPick">' + R.slice().reverse().map(function (x) { return '<option value="' + esc(x.id) + '"' + (x === r ? " selected" : "") + '>' + esc(x.date + (x.label ? " " + x.label : "")) + '</option>'; }).join("") + '</select></div>' : "") +
+      '<table class="small"><thead><tr><th></th><th>' + esc(r.date + (r.label ? " (" + r.label + ")" : "")) + '</th><th>Now</th></tr></thead><tbody>' +
+      '<tr><td>Score</td><td>' + (Number(r.score) || 0) + '%</td><td><strong>' + sc + '%</strong> ' + delta(r.score, sc) + '</td></tr>' +
+      ["covered", "partial", "gap", "na"].map(function (k) { return '<tr><td>' + esc(covWord(fw, k)) + '</td><td>' + (Number(r.sum[k]) || 0) + '</td><td>' + now[k] + '</td></tr>'; }).join("") + '</tbody></table>' +
+      '<p class="small"><strong>' + c.better.length + '</strong> improved, <strong>' + c.worse.length + '</strong> worse, <strong>' + c.other.length + '</strong> moved to or from not applicable since that round.</p>' +
+      (c.worse.length ? '<p class="small"><strong>Worse:</strong> ' + c.worse.slice(0, 15).map(function (x) { return esc(ref(x.it)) + ' (' + esc(covWord(fw, x.a)) + ' to ' + esc(covWord(fw, x.b)) + ')'; }).join("; ") + (c.worse.length > 15 ? "; ..." : "") + '</p>' : "") +
+      (c.better.length ? '<p class="small"><strong>Improved:</strong> ' + c.better.slice(0, 15).map(function (x) { return esc(ref(x.it)) + ' (' + esc(covWord(fw, x.a)) + ' to ' + esc(covWord(fw, x.b)) + ')'; }).join("; ") + (c.better.length > 15 ? "; ..." : "") + '</p>' : "") +
+      '<div class="toolbar noprint"><button class="btn ghost small" id="rdCsv" data-rd="' + esc(r.id) + '">Download this round (CSV)</button><button class="btn ghost small" id="rdDel" data-rd="' + esc(r.id) + '">Delete this round</button></div>';
+    return h;
+  }
+  function roundCsv(fw, r) {
+    var rows = [["Round", r.date + (r.label ? " " + r.label : ""), "Score " + r.score + "%"], ["Reference", "Requirement", "Status in the round", "Status now"]];
+    itemsOf(fw).forEach(function (it) { rows.push([fw === "iso27001" ? label(it) : (it.ref || it.id), it.name, r.cov[it.id] ? covWord(fw, r.cov[it.id]) : "", covWord(fw, itemCov(fw, it).v)]); });
+    rows.push([]); rows.push(["Question", "Answer", "Document or record", "Owner", "What is missing / reason"]);
+    qsOfFw(fw).forEach(function (q) { var a = r.quest[q.id]; if (a && a.a) rows.push([q.text, qAnsText(a), a.doc || "", a.owner || "", a.gap || ""]); });
+    download("round-" + fw + "-" + r.date + ".csv", csv(rows));
+  }
+  function roundPanel(fw) {
+    openPanel("Close this round: " + FW[fw].short, '<p class="small">Saves today\'s scores, the status of every ' + esc(FW[fw].short) + ' item and the questionnaire answers as a round. Nothing else changes, unless you tick the box below.</p>' +
+      '<div class="row2"><div class="field"><label for="rdL">Label</label><input type="text" id="rdL" placeholder="e.g. Annual assessment 2026"></div><div class="field"><label for="rdD">Date</label><input type="date" id="rdD" value="' + today() + '"></div></div>' +
+      '<div class="field"><label for="rdN">Next round due (optional, shown under Due)</label><input type="date" id="rdN" value="' + addMonths(today(), 12) + '"></div>' +
+      '<p class="small muted">The sign-off of the new cycle starts again as Draft; the current one is kept in the round. Maturity levels stay as they are: update them as part of the next round.</p>' +
+      '<label class="check"><input type="checkbox" id="rdC"> Clear the questionnaire answers for a fresh round (they stay in the round record; the statuses already applied stay as they are)</label>' +
+      '<div class="toolbar"><button class="btn" id="rdGo">Close the round</button></div>', function (body) {
+      $("#rdGo", body).addEventListener("click", function () {
+        var d = $("#rdD", body).value || today(), nx = $("#rdN", body).value;
+        if (nx && nx <= d) { toast("The next round must be after this one"); return; }
+        closeRound(fw, $("#rdL", body).value.trim(), d, $("#rdC", body).checked, nx);
+        closePanel(); render(current); toast("Round saved");
+      });
+    });
+  }
+
+  var rdPick = {};
+  function signPanel(fw) {
+    var s0 = signOf(fw);
+    openPanel("Sign-off: " + FW[fw].short, '<p class="small">Who prepared and who reviewed this gap assessment. It is printed in the report header and in a sign-off table at the end, and goes into the Word and Excel exports. There are no user accounts: the names are what you type.</p>' +
+      '<div class="row2"><div class="field"><label for="sgP">Prepared by</label><input type="text" id="sgP" value="' + esc(s0.prep || S.settings.preparer || "") + '" placeholder="Name, role"></div><div class="field"><label for="sgPD">Prepared on</label><input type="date" id="sgPD" value="' + esc(s0.prepDate || today()) + '"></div></div>' +
+      '<div class="row2"><div class="field"><label for="sgR">Reviewed by</label><input type="text" id="sgR" value="' + esc(s0.rev) + '" placeholder="Name, role"></div><div class="field"><label for="sgRD">Reviewed on</label><input type="date" id="sgRD" value="' + esc(s0.revDate) + '"></div></div>' +
+      '<div class="field"><label for="sgS">Status</label><select id="sgS">' + SIGNST.map(function (x) { return '<option' + (x === s0.status ? " selected" : "") + '>' + x + '</option>'; }).join("") + '</select></div>' +
+      '<p class="small muted">Reviewed and Final need the reviewer and the review date. If statuses change after the review date, the report says so.</p>' +
+      '<div class="toolbar"><button class="btn" id="sgGo">Save</button></div>', function (body) {
+      $("#sgGo", body).addEventListener("click", function () {
+        var o = { prep: $("#sgP", body).value.trim().slice(0, 120), prepDate: $("#sgPD", body).value, rev: $("#sgR", body).value.trim().slice(0, 120), revDate: $("#sgRD", body).value, status: $("#sgS", body).value };
+        if (o.status !== "Draft" && (!o.rev || !o.revDate)) { toast("A " + o.status.toLowerCase() + " report needs the reviewer and the review date"); ($("#sgR", body).value ? $("#sgRD", body) : $("#sgR", body)).focus(); return; }
+        if (o.revDate && o.revDate > today()) { toast("The review date cannot be in the future"); $("#sgRD", body).focus(); return; }
+        if (o.revDate && o.prepDate && o.revDate < o.prepDate) { toast("The review date is before the preparation date"); $("#sgRD", body).focus(); return; }
+        if (o.rev && o.prep && o.rev.toLowerCase() === o.prep.toLowerCase() && !confirm("The same person prepared and reviewed it, so the review is not independent. Save anyway?")) return;
+        if (o.status !== "Draft") o.snap = signSnap(fw);
+        S.signoff = S.signoff || {}; S.signoff[fw] = o;
+        save(); closePanel(); renderAssessment(); toast("Sign-off saved");
+      });
+    });
+  }
+  /* ---------- 12. Excel or CSV import of questionnaire answers, with a preview ---------- */
+  var QHEAD = ["Question ID", "Area", "Reference", "Question", "Answer", "Justification (how it is met)", "Document or record", "Owner", "Approved or reviewed (YYYY-MM-DD)", "What is missing / reason", "Notes"];
+  function qTemplate(QS) {
+    var A = S.quest || {}, rows = [QHEAD];
+    QS.Q.forEach(function (q) { var a = A[q.id] || {}; rows.push([q.id, q.area, q.refs || "", q.text, qAnsText(a), a.why || "", a.doc || "", a.owner || "", a.when || "", a.gap || "", a.note || ""]); });
+    var help = [["How to fill in this file"], ["One row per question. Do not change the Question ID column; it is how the answers are matched."], ["Answer: Yes, Partial, No, Not applicable or Not sure. Leave it empty to skip the question."],
+      ["Dates as YYYY-MM-DD, for example " + today() + "."], ["Empty cells never clear what is already recorded in the workbench."], ["Import the file in the questionnaire with Import answers. You see a preview first; nothing is applied to the controls or requirements until you press Apply answers."]];
+    downloadBlob("questionnaire-" + QS.key + "-template-" + stamp() + ".xlsx", xlsxBlob([{ name: "Answers", rows: rows, widths: [18, 22, 14, 60, 14, 36, 30, 18, 16, 36, 30] }, { name: "How to fill", rows: help, widths: [110] }]));
+    toast("Template downloaded");
+  }
+  function unzip(buf) {
+    var u = new Uint8Array(buf), dv = new DataView(buf), eo = -1;
+    for (var i = u.length - 22; i >= Math.max(0, u.length - 65557); i--) if (dv.getUint32(i, true) === 0x06054b50) { eo = i; break; }
+    if (eo < 0) return Promise.reject(new Error("Not an Excel file"));
+    var n = dv.getUint16(eo + 10, true), p = dv.getUint32(eo + 16, true), out = {}, jobs = [], total = 0, seen = 0;
+    for (var k = 0; k < n; k++) {
+      if (dv.getUint32(p, true) !== 0x02014b50) break;
+      var meth = dv.getUint16(p + 10, true), csize = dv.getUint32(p + 20, true), usize = dv.getUint32(p + 24, true), nl = dv.getUint16(p + 28, true), xl = dv.getUint16(p + 30, true), cl = dv.getUint16(p + 32, true), lo = dv.getUint32(p + 42, true);
+      var name = new TextDecoder().decode(u.subarray(p + 46, p + 46 + nl)); p += 46 + nl + xl + cl;
+      if (!/^xl\/(workbook\.xml|sharedStrings\.xml|_rels\/workbook\.xml\.rels|worksheets\/[^\/]+\.xml)$/.test(name)) continue;
+      total += usize; if (total > 30e6) return Promise.reject(new Error("File too large"));
+      var ds = lo + 30 + dv.getUint16(lo + 26, true) + dv.getUint16(lo + 28, true), data = u.subarray(ds, ds + csize);
+      jobs.push((function (nm, m, d) {
+        if (m === 0) { out[nm] = new TextDecoder().decode(d); return Promise.resolve(); }
+        if (m !== 8 || typeof DecompressionStream !== "function") return Promise.reject(new Error("This browser cannot read compressed Excel files; save the sheet as CSV instead"));
+        var rd = new Blob([d]).stream().pipeThrough(new DecompressionStream("deflate-raw")).getReader(), parts = [], got = 0;
+        var pump = function () { return rd.read().then(function (x) {
+          if (x.done) { out[nm] = new TextDecoder().decode(concatU8(parts, got)); return; }
+          got += x.value.length; seen += x.value.length;
+          if (got > 20e6 || seen > 40e6) { try { rd.cancel(); } catch (e) { /* ignore */ } throw new Error("File too large when unpacked"); }
+          parts.push(x.value); return pump(); }); };
+        return pump();
+      })(name, meth, data));
+    }
+    return Promise.all(jobs).then(function () { return out; });
+  }
+  function concatU8(parts, n) { var o = new Uint8Array(n), at = 0; parts.forEach(function (x) { o.set(x, at); at += x.length; }); return o; }
+  function xlsxRows(files) {
+    var P = new DOMParser(), doc = function (t) { return P.parseFromString(t, "application/xml"); };
+    var ss = files["xl/sharedStrings.xml"] ? Array.prototype.map.call(doc(files["xl/sharedStrings.xml"]).getElementsByTagName("si"), function (si) { return Array.prototype.map.call(si.getElementsByTagName("t"), function (t) { return t.textContent; }).join(""); }) : [];
+    var sheet = "xl/worksheets/sheet1.xml";
+    try {
+      var wb = doc(files["xl/workbook.xml"]), first = wb.getElementsByTagName("sheet")[0], rid = first && (first.getAttribute("r:id") || first.getAttributeNS("http://schemas.openxmlformats.org/officeDocument/2006/relationships", "id"));
+      var rels = doc(files["xl/_rels/workbook.xml.rels"]).getElementsByTagName("Relationship");
+      for (var i = 0; i < rels.length; i++) if (rels[i].getAttribute("Id") === rid) { var tg = rels[i].getAttribute("Target").replace(/^\/?xl\//, "").replace(/^\//, ""); sheet = "xl/" + tg; }
+    } catch (e) { /* fall back to sheet1 */ }
+    if (!files[sheet]) throw new Error("No worksheet found");
+    var rows = [], colN = function (ref) { var m = /^([A-Z]+)/.exec(ref || ""), n = 0; if (!m) return -1; for (var j = 0; j < m[1].length; j++) n = n * 26 + m[1].charCodeAt(j) - 64; return n - 1; };
+    Array.prototype.forEach.call(doc(files[sheet]).getElementsByTagName("row"), function (r) {
+      var row = [], ci = 0, rn = Number(r.getAttribute("r")) || rows.length + 1;
+      while (rows.length < rn - 1 && rows.length < 100000) rows.push([]);
+      Array.prototype.forEach.call(r.getElementsByTagName("c"), function (c) {
+        var at = colN(c.getAttribute("r")); if (at >= 0) ci = at;
+        var t = c.getAttribute("t"), v = c.getElementsByTagName("v")[0], val = "";
+        if (t === "s") val = ss[Number(v && v.textContent)] || "";
+        else if (t === "inlineStr") val = Array.prototype.map.call(c.getElementsByTagName("t"), function (x) { return x.textContent; }).join("");
+        else if (v) { val = v.textContent; if (t !== "str" && t !== "b" && t !== "e" && /^\d+(\.\d+)?$/.test(val)) val = { num: Number(val) }; }
+        row[ci++] = val;
+      });
+      rows.push(row);
+    });
+    return rows;
+  }
+  var ANSIN = { "yes": "yes", "y": "yes", "partial": "partly", "partly": "partly", "no": "no", "n": "no", "not applicable": "na", "n/a": "na", "na": "na", "not sure": "unsure", "unsure": "unsure" };
+  function cellStr(v) { return v && typeof v === "object" ? String(v.num) : String(v == null ? "" : v).trim(); }
+  /* A date from a cell: YYYY-MM-DD, an Excel date serial, or D/M/YYYY when the day is clearly the day (13 or more).
+     Returns "" for empty, null when the value is invalid or ambiguous (for example 03/04/2026). */
+  function validYmd(y, mo, d) { var t = new Date(Date.UTC(y, mo - 1, d)); return t.getUTCFullYear() === y && t.getUTCMonth() === mo - 1 && t.getUTCDate() === d && y >= 1990 && y <= 2100 ? t.toISOString().slice(0, 10) : null; }
+  function cellDate(v) {
+    if (v && typeof v === "object") { if (v.num > 20000 && v.num < 80000) return new Date(Date.UTC(1899, 11, 30) + Math.floor(v.num) * 86400000).toISOString().slice(0, 10); return null; }
+    var s = String(v || "").trim(); if (!s) return "";
+    var m = /^(\d{4})-(\d{1,2})-(\d{1,2})$/.exec(s.replace(/[T ].*$/, "")); if (m) return validYmd(+m[1], +m[2], +m[3]);
+    m = /^(\d{1,2})[\/.](\d{1,2})[\/.](\d{4})$/.exec(s);
+    if (m) { var a = +m[1], b = +m[2]; if (a > 12 && b <= 12) return validYmd(+m[3], b, a); if (b > 12 && a <= 12) return validYmd(+m[3], a, b); if (a === b) return validYmd(+m[3], a, a); return null; }
+    return null;
+  }
+  function qImportPlan(QS, rows) {
+    var hi = -1; for (var i = 0; i < Math.min(rows.length, 10); i++) if ((rows[i] || []).some(function (c) { return /^question id$/i.test(cellStr(c)); })) { hi = i; break; }
+    if (hi < 0) return { err: "No column named Question ID. Download the template, fill it in and import it again." };
+    var H = rows[hi].map(function (c) { return cellStr(c).toLowerCase(); }), col = function (pfx) { for (var j = 0; j < H.length; j++) if (H[j].indexOf(pfx) === 0) return j; return -1; };
+    var C = { id: col("question id"), a: col("answer"), why: col("justification"), doc: col("document"), owner: col("owner"), when: col("approved"), gap: col("what is missing"), note: col("notes") };
+    if (C.a < 0) return { err: "No Answer column found." };
+    var byId = {}; QS.Q.forEach(function (q, k) { byId[q.id] = { q: q, n: k + 1 }; });
+    var A = S.quest || {}, out = [], warn = [], seen = {};
+    rows.slice(hi + 1).forEach(function (r, k) {
+      var line = hi + k + 2, id = cellStr(r[C.id]); if (!id && !r.some(function (c) { return cellStr(c); })) return;
+      if (!byId[id]) { warn.push("Row " + line + ": unknown or hidden question \"" + id.slice(0, 40) + "\"; skipped."); return; }
+      if (seen[id]) { warn.push("Row " + line + ": question " + byId[id].n + " appears twice; the later row is used."); }
+      seen[id] = 1;
+      var raw = cellStr(r[C.a]).toLowerCase(), a = raw ? ANSIN[raw] : "";
+      if (raw && !a) { warn.push("Row " + line + ": answer \"" + raw.slice(0, 30) + "\" is not Yes, Partial, No, Not applicable or Not sure; skipped."); return; }
+      var f = {}; ["why", "doc", "owner", "gap", "note"].forEach(function (k2) { if (C[k2] >= 0) { var v = cellStr(r[C[k2]]); if (v) f[k2] = v.slice(0, k2 === "note" ? 4000 : 500); } });
+      if (C.when >= 0 && r[C.when] != null && cellStr(r[C.when])) { var dd = cellDate(r[C.when]); if (dd === null) warn.push("Row " + line + ": date \"" + cellStr(r[C.when]).slice(0, 20) + "\" is not a valid date or is ambiguous (day and month could be swapped); left out. Use YYYY-MM-DD."); else if (dd) f.when = dd; }
+      if (!a && !Object.keys(f).length) return;
+      out = out.filter(function (x) { return x.q.id !== id; });
+      out.push({ q: byId[id].q, n: byId[id].n, cur: A[id] || {}, a: a, f: f });
+    });
+    return { rows: out, warn: warn };
+  }
+  function qImportPanel(QS, plan) {
+    var nNew = plan.rows.filter(function (x) { return x.a && !x.cur.a; }).length, nChg = plan.rows.filter(function (x) { return x.a && x.cur.a && x.cur.a !== x.a; }).length;
+    var draw = function (over) {
+      return plan.rows.slice(0, 300).map(function (x) {
+        var keep = x.cur.a && !over, to = x.a && !keep ? x.a : x.cur.a;
+        return '<tr><td>' + x.n + '</td><td>' + esc(x.q.text.slice(0, 90)) + (x.q.text.length > 90 ? "..." : "") + '</td><td>' + esc(qAnsText(x.cur) || "-") + '</td><td>' + (to !== x.cur.a ? '<strong>' + esc(qAnsText({ a: to }) || "-") + '</strong>' : esc(qAnsText({ a: to }) || "-")) + (x.a && x.cur.a && x.a !== x.cur.a && keep ? ' <span class="small muted">(file says ' + esc(qAnsText({ a: x.a })) + '; recorded answer kept, the row\'s details are not imported)</span>' : "") + '</td><td class="small">' + esc(Object.keys(x.f).map(function (k) { return { why: "justification", doc: "document", owner: "owner", when: "date", gap: "what is missing", note: "notes" }[k]; }).join(", ")) + '</td></tr>';
+      }).join("");
+    };
+    openPanel("Import answers: preview", '<p>' + plan.rows.length + ' question' + (plan.rows.length === 1 ? "" : "s") + ' in the file have an answer or details: ' + nNew + ' new answer' + (nNew === 1 ? "" : "s") + ', ' + nChg + ' different from the answer already recorded.</p>' +
+      (plan.warn.length ? '<div class="fwnote small"><strong>' + plan.warn.length + ' row' + (plan.warn.length === 1 ? "" : "s") + ' need attention:</strong><ul>' + plan.warn.slice(0, 20).map(function (w) { return '<li>' + esc(w) + '</li>'; }).join("") + '</ul>' + (plan.warn.length > 20 ? "+" + (plan.warn.length - 20) + " more" : "") + '</div>' : "") +
+      '<fieldset class="small"><legend>Answers already recorded</legend><label class="check"><input type="radio" name="impOver" value="0" checked> Keep them; fill only unanswered questions</label><label class="check"><input type="radio" name="impOver" value="1"> Replace them with the answers in the file</label></fieldset>' +
+      '<p class="small muted">Empty cells never clear what is recorded. Details in the file (document, owner, dates, text) fill empty fields, or replace them when you choose to replace. Nothing is applied to the controls or requirements until you press Apply answers.</p>' +
+      '<div class="tablewrap"><table class="small"><thead><tr><th>#</th><th>Question</th><th>Now</th><th>After import</th><th>Details</th></tr></thead><tbody id="impBody">' + draw(false) + '</tbody></table></div>' +
+      (plan.rows.length > 300 ? '<p class="small muted">First 300 rows shown.</p>' : "") +
+      '<div class="toolbar"><button class="btn" id="impGo">Import</button><button class="btn ghost" id="impNo">Cancel</button></div>', function (body) {
+      $all('input[name="impOver"]', body).forEach(function (r) { r.addEventListener("change", function () { $("#impBody", body).innerHTML = draw(this.value === "1"); }); });
+      $("#impNo", body).addEventListener("click", closePanel);
+      $("#impGo", body).addEventListener("click", function () {
+        var over = $('input[name="impOver"]:checked', body).value === "1", n = 0;
+        S.quest = S.quest || {};
+        plan.rows.forEach(function (x) {
+          var o = S.quest[x.q.id] || {}, touched = false;
+          if (!over && x.a && o.a && o.a !== x.a) return;     // the recorded answer is kept: the file's details belong to a different answer
+          if (x.a && (!o.a || over) && o.a !== x.a) { o.a = x.a; o.date = today(); delete o.rule; delete o.reused; touched = true; }
+          Object.keys(x.f).forEach(function (k) { if (!o[k] || over) { if (o[k] !== x.f[k]) { o[k] = x.f[k]; touched = true; } } });
+          if (touched) { o.imported = today(); S.quest[x.q.id] = o; n++; }
+        });
+        qRulesAll(); save(); closePanel(); renderQuestionnaire();
+        toast(n + " question" + (n === 1 ? "" : "s") + " updated from the file. Check them, then press Apply answers.");
+      });
+    });
+  }
+  function qImportFile(QS, file) {
+    if (!file) return;
+    if (file.size > 10e6) { toast("The file is larger than 10 MB"); return; }
+    var done = function (rows) { var p = qImportPlan(QS, rows); if (p.err) { toast(p.err); return; } if (!p.rows.length && !p.warn.length) { toast("No answers found in the file"); return; } qImportPanel(QS, p); };
+    var fail = function (e) { toast("Could not read the file: " + (e && e.message ? e.message : "unknown error")); };
+    if (/\.csv$/i.test(file.name) || file.type === "text/csv") {
+      file.arrayBuffer().then(function (buf) {
+        var txt, cp = false;
+        try { txt = new TextDecoder("utf-8", { fatal: true }).decode(buf); } catch (e) { txt = new TextDecoder("windows-1252").decode(buf); cp = true; }
+        if (cp) toast("The CSV is not UTF-8; it was read as Windows-1252 (Excel on Windows). Check accented letters in the preview.");
+        done(parseCsv(txt));
+      }).catch(fail);
+      return;
+    }
+    file.arrayBuffer().then(unzip).then(function (files) { done(xlsxRows(files)); }).catch(fail);
+  }
+
+  /* ---------- 11 and 15. Section navigator, filter, next unanswered ---------- */
+  var QFILT = [["all", "All questions"], ["open", "Unanswered"], ["gaps", "Gaps only (No or Partial)"], ["inc", "Answers missing details"]];
+  function qMatch(a, f) {
+    a = a || {};
+    if (f === "open") return !a.a;
+    if (f === "gaps") return a.a === "no" || a.a === "partly";
+    if (f === "inc") return qMissing(a).length > 0;
+    return true;
+  }
+  function qNavHtml(QS) {
+    var A = S.quest || {}, areas = [], by = {};
+    QS.Q.forEach(function (q) { if (!by[q.area]) { by[q.area] = { n: 0, d: 0, g: 0 }; areas.push(q.area); } var a = A[q.id] || {}; by[q.area].n++; if (a.a) by[q.area].d++; if (a.a === "no" || a.a === "partly") by[q.area].g++; });
+    if (areas.length < 2) return '<nav id="qNav" hidden></nav>';
+    return '<nav id="qNav" class="qnav" aria-label="Sections of the questionnaire">' + areas.map(function (ar) {
+      var x = by[ar], st = x.d === x.n ? "done" : x.d ? "some" : "none";
+      return '<button class="qnavb qn-' + st + '" data-qarea="' + esc(QS.key + "|" + ar) + '" title="' + esc(ar + ": " + x.d + " of " + x.n + " answered" + (x.g ? ", " + x.g + " gaps" : "")) + '"><span class="qnavt">' + esc(ar) + '</span> <span class="qnavc">' + x.d + '/' + x.n + (x.g ? ' · ' + x.g + ' gap' + (x.g === 1 ? "" : "s") : "") + '</span></button>';
+    }).join("") + '</nav>';
+  }
+  function qJump(qid) {
+    var cd = document.getElementById("q-" + qid); if (!cd) return false;
+    var dg = cd.closest("details.qgrp"); if (dg && !dg.open) { dg.open = true; qview.open[dg.dataset.area] = true; }
+    cd.scrollIntoView({ block: "start" }); var r1 = cd.querySelector("input[data-q]:checked") || cd.querySelector("input[data-q]"); if (r1) r1.focus({ preventScroll: true });
+    return true;
   }
 
   /* ---------- Next steps ---------- */
@@ -3559,18 +4270,20 @@
     var A = assessData(fw), f = FW[fw], sum = A.sum, anyAuto = false;
     var tx = function (x) { if (!x.t) return "-"; if (x.auto) anyAuto = true; return x.t + (x.auto ? " [auto]" : ""); };
     var ref = function (it) { return fw === "iso27001" ? label(it) : (it.ref || it.id); };
-    var prev = prevSnapshot(), b = [];
-    b.push(wP([["Gap assessment · " + today() + (S.settings.preparer ? " · Prepared by " + S.settings.preparer : ""), { color: "5D6470", sz: 18 }]]));
+    var prev = prevSnapshot(), b = [], sg = signOf(fw), sn = 0, H1 = function (t) { b.push(wP((++sn) + ". " + t, "Heading1")); };
+    b.push(wP([["Gap assessment · " + today() + (sg.prep ? " · Prepared by " + sg.prep : "") + (sg.rev ? " · Reviewed by " + sg.rev + (sg.revDate ? " on " + sg.revDate : "") : "") + " · Status: " + sg.status, { color: "5D6470", sz: 18 }]]));
     b.push(wP(S.org || projName() || "Organisation", "Title"));
     b.push(wP([[f.name, { b: 1 }]]));
     if (S.scope) b.push(wP("Scope: " + S.scope));
-    b.push(wP("1. Executive summary", "Heading1"));
+    H1("Executive summary");
     b.push(wP([["Overall score " + fwScore(sum) + "%", { b: 1 }], [" · " + sum.covered + " " + covWord(fw, "covered").toLowerCase() + " · " + sum.partial + " " + covWord(fw, "partial").toLowerCase() + " · " + sum.gap + " " + covWord(fw, "gap").toLowerCase() + " · " + sum.na + " not applicable · " + A.acts.length + " open actions"]]));
     b.push(wP(A.summary));
     if (prev && prev.scores[fw] != null) b.push(wP("Progress: " + prev.scores[fw] + "% on " + prev.date + ", " + fwScore(sum) + "% now."));
-    b.push(wP("2. Coverage by area", "Heading1"));
+    H1("Coverage by area");
     b.push(wTable(["Area", covWord(fw, "covered"), covWord(fw, "partial"), covWord(fw, "gap"), "N/A", "Score"], A.groups.map(function (g) { return [g.name, g.covered, g.partial, g.gap, g.na, fwScore(g) + "%"]; }), [4306, 1120, 1120, 1120, 1120, 1120]));
-    b.push(wP("3. Key findings", "Heading1"));
+    var mr = matRows(fw, A.groups);
+    if (mr.length) { H1("Maturity by area (indicative)"); b.push(wTable(["Area", "Coverage", "Current", "Target", "Gap"], mr, [3906, 1200, 1900, 1900, 1120])); }
+    H1("Key findings");
     if (!A.key.length) b.push(wP("No open gaps."));
     A.key.forEach(function (r, i) {
       var g = gapText(fw, r.it), rc = recText(fw, r.it);
@@ -3578,18 +4291,28 @@
       if (g.t) b.push(wP([["Gap: ", { b: 1 }], [tx(g)]], null, { after: 20 }));
       if (rc.t) b.push(wP([["Recommendation: ", { b: 1 }], [tx(rc)]]));
     });
-    b.push(wP("4. Detailed assessment", "Heading1"));
+    H1("Detailed assessment");
     var det = A.rows.filter(function (r) { return S.settings.assessAll || (r.cov.v !== "covered" && r.cov.v !== "na"); });
     b.push(wTable(["Ref.", "Requirement", "Status", "Gap / finding", "Recommendation", "Owner / target"], det.map(function (r) {
       var ev = evShared(r.it.id).map(function (e) { return e.title; }).join("; ");
       return [ref(r.it), r.it.name, covWord(fw, r.cov.v) + (r.cov.manual ? "\n(assessed)" : ""), tx(gapText(fw, r.it)) + (ev ? "\nEvidence: " + ev : ""), tx(recText(fw, r.it)), (r.o.owner || "") + (r.o.due ? "\n" + r.o.due : "")];
     }), [800, 1700, 1000, 2800, 2500, 1306]));
     if (!S.settings.assessAll) b.push(wP([["Only items with gaps are listed; " + (sum.covered + sum.na) + " covered or not applicable items are left out.", { color: "5D6470", sz: 18 }]]));
-    b.push(wP("5. Remediation plan", "Heading1"));
+    H1("Remediation plan");
     if (A.acts.length) b.push(wTable(["Action", "For", "Owner", "Due", "Status"], A.acts.map(function (a) { return [a.title, itemName(a.link), a.owner || "", (a.due || "") + (actionLate(a) ? " (overdue)" : ""), a.status]; }), [3306, 2800, 1500, 1300, 1200]));
     else b.push(wP("No open actions yet."));
-    b.push(wP("6. Method and limitations", "Heading1"));
+    var rks = risksFor(fw).filter(function (r) { return r.status !== "Closed"; }).sort(function (x, y) { return riskScore(y) - riskScore(x); });
+    if (rks.length) { H1("Open risks: inherent and residual"); b.push(wTable(["Risk", "Inherent", "Residual", "Treatment", "Owner"], rks.map(function (r) { var rs = riskRes(r); return [r.title + (r.src ? " (suggested)" : ""), riskScore(r) + " " + riskLevel(riskScore(r)), rs == null ? "not set" : rs + " " + riskLevel(rs), r.treatment || "", r.owner || ""]; }), [4106, 1300, 1300, 1400, 1920])); }
+    var ge = gapEvents(fw);
+    if (ge.length) { H1("Gap timeline"); b.push(wP(ge.filter(function (e) { return e.k === "opened"; }).length + " gaps opened and " + ge.filter(function (e) { return e.k === "closed"; }).length + " closed since the history started; latest changes:")); b.push(wTable(["When", "Item", "Change"], ge.slice(0, 20).map(function (e) { return [e.d, ref(e.it) + " " + e.it.name, e.k + ": " + histText(e.f, fw === "iso27001") + " to " + histText(e.t, fw === "iso27001")]; }), [2000, 4826, 3200])); }
+    var RR = roundsOf(fw);
+    if (RR.length) { var lr = RR[RR.length - 1], cmp = roundCompare(fw, lr); H1("Comparison with the previous round"); b.push(wP("Round " + lr.date + (lr.label ? " (" + lr.label + ")" : "") + ": " + lr.score + "%. Now: " + fwScore(sum) + "%. " + cmp.better.length + " improved, " + cmp.worse.length + " worse, " + cmp.other.length + " moved to or from not applicable.")); }
+    H1("Method and limitations");
     A.method(anyAuto).forEach(function (t) { b.push(wP("• " + t)); });
+    if (mr.length) b.push(wP("• Maturity levels are set by the assessor on an indicative scale of our own (0 to 5); they are judgement, not a measurement."));
+    H1("Sign-off");
+    b.push(wTable(["", "Name", "Date"], signRows(fw), [2400, 4626, 3000]));
+    signWarn(fw).forEach(function (t) { b.push(wP([[t, { color: "9B2C22" }]])); });
     downloadBlob("gap-assessment-" + fw + "-" + stamp() + ".docx", docxBlob(b.join("")));
     toast("Word file downloaded");
   }
@@ -3644,7 +4367,11 @@
     if (gaps.length && vis("iso42001")) { gaps[0][12] = "Supporting anchor items (ISO 27001 for security frameworks, ISO 42001 for AI frameworks; none for ISO 42001 itself)"; gaps[0][13] = "Beyond the anchor standard"; }
     sheets.push({ name: "Gap assessment", rows: gaps, widths: [11, 12, 36, 24, 13, 9, 50, 45, 12, 16, 12, 30, 34, 30] });
     sheets.push({ name: "Actions", rows: rowsOf(exportActions), widths: [44, 40, 18, 12, 12, 12, 12, 30] });
-    sheets.push({ name: "Risks", rows: rowsOf(exportRisks), widths: [36, 30, 24, 24, 10, 10, 8, 10, 12, 24, 18, 12, 10] });
+    sheets.push({ name: "Risks", rows: rowsOf(exportRisks), widths: [36, 30, 24, 24, 10, 10, 9, 10, 10, 10, 9, 10, 12, 24, 18, 12, 10, 24] });
+    var so = [["Framework", "Prepared by", "Prepared on", "Reviewed by", "Reviewed on", "Status", "Checks"]], mt = [["Framework", "Area", "Coverage", "Current maturity", "Target maturity", "Gap"]];
+    onList().forEach(function (f) { var sgx = signOf(f.id); so.push([f.short, sgx.prep, sgx.prepDate, sgx.rev, sgx.revDate, sgx.status, signWarn(f.id).join(" ")]); matRows(f.id, assessData(f.id).groups).forEach(function (r) { mt.push([f.short].concat(r)); }); });
+    sheets.push({ name: "Sign-off", rows: so, widths: [16, 24, 12, 24, 12, 10, 60] });
+    if (mt.length > 1) sheets.push({ name: "Maturity", rows: mt.concat([[""], ["Indicative scale 0 to 5, set by the assessor: " + MAT.map(function (m) { return m[1]; }).join("; ")]]), widths: [16, 34, 10, 18, 18, 6] });
     sheets.push({ name: "Evidence", rows: rowsOf(exportEvidence), widths: [40, 34, 18, 13, 13, 40] });
     var savedSel = JSON.stringify(qsel), savedCat = S.cat, doneSets = {};
     try {
@@ -3654,7 +4381,7 @@
           if (doneSets[st.key]) return;      // GDPR is in both categories: one sheet only
           if (!st.Q.some(function (x) { return S.quest[x.id] && S.quest[x.id].a; })) return;
           qsel[c.id] = st.key; var QS = qSet();
-          if (QS && QS.key === st.key) { doneSets[st.key] = true; sheets.push({ name: ("Q " + st.label).slice(0, 31), rows: qRows(QS), widths: [16, 14, 60, 11, 26, 16, 12, 30, 30, 30, 24, 12] }); }
+          if (QS && QS.key === st.key) { doneSets[st.key] = true; sheets.push({ name: ("Q " + st.label).slice(0, 31), rows: qRows(QS), widths: [16, 16, 14, 60, 11, 30, 26, 16, 12, 30, 30, 30, 24, 12, 20] }); }
         });
       });
     } finally { S.cat = savedCat; qsel = JSON.parse(savedSel); }
@@ -3686,6 +4413,7 @@
     var sy = t.closest("[data-sys]"); if (sy) { openSystem(sy.dataset.sys); return; }
     var ev = t.closest("[data-ev]"); if (ev) { openEvidence(ev.dataset.ev); return; }
     var ac = t.closest("[data-act]"); if (ac) { openAction(ac.dataset.act); return; }
+    var rdu = t.closest("[data-round]"); if (rdu && FW[rdu.dataset.round]) { assessFw = rdu.dataset.round; go("assessment"); return; }
   });
   document.addEventListener("keydown", function (e) {
     if (e.key === "/" && !/input|textarea|select/i.test((e.target.tagName || ""))) { e.preventDefault(); setMenu(true); $("#gSearch").focus(); return; }
