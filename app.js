@@ -165,6 +165,7 @@
     Object.keys(st.roundDue).forEach(function (fw) { if (!/^\d{4}-\d{2}-\d{2}$/.test(String(st.roundDue[fw]))) delete st.roundDue[fw]; });
     st.risks.forEach(function (r) { ["rlik", "rimp"].forEach(function (k) { if (r[k] == null || r[k] === "") { delete r[k]; return; } var v = Number(r[k]); if (v >= 1 && v <= 5 && v === Math.round(v)) r[k] = v; else delete r[k]; }); });
     st.settings.strict = st.settings.strict === true;
+    st.settings.supFocus = st.settings.supFocus !== false;
     try { qRulesAll(st); } catch (e) { /* rules are a convenience */ }
     return st;
   }
@@ -218,6 +219,36 @@
   Object.keys(D.requirements).forEach(function (fw) {
     D.requirements[fw].forEach(function (r) { REQ[r.id] = { fw: fw, item: r }; });
   });
+  /* Supervisory focus (1.24.0): requirement id -> findings published by supervisors (indicative, never changes scores). */
+  var SF = {}, SFD = D.supFocus || { sources: {}, findings: [] };
+  SFD.findings.forEach(function (f) {
+    if (!SFD.sources[f.src]) { console.warn("Unknown supervisory source:", f.src); return; }
+    f.items.forEach(function (rid) { if (!REQ[rid]) { console.warn("Unknown requirement in supFocus:", rid); return; } (SF[rid] = SF[rid] || []).push(f); });
+  });
+  /* Newest publication first. */
+  Object.keys(SF).forEach(function (rid) { SF[rid].sort(function (a, b) { return SFD.sources[b.src].date < SFD.sources[a.src].date ? -1 : SFD.sources[b.src].date > SFD.sources[a.src].date ? 1 : 0; }); });
+  function sfOn() { return !S || !S.settings || S.settings.supFocus !== false; }
+  function sfOf(rid) { return sfOn() && SF[rid] ? SF[rid] : []; }
+  function sfAny(ids) { return sfOn() && ids.some(function (x) { return !!SF[x]; }); }
+  function sfDate(d) { var m = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"], p = String(d).split("-"); return p.length === 3 ? Number(p[2]) + " " + m[Number(p[1]) - 1] + " " + p[0] : d; }
+  function sfSrc(f) { var s = SFD.sources[f.src]; return '<a href="' + esc(s.url) + '" target="_blank" rel="noopener" title="' + esc(s.title) + '">' + esc(s.auth) + ', ' + esc(sfDate(s.date)) + '</a>'; }
+  /* Each finding: what the authority reported, its source and date, and what to check. */
+  function sfLines(list) {
+    return '<ul class="sflist">' + list.map(function (f) {
+      return '<li><span class="sffind">' + esc(f.finding) + '</span> <span class="small muted">(' + sfSrc(f) + ')</span><span class="sfcheck"><strong>What to check:</strong> ' + esc(f.check) + '</span></li>';
+    }).join("") + '</ul>';
+  }
+  function sfTag(n) { return '<span class="sftag" title="Supervisors have publicly reported frequent weaknesses here (indicative)">Supervisory focus' + (n > 1 ? " · " + n : "") + '</span>'; }
+  /* Collapsible badge for questions and panels: the findings with their source, opened on demand. */
+  function sfBox(list, open) {
+    if (!list.length) return "";
+    var auths = [];
+    list.forEach(function (f) { var a = SFD.sources[f.src].auth.replace(/ \(.*\)$/, ""); if (auths.indexOf(a) < 0) auths.push(a); });
+    return '<details class="sfbox"' + (open ? " open" : "") + '><summary>' + sfTag(list.length) + ' <span class="small muted sfwho">' + esc(auths.join(", ")) + '</span></summary>' + sfLines(list) +
+      '<p class="small muted sfnote">Reported by the authority on the date shown; linked here by our judgement (indicative). It does not change any score or answer.</p></details>';
+  }
+  function sfMethod() { return "Supervisory focus marks requirements where supervisors and authorities have publicly reported frequent weaknesses (official publications, research as of " + sfDate(SFD.asOf) + "). The link to each requirement is our judgement and is indicative; it orders the key findings but does not change any score or status."; }
+  function sfUniq(ids) { var seen = {}, out = []; ids.forEach(function (rid) { sfOf(rid).forEach(function (f) { if (!seen[f.id]) { seen[f.id] = 1; out.push(f); } }); }); return out.sort(function (a, b) { var x = SFD.sources[a.src].date, y = SFD.sources[b.src].date; return x < y ? 1 : x > y ? -1 : 0; }); }
   var REV = {};         // req id -> [iso ids]
   Object.keys(D.map).forEach(function (isoId) {
     D.map[isoId].forEach(function (rid) {
@@ -683,11 +714,14 @@
       '<div class="field"><label for="fScope">Scope statement</label><textarea id="fScope">' + esc(S.scope) + '</textarea></div>' +
       '<p class="small">Categories and frameworks: ' + esc(catList().map(function (c) { return c.short + " (" + catFws(c.id, true).map(function (f) { return f.short; }).join(", ") + ")"; }).join("; ")) + '. <button class="linkish" id="oStd">Change with Choose standards</button></p>' +
       '<div class="field"><label for="fRm">Review cycle for evidence and controls (months)</label><input type="number" id="fRm" min="1" max="60" value="' + esc(S.settings.reviewMonths) + '"></div>' +
+      '<label class="check small"><input type="checkbox" id="fSf"' + (S.settings.supFocus !== false ? " checked" : "") + '> Show supervisory focus: mark requirements and questions where supervisors have publicly reported frequent weaknesses (indicative; ' + SFD.findings.length + ' dated findings, research as of ' + esc(sfDate(SFD.asOf)) + '). Scores and answers never change.</label>' +
       '<button class="btn" id="saveOrg">Save</button>', function (body) {
         $("#oStd", body).addEventListener("click", function () { closePanel(); chooseStandards(); });
         $("#saveOrg", body).addEventListener("click", function () {
           S.org = $("#fOrg", body).value.trim(); S.scope = $("#fScope", body).value.trim();
           var rm = Number($("#fRm", body).value); if (rm > 0 && rm <= 60) S.settings.reviewMonths = Math.round(rm);
+          S.settings.supFocus = $("#fSf", body).checked;
+          if (!S.settings.supFocus && ff.cov === "sf") ff.cov = "";
           var p = META.projects.filter(function (x) { return x.id === META.active; })[0];
           if (p && S.org) { p.name = S.org; saveMeta(); renderProjects(); }
           save(); closePanel(); render(current); toast("Saved");
@@ -1011,19 +1045,22 @@
       (pfr ? profCard(pfr) : (D.infoOnly || {})[activeFw] ? '<details class="card profcard"><summary><strong>Articles not assessed</strong></summary><p class="small muted">' + esc(D.infoOnly[activeFw]) + '</p></details>' : "") +
       '<div class="grid g4">' + stat(sum.covered, "Covered") + stat(sum.partial, "Partial") + stat(sum.gap, "Gap") + stat(sum.na, "Not applicable") + '</div>' +
       '<div class="toolbar" style-free><select id="fCov" aria-label="Filter by coverage"><option value="">All requirements</option>' +
-      ["covered", "partial", "gap", "na"].map(function (v) { return '<option value="' + v + '"' + (ff.cov === v ? " selected" : "") + '>' + COVTXT[v] + '</option>'; }).join("") + '<option value="direct"' + (ff.cov === "direct" ? " selected" : "") + '>Needs a direct assessment</option></select>' + ownerSelect("fO") +
+      ["covered", "partial", "gap", "na"].map(function (v) { return '<option value="' + v + '"' + (ff.cov === v ? " selected" : "") + '>' + COVTXT[v] + '</option>'; }).join("") + '<option value="direct"' + (ff.cov === "direct" ? " selected" : "") + '>Needs a direct assessment</option>' +
+      (sfAny(items.map(function (x) { return x.id; })) ? '<option value="sf"' + (ff.cov === "sf" ? " selected" : "") + '>Supervisory focus only (' + items.filter(function (x) { return sfOf(x.id).length; }).length + ')</option>' : "") + '</select>' + ownerSelect("fO") +
       '<button class="btn ghost" id="fExport">Export this gap report (CSV)</button><button class="btn ghost" id="fActs">Create actions for open gaps</button><button class="btn" id="fAssess">Gap assessment report</button></div>' +
       '<div class="tablewrap"><table><thead><tr><th>Ref.</th><th>Requirement</th><th>Coverage</th><th class="hide-sm">Owner</th><th class="hide-sm">Supported by ' + hub + '</th></tr></thead><tbody>';
     var last = "";
     items.forEach(function (it) {
       var cov = reqCoverage(it.id);
       if (ff.cov === "direct") { if (!((it.beyond || !supRaw(it.id).length) && !cov.manual && cov.v !== "na")) return; }
+      else if (ff.cov === "sf") { if (!sfOf(it.id).length) return; }
       else if (ff.cov && cov.v !== ff.cov) return;
       if (OWN && !reqOwnerMatch(it.id)) return;
       if (aiView && !ff.all && !it.ai) return;
       if (it.group !== last) { h += '<tr class="grouprow"><td colspan="5">' + esc(it.group) + '</td></tr>'; last = it.group; }
       var sup = supIds(it.id);
-      h += '<tr class="click" tabindex="0" data-req="' + esc(it.id) + '"><td class="id">' + esc(it.ref || it.id) + '</td><td>' + esc(it.name) +
+      var sfl = sfOf(it.id);
+      h += '<tr class="click" tabindex="0" data-req="' + esc(it.id) + '"><td class="id">' + esc(it.ref || it.id) + '</td><td>' + esc(it.name) + (sfl.length ? ' ' + sfTag(sfl.length) : "") +
         ((it.desc || it.hint) ? '<div class="small muted">' + esc(it.desc || it.hint) + '</div>' : "") + (it.from ? '<div class="small muted">Applies from: ' + esc(it.from) + '</div>' : "") +
         (pfr && cov.v !== "na" ? profNotes(it, pfr).map(function (t) { return '<div class="small fwnote">' + esc(t) + '</div>'; }).join("") : "") +
         ((S.reqs[it.id] || {}).gap && cov.v !== "covered" && cov.v !== "na" ? '<div class="gapline">Missing: ' + esc(gapShort((S.reqs[it.id] || {}).gap)) + '</div>' : "") + '</td>' +
@@ -1058,7 +1095,7 @@
     var is42 = R.fw === "iso42001";
     var ap = R.fw === "aiact" ? aiApplies(rid) : null;
     var h = '<p class="small muted">' + esc(FW[R.fw].name) + (R.fw === "nistrmf" ? " · official subcategory text from the NIST AI RMF Core (NIST AI 100-1); the source link opens the Playbook guidance for it" : "") + '</p>' +
-      '<p class="small rsrc">Official source: ' + srcA(srcOf(R.fw, it)) + '</p>' + ((it.desc || it.hint) ? '<p class="desc">' + esc(it.desc || it.hint) + '</p>' : "") +
+      '<p class="small rsrc">Official source: ' + srcA(srcOf(R.fw, it)) + '</p>' + ((it.desc || it.hint) ? '<p class="desc">' + esc(it.desc || it.hint) + '</p>' : "") + sfBox(sfOf(rid), false) +
       (it.from ? '<p class="small"><strong>Applies from:</strong> ' + esc(it.from) + '</p>' : "") +
       (ap ? '<div class="fwnote small">' + (!ap.known ? "Add your AI systems to the register to see whether this article applies to you." :
         ap.on ? "Applies, according to your AI systems register (indicative), to: " + esc(ap.by.map(function (s) { return s.name; }).join(", ")) + "." :
@@ -2196,10 +2233,12 @@
     var beyondOpen = fw === "iso27001" ? 0 : rows.filter(function (r) { return r.it.beyond && !r.cov.manual && r.cov.v !== "na"; }).length;
     var groups = [], gmap = {};
     rows.forEach(function (r) { var g = r.it.group || "Other"; if (!gmap[g]) { gmap[g] = { name: g, covered: 0, partial: 0, gap: 0, na: 0, total: 0 }; groups.push(gmap[g]); } gmap[g][r.cov.v]++; gmap[g].total++; });
+    /* Open gaps on articles in supervisory focus come first (indicative); the order within stays gap before partial. */
     var key = open.slice().sort(function (a, b) {
-      var w = function (r) { return (r.cov.v === "gap" ? 2 : 0) + (r.it.beyond ? 1 : 0); };
+      var w = function (r) { return (sfOf(r.it.id).length ? 4 : 0) + (r.cov.v === "gap" ? 2 : 0) + (r.it.beyond ? 1 : 0); };
       return w(b) - w(a);
     }).slice(0, 8);
+    var sfOpen = fw === "iso27001" || fw === "iso42001" ? 0 : open.filter(function (r) { return sfOf(r.it.id).length; }).length;
     var acts = S.actions.filter(function (a) {
       if (a.status === "Done" || !a.link) return false;
       if (fw === "iso27001") return !!ISO[a.link];
@@ -2208,16 +2247,18 @@
     }).sort(function (a, b) { return (a.due || "9") < (b.due || "9") ? -1 : 1; });
     var summary = "Of " + (sum.total - sum.na) + " applicable " + (fw === "iso27001" ? "clauses and controls" : "requirements") + ", " + sum.covered + " are " + covWord(fw, "covered").toLowerCase() + ", " + sum.partial + " " + covWord(fw, "partial").toLowerCase() + " and " + sum.gap + " " + covWord(fw, "gap").toLowerCase() + "." +
       (beyondOpen ? " " + beyondOpen + " requirements contain obligations beyond " + (AIFW[fw] ? "ISO 42001" : "ISO 27001") + " that have not been assessed directly yet." : "") +
-      (groups.length > 1 ? " Weakest area: " + groups.slice().sort(function (a, b) { return fwScore(a) - fwScore(b); })[0].name + "." : "");
+      (groups.length > 1 ? " Weakest area: " + groups.slice().sort(function (a, b) { return fwScore(a) - fwScore(b); })[0].name + "." : "") +
+      (sfOpen ? " " + sfOpen + " open " + (sfOpen === 1 ? "gap is" : "gaps are") + " in areas where supervisors have publicly reported frequent weaknesses (supervisory focus, indicative); they are listed first in the key findings." : "");
     var scope = profScope(fw);
     var method = function (anyAuto) {
       return scope.concat([methodText(fw)]).concat([
         "Score counts partial coverage as half; not applicable items are excluded."])
         .concat(anyAuto ? ["Text marked auto was generated from the recorded data where no finding or recommendation was written; review it before sharing."] : [])
+        .concat(sfOpen ? [sfMethod()] : [])
         .concat(["This is a self-assessment based on the information recorded. It is not an audit opinion or legal advice, and evidence has not been verified unless stated.",
           "ISO/IEC numbers and short titles are used for identification only; no text of the standards is included. EU acts: EUR-Lex. Prepared with EU GRC Workbench by Iakovos Ellinas."]);
     };
-    return { sum: sum, rows: rows, open: open, beyondOpen: beyondOpen, groups: groups, key: key, acts: acts, summary: summary, method: method };
+    return { sum: sum, rows: rows, open: open, beyondOpen: beyondOpen, groups: groups, key: key, acts: acts, summary: summary, method: method, sfOpen: sfOpen };
   }
   /* Scoping for a framework report: the profile answers and the articles it rules out, with the reason. */
   function profScope(fw) {
@@ -2267,7 +2308,8 @@
       '<section class="' + (mAny ? "" : "noprint") + '" id="asMat">' + sec("Maturity by area (indicative)") + matHtml(fw, groups) + '</section>' +
       sec("Key findings") + (key.length ? '<ol class="findings">' + key.map(function (r) {
         var g = gapText(fw, r.it), rc = recText(fw, r.it);
-        return '<li><strong>' + esc((fw === "iso27001" ? label(r.it) : (r.it.ref || r.it.id)) + " " + r.it.name) + '</strong> <span class="pill s-' + r.cov.v + '">' + covWord(fw, r.cov.v) + '</span>' +
+        var sfk = sfOf(r.it.id);
+        return '<li><strong>' + esc((fw === "iso27001" ? label(r.it) : (r.it.ref || r.it.id)) + " " + r.it.name) + '</strong> <span class="pill s-' + r.cov.v + '">' + covWord(fw, r.cov.v) + '</span>' + (sfk.length ? ' ' + sfTag(sfk.length) + '<div class="small sfsrc"><em>Supervisory focus:</em> ' + sfk.map(function (f) { return esc(f.finding) + ' (' + sfSrc(f) + ')'; }).join(" ") + '</div>' : "") +
           (g.t ? '<div><em>Gap:</em> ' + cell(g) + '</div>' : "") + (rc.t ? '<div><em>Recommendation:</em> ' + cell(rc) + '</div>' : "") + '</li>';
       }).join("") + '</ol>' : '<p>No open gaps.</p>') +
       sec("Detailed assessment") + '<table class="long detail"><thead><tr><th>Ref.</th><th>Requirement</th><th>Status</th><th>Gap / finding</th><th>Recommendation</th><th>Owner / target</th></tr></thead><tbody>';
@@ -2276,7 +2318,7 @@
       if (!S.settings.assessAll && (r.cov.v === "covered" || r.cov.v === "na")) return;
       if ((r.it.group || "") !== last) { h += '<tr class="grouprow"><td colspan="6">' + esc(r.it.group || "") + '</td></tr>'; last = r.it.group || ""; }
       var ev = evShared(r.it.id);
-      h += '<tr><td class="id">' + esc(fw === "iso27001" ? label(r.it) : (r.it.ref || r.it.id)) + '</td><td>' + esc(r.it.name) + '</td><td><span class="pill s-' + r.cov.v + '">' + covWord(fw, r.cov.v) + '</span>' + (r.cov.manual ? '<div class="small muted">assessed</div>' : "") + '</td>' +
+      h += '<tr><td class="id">' + esc(fw === "iso27001" ? label(r.it) : (r.it.ref || r.it.id)) + '</td><td>' + esc(r.it.name) + (sfOf(r.it.id).length ? ' ' + sfTag(sfOf(r.it.id).length) : "") + '</td><td><span class="pill s-' + r.cov.v + '">' + covWord(fw, r.cov.v) + '</span>' + (r.cov.manual ? '<div class="small muted">assessed</div>' : "") + '</td>' +
         '<td class="gaptext">' + cell(gapText(fw, r.it)) + (ev.length ? '<div class="small muted">Evidence: ' + esc(ev.map(function (e) { return e.title; }).join("; ")) + '</div>' : "") + '</td>' +
         '<td>' + cell(recText(fw, r.it)) + '</td><td class="small">' + esc(r.o.owner || "") + (r.o.due ? '<br>' + esc(r.o.due) : "") + '</td></tr>';
     });
@@ -2291,6 +2333,7 @@
       '<li>' + esc(methodText(fw)) + '</li>' +
       '<li>Score counts partial coverage as half; not applicable items are excluded.</li>' +
       (anyAuto ? '<li>Text marked <span class="auto">auto</span> was generated from the recorded data where no finding or recommendation was written; review it before sharing.</li>' : "") +
+      (AD.sfOpen ? '<li>' + esc(sfMethod()) + '</li>' : "") +
       '<li>This is a self-assessment based on the information recorded. It is not an audit opinion or legal advice, and evidence has not been verified unless stated.</li>' +
       '<li>ISO/IEC numbers and short titles are used for identification only; no text of the standards is included. EU acts: EUR-Lex. Prepared with EU GRC Workbench.</li>' +
       (mAny ? '<li>Maturity levels are set by the assessor on an indicative scale of our own (0 to 5); they are judgement, not a measurement.</li>' : "") +
@@ -2333,12 +2376,13 @@
   }
   function exportAssessment(fw) {
     var hubN = AIFW[fw] ? "ISO 42001" : fw === "iso42001" ? "anchor (not used for ISO 42001)" : "ISO 27001";
-    var rows = [["Framework", "Reference", "Requirement", "Area", "Status", "Assessed directly", "Gap / finding", "Recommendation", "Text generated", "Owner", "Target date", "Evidence", "Supporting " + hubN + " items", "Beyond " + hubN]];
+    var rows = [["Framework", "Reference", "Requirement", "Area", "Status", "Assessed directly", "Gap / finding", "Recommendation", "Text generated", "Owner", "Target date", "Evidence", "Supporting " + hubN + " items", "Beyond " + hubN, "Supervisory focus (indicative)"]];
     itemsOf(fw).forEach(function (it) {
       var cov = itemCov(fw, it), o = itemRec(fw, it), g = gapText(fw, it), rc = recText(fw, it);
       rows.push([FW[fw].short, fw === "iso27001" ? label(it) : (it.ref || it.id), it.name, it.group || "", covWord(fw, cov.v), cov.manual ? "Yes" : cov.prof ? "No (not applicable per profile: " + cov.why + ")" : "No", g.t, rc.t,
         (g.auto || rc.auto) ? "Auto (review)" : (g.t || rc.t ? "Written" : ""), o.owner || "", o.due || "", evShared(it.id).map(function (e) { return e.title; }).join("; "),
-        fw === "iso27001" ? "" : supIds(it.id).map(function (s) { return supLbl(s) + " " + statusText(supSt(s)); }).join("; "), fw === "iso27001" ? "" : (it.beyond || "")]);
+        fw === "iso27001" ? "" : supIds(it.id).map(function (s) { return supLbl(s) + " " + statusText(supSt(s)); }).join("; "), fw === "iso27001" ? "" : (it.beyond || ""),
+        sfOf(it.id).map(function (f) { var sc = SFD.sources[f.src]; return f.finding + " (" + sc.auth + ", " + sc.date + ", " + sc.url + ")"; }).join(" | ")]);
     });
     if (!CAPTURE) {
       rows.push([]); signRows(fw).forEach(function (r) { rows.push(r); });
@@ -2523,6 +2567,12 @@
         '<dt id="gl-highrisk">High-risk AI system</dt><dd>An AI system that is a safety component of, or itself is, a product under the EU laws listed in Annex I and needs a third-party conformity assessment, or that is used for a purpose listed in Annex III, such as assessing the creditworthiness of people or recruitment (Art. 6). An Annex III system is not high-risk if it poses no significant risk (Art. 6(3)). Strict obligations apply.</dd>' +
         '<dt id="gl-gpai">General-purpose AI model</dt><dd>An AI model that can perform a wide range of different tasks, such as a large language model (Art. 3(63)). Its providers have their own obligations (Art. 53 and 54; Art. 55 adds more for models with systemic risk).</dd>' +
         '<dt id="gl-mgmt">Management body</dt><dd>The board of directors or equivalent body. DORA Art. 5, NIS2 Art. 20 and the CBC directive make it responsible for approving and overseeing risk management.</dd>' + '</dl>'],
+      ["supfocus", "Supervisory focus (indicative)", '<p>A small <span class="sftag">Supervisory focus</span> badge marks requirements and questions where supervisors and authorities have publicly reported frequent weaknesses. Open it to read the finding, the authority, the date, the link to the publication and <em>what to check</em>.</p><ul>' +
+        '<li><strong>Only official publications:</strong> supervisors and authorities themselves (for example ECB Banking Supervision, the ESAs, national supervisors, ENISA, the EDPB and data protection authorities). Each finding is summarised in our own words and dated; the link to the requirement is our judgement (indicative).</li>' +
+        '<li><strong>It never changes a score, a status or an answer.</strong> It helps you decide where to look first: use <em>Supervisory focus only</em> in the Framework view filter or the questionnaire <em>Show</em> list. In the gap assessment report, open gaps on these requirements come first in the key findings.</li>' +
+        '<li><strong>Where there is no badge:</strong> ISO 27001 and ISO 42001 have no supervisor, and certification bodies publish no statistics on frequent nonconformities; the NIST AI RMF is voluntary; no AI Act compliance findings have been published so far. The CBC has published no thematic findings, so CBC paragraphs carry ECB findings only where they match. NIS2 badges come from ENISA\'s sector maturity assessment (NIS360), not from inspections.</li>' +
+        '<li><strong>Turn it off</strong> under Dashboard, <em>Organisation and scope</em>.</li></ul>' +
+        '<p class="small muted">Sources (' + Object.keys(SFD.sources).length + ', research as of ' + esc(sfDate(SFD.asOf)) + '): ' + Object.keys(SFD.sources).map(function (k) { var sc = SFD.sources[k]; return '<a href="' + esc(sc.url) + '" target="_blank" rel="noopener">' + esc(sc.auth + ", " + sc.title) + '</a> (' + esc(sfDate(sc.date)) + '; ' + esc(sc.kind) + ')'; }).join("; ") + '.</p>'],
       ["cats", "Categories: Security and AI governance", '<p>The workbench has two categories. Switch between them with the <em>Category</em> buttons at the top; <em>Choose standards</em> sets which categories and frameworks the project uses.</p><ul>' +
         '<li><strong>Information security &amp; resilience.</strong> Anchor: ISO 27001. Frameworks: DORA, DORA RTS, NIS2, NIS2 Implementing Regulation, GDPR, CBC directive. The questionnaire belongs here.</li>' +
         '<li><strong>AI governance.</strong> Anchor: ISO 42001. Frameworks: EU AI Act, NIST AI RMF and GDPR (the AI-relevant articles first). It also has the <em>AI systems</em> register and its own questionnaire.</li>' +
@@ -2895,6 +2945,7 @@
     var qsl = qSrcLinks(QS, q);
     var h = '<div class="card q" id="q-' + esc(q.id) + '"><p class="small muted qof">Question ' + n + ' of ' + QS.Q.length + '</p><p class="qtext"><span class="qn">' + n + '</span>' + esc(q.text) + '</p>' +
       (q.refs || qsl ? '<p class="small muted qsrc">' + (q.refs ? 'Reference: ' + esc(q.refs) : "") + (qsl ? (q.refs ? " · " : "") + 'Official source: ' + qsl : "") + '</p>' : "") +
+      sfBox(sfUniq(its), false) +
       (a.rule && rl ? '<p class="small qrule"><strong>Set to Not applicable by your answer to question ' + (qNumIn(QS, a.rule) || "") + '</strong> (' + esc(rl.ref) + '). Indicative: if it does apply to you, change the answer.</p>' : "") +
       (rfrom.length ? '<p class="small muted qrulehint">If you answer Not applicable here, ' + rfrom.map(function (r) { var ns = r.then.map(function (t) { return qNumIn(QS, t); }).filter(Boolean); return ns.length ? 'question' + (ns.length === 1 ? " " : "s ") + ns.join(", ") + (ns.length === 1 ? " is" : " are") + ' also marked Not applicable (' + esc(r.ref) + ')' : ""; }).filter(Boolean).join("; ") + ', unless already answered.</p>' : "");
     var bul = (q.bullets || []).filter(function (b) { return its.indexOf(b[0]) >= 0; });
@@ -2960,14 +3011,16 @@
     /* Many small groups (e.g. one article each): show them all open, so nobody has to open each one. */
     var smallGroups = areas.length && Q.length / areas.length < 3;
     var firstOpen = areas.filter(function (ar) { return byArea[ar].some(function (x) { return !isAns(x.q); }); })[0];
-    var fcnt = function (f) { return Q.filter(function (q) { return qMatch(A[q.id], f); }).length; };
-    h += '<div class="toolbar qtools"><label class="small" for="qFilter">Show</label><select id="qFilter">' + QFILT.map(function (f) { return '<option value="' + f[0] + '"' + (qview.filter === f[0] ? " selected" : "") + '>' + f[1] + ' (' + fcnt(f[0]) + ')</option>'; }).join("") + '</select>' +
+    var fcnt = function (f) { return Q.filter(function (q) { return qMatch(A[q.id], f, QS.items(q)); }).length; };
+    if (qview.filter === "sf" && !fcnt("sf")) qview.filter = "all";
+    h += '<div class="toolbar qtools"><label class="small" for="qFilter">Show</label><select id="qFilter">' + QFILT.filter(function (f) { return f[0] !== "sf" || fcnt("sf"); }).map(function (f) { return '<option value="' + f[0] + '"' + (qview.filter === f[0] ? " selected" : "") + '>' + f[1] + ' (' + fcnt(f[0]) + ')</option>'; }).join("") + '</select>' +
       '<button class="btn ghost small" id="qNext">Next unanswered</button>' +
       '<button class="btn ghost small" id="qOpenAll">Open all groups</button><button class="btn ghost small" id="qCloseAll">Close all groups</button></div>';
     areas.forEach(function (ar, ai) {
       var list = byArea[ar], dn = list.filter(function (x) { return isAns(x.q); }).length, key = QS.key + "|" + ar;
       var open = qview.open[key] != null ? qview.open[key] : (smallGroups || ar === firstOpen);
-      var shown = list.filter(function (x) { return qMatch(A[x.q.id], qview.filter); });
+      var shown = list.filter(function (x) { return qMatch(A[x.q.id], qview.filter, QS.items(x.q)); });
+      if (qview.filter === "sf" && !shown.length) return;
       h += '<details class="qgrp" data-area="' + esc(key) + '"' + (open ? " open" : "") + '><summary><span class="qarea">' + esc(ar) + '</span> <span class="small muted qgcount">' + dn + ' of ' + list.length + ' answered</span>' + (dn === list.length ? ' <span class="pill s-impl">Done</span>' : "") + '</summary>' +
         (naN(list) ? '<div class="toolbar qnabar"><button class="btn ghost small" data-qna="' + esc(ar) + '">Mark the ' + naN(list) + ' unanswered here Not applicable</button></div>' : "") +
         '<div class="qlist">' + (shown.length ? shown.map(function (x) { return qCard(QS, x.q, x.n); }).join("") : '<p class="small muted">' + (qview.filter === "open" ? "All questions in this group are answered." : qview.filter === "all" ? "" : "No question in this group matches the filter.") + '</p>') + '</div></details>';
@@ -3007,6 +3060,7 @@
       var t = e.target.closest("[data-qset],[data-qev],[data-qreuse],[data-qjump],[data-qrisk],[data-qlib],[data-qarea],#qReuseAll"); if (!t) return;
       if (t.dataset.qarea) {
         var dga = $all("details.qgrp", el).filter(function (d) { return d.dataset.area === t.dataset.qarea; })[0];
+        if (!dga && qview.filter === "sf") { qview.filter = "all"; renderQuestionnaire(); el = $("#view-questionnaire"); dga = $all("details.qgrp", el).filter(function (d) { return d.dataset.area === t.dataset.qarea; })[0]; }
         if (dga) { dga.open = true; qview.open[dga.dataset.area] = true; dga.scrollIntoView({ block: "start" }); var smm = $("summary", dga); if (smm) smm.focus({ preventScroll: true }); }
         return;
       }
@@ -3833,9 +3887,10 @@
   }
 
   /* ---------- 11 and 15. Section navigator, filter, next unanswered ---------- */
-  var QFILT = [["all", "All questions"], ["open", "Unanswered"], ["gaps", "Gaps only (No or Partial)"], ["inc", "Answers missing details"]];
-  function qMatch(a, f) {
+  var QFILT = [["all", "All questions"], ["open", "Unanswered"], ["gaps", "Gaps only (No or Partial)"], ["inc", "Answers missing details"], ["sf", "Supervisory focus only"]];
+  function qMatch(a, f, its) {
     a = a || {};
+    if (f === "sf") return !!its && sfUniq(its).length > 0;
     if (f === "open") return !a.a;
     if (f === "gaps") return a.a === "no" || a.a === "partly";
     if (f === "inc") return qMissing(a).length > 0;
@@ -4323,6 +4378,7 @@
       var g = gapText(fw, r.it), rc = recText(fw, r.it);
       b.push(wP([[(i + 1) + ". " + ref(r.it) + " " + r.it.name, { b: 1 }], ["  (" + covWord(fw, r.cov.v) + ")", { color: "5D6470" }]], null, { keep: true, after: 20 }));
       if (g.t) b.push(wP([["Gap: ", { b: 1 }], [tx(g)]], null, { after: 20 }));
+      sfOf(r.it.id).forEach(function (f) { var sc = SFD.sources[f.src]; b.push(wP([["Supervisory focus (indicative): ", { b: 1 }], [f.finding + " (" + sc.auth + ", " + sfDate(sc.date) + ", " + sc.url + ")"]], null, { after: 20 })); });
       if (rc.t) b.push(wP([["Recommendation: ", { b: 1 }], [tx(rc)]]));
     });
     H1("Detailed assessment");
