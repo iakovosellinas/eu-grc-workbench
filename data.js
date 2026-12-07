@@ -30,11 +30,16 @@
  */
 
 window.GRC_DATA = {
-  version: "1.24.1",
-  updated: "2026-12-06",
+  version: "1.25.0",
+  updated: "2026-12-07",
 
   /* Newest first. Shown to returning users when the reference data changes. */
   changelog: [
+    { version: "1.25.0", date: "2026-12-07", items: [
+      "Biggest wins on the Dashboard: open ISO 27001 controls (or ISO 42001 items in AI governance) ranked by the open framework requirements that depend on them, with how many each would complete. Indicative.",
+      "Choose standards shows, for each framework, how many requirements are linked to ISO 27001 or ISO 42001, how many you assess on their own, and how the status you already recorded would carry over (indicative).",
+      "Typical evidence is now a tick list in each ISO 27001 control, with a count in the Controls table. The ticks do not change the status."
+    ] },
     { version: "1.24.1", date: "2026-12-06", items: [
       "EU AI Act: checked on EUR-Lex. Art. 17(4) was already correct. Added the matching rules for financial institutions subject to EU financial services law on internal governance: technical documentation kept with that documentation (Art. 18(3)), logs kept with it (Art. 19(2)), and for deployers the monitoring duty met through those governance rules and logs kept with that documentation (Art. 26(5) and (6)).",
       "CBC Directive: every summary checked paragraph by paragraph against the CBC's text. Corrected: Para. 10 (the senior independent member meets the non-executives without the chair, not without executives), Para. 18 (independent chairs of the risk and nomination committees are required only for G-SIIs and O-SIIs; no member on more than two committees) and Para. 22 (cross-reference). Para. 72 no longer calls the compliance programme annual. Missing points added in Paras 6, 7, 11, 13, 16, 17, 23, 25, 30, 31, 38, 61, 63, 69 and 78 (for example the pay ratio limit, the outsourcing legal opinion and 31 January report, the at-most-two combination of control functions), with smaller additions in Paras 28, 29, 35, 37, 40, 43, 45, 51B, 53, 58, 59, 65, 72, 80 and 82."

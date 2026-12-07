@@ -468,3 +468,13 @@ input.vh:focus-visible + label.btn { outline: 2px solid var(--gold); outline-off
 .sfnote { margin: .2rem 0 0; }
 .sfsrc { margin-top: .15rem; color: var(--muted); }
 @media print { .sfbox > summary::after { content: ""; } }
+
+/* 1.25: typical evidence tick list, framework preview, biggest wins */
+fieldset.evchk { border: 1px solid var(--line); border-radius: 6px; padding: .5rem .8rem .6rem; margin: 0 0 .8rem; }
+fieldset.evchk legend { font-size: .85rem; font-weight: 600; color: var(--ink); padding: 0 .3rem; }
+fieldset.evchk .check { display: flex; gap: .45rem; align-items: flex-start; margin: .25rem 0; }
+fieldset.evchk .check input { margin-top: .2rem; }
+.evcnt { font-size: .76rem; color: var(--muted); margin-top: .2rem; }
+.evcnt.full { color: var(--ok); }
+.fwprev { margin: -.15rem 0 .45rem 1.6rem; }
+.wins .maplist li > .chips { margin-top: .25rem; }

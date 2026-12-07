@@ -297,6 +297,23 @@
     return S.controls[id];
   }
   function ctlStatus(id) { var c = S.controls[id]; return c ? (c.applicable === false ? "na" : c.status || "none") : "none"; }
+  /* Typical evidence as a tick list (1.25): the examples of each control split into items. Kept whole where a comma is part of one item. */
+  var EVWHOLE = { "6.2c": 1, "A.5.31": 1, "A.5.37": 1 }, EVSPLIT = { "A.7.5": ["Fire, flood and environmental protection", "Checks"] };
+  function evParts(id) {
+    var c = ISO[id]; if (!c || !c.ev) return [];
+    if (EVSPLIT[id]) return EVSPLIT[id].slice();
+    var s = String(c.ev).replace(/\.\s*$/, "");
+    if (EVWHOLE[id]) return [s];
+    var out = [], cur = "", depth = 0;
+    for (var i = 0; i < s.length; i++) {
+      var ch = s.charAt(i);
+      if (ch === "(") depth++; else if (ch === ")") depth = Math.max(0, depth - 1);
+      if ((ch === ";" || ch === ",") && !depth) { out.push(cur); cur = ""; } else cur += ch;
+    }
+    out.push(cur);
+    return out.map(function (x) { x = x.trim(); return x.charAt(0).toUpperCase() + x.slice(1); }).filter(Boolean);
+  }
+  function evTicked(id) { var p = evParts(id), k = (S.controls[id] || {}).evChk || []; return p.filter(function (x) { return k.indexOf(x) >= 0; }).length; }
 
   /* Requirement coverage: manual override wins, else derived from mapped ISO items. */
   /* Framework profile (e.g. DORA: entity type, microenterprise, simplified framework, TLPT). An item's "when"
@@ -628,6 +645,8 @@
       '</div>';
 
     if (!empty) h += '<div class="grid g2">' + nextCard() + progressCard() + '</div>';
+    var wc = empty ? "" : winsCard(cat);
+    if (wc) h += '<div class="grid g2">' + wc + '</div>';
     h += '<div class="grid g2" style-free>' + overviewCard(cat);
 
     // Top gaps
@@ -688,6 +707,7 @@
     $("#openWiz", el).addEventListener("click", openWizard);
     var sg = $("#snGo", el); if (sg) sg.addEventListener("click", function () { takeSnapshot($("#snLbl", el).value.trim(), false); toast("Snapshot saved"); renderDashboard(); });
     $("#editOrg", el).addEventListener("click", editOrg);
+    var wa = $("#winsAll", el); if (wa) wa.addEventListener("click", function () { openWins(cat); });
     var cgl = $("#certGoal", el); if (cgl) cgl.addEventListener("change", function () { S.certGoal = S.certGoal || {}; S.certGoal[cat] = this.checked; save(); renderDashboard(); var p = $(".pathcard", el); if (p) p.open = true; });
   }
   function stat(n, l) { return '<div class="card stat"><div class="num">' + esc(n) + '</div><div class="lbl">' + esc(l) + '</div></div>'; }
@@ -775,9 +795,25 @@
         c.frameworks.map(function (id) {
           var f = FW[id];
           return '<label class="check"><input type="checkbox" class="fwcb" value="' + id + '"' + (en[id] !== false ? " checked" : "") + '> <strong>' + esc(f.short) + '</strong>' +
-            (id === "gdpr" ? ' <span class="small muted">(one record in both categories: ticking or unticking applies to both)</span>' : "") + why(id) + dev(id) + '</label>';
+            (id === "gdpr" ? ' <span class="small muted">(one record in both categories: ticking or unticking applies to both)</span>' : "") + why(id) + dev(id) + '</label>' +
+            '<div class="small muted fwprev">' + esc(fwPreview(id)) + '</div>';
         }).join("") + '</div></div>';
     }).join("");
+  }
+  /* What a framework would look like if switched on now (1.25): how many requirements are linked to the anchor
+     standard and how the status already recorded there would carry over. Indicative; profiles and direct assessments not included. */
+  function fwPreview(fw) {
+    var items = D.requirements[fw] || [], ai = !!AIFW[fw], linked = 0, cov = 0, part = 0;
+    var st = ai ? function (x) { var v = reqCoverage(x).v; return v === "covered" ? "impl" : v === "partial" ? "prog" : v === "na" ? "na" : "none"; } : ctlStatus;
+    items.forEach(function (it) {
+      var sup = supRaw(it.id); if (!sup.length) return; linked++;
+      var s2 = sup.map(st).filter(function (x) { return x !== "na"; }); if (!s2.length) return;
+      var impl = s2.filter(function (x) { return x === "impl"; }).length;
+      if (impl === s2.length && !it.beyond) cov++; else if (s2.some(function (x) { return x === "impl" || x === "prog"; })) part++;
+    });
+    var hub = ai ? "ISO 42001" : "ISO 27001", own = items.length - linked;
+    return items.length + " requirements, " + linked + " linked to " + hub + (own ? ", " + own + " to assess on their own" : "") + "." +
+      (cov + part ? " From what you have recorded in " + hub + ": " + cov + " would start as covered and " + part + " as partial (indicative)." : "");
   }
   function bindPicker(body, onChange) {
     $all(".catcb", body).forEach(function (cb) {
@@ -952,7 +988,7 @@
       if (q && (label(c) + " " + c.name + " " + (c.desc || "") + " " + (rec.owner || "")).toLowerCase().indexOf(q) < 0) return;
       if (c.group !== lastGroup) { rows += '<tr class="grouprow"><td colspan="6">' + esc(c.group) + '</td></tr>'; lastGroup = c.group; }
       var fws = {}; maps.forEach(function (r) { if (REQ[r] && vis(REQ[r].fw)) fws[REQ[r].fw] = 1; });
-      rows += '<tr class="click" tabindex="0" data-ctl="' + esc(c.id) + '"><td class="cb"><input type="checkbox" class="rowcb" value="' + esc(c.id) + '"' + (SEL[c.id] ? " checked" : "") + ' aria-label="Select ' + esc(label(c)) + '"></td><td class="id">' + esc(label(c)) + '</td><td>' + esc(c.name) + (c.desc ? '<div class="small muted">' + esc(c.desc) + '</div>' : "") + ((S.controls[c.id] || {}).gap && ["impl", "na"].indexOf(ctlStatus(c.id)) < 0 ? '<div class="gapline">Missing: ' + esc(gapShort(S.controls[c.id].gap)) + '</div>' : "") + '</td>' +
+      rows += '<tr class="click" tabindex="0" data-ctl="' + esc(c.id) + '"><td class="cb"><input type="checkbox" class="rowcb" value="' + esc(c.id) + '"' + (SEL[c.id] ? " checked" : "") + ' aria-label="Select ' + esc(label(c)) + '"></td><td class="id">' + esc(label(c)) + '</td><td>' + esc(c.name) + (c.desc ? '<div class="small muted">' + esc(c.desc) + '</div>' : "") + ((S.controls[c.id] || {}).gap && ["impl", "na"].indexOf(ctlStatus(c.id)) < 0 ? '<div class="gapline">Missing: ' + esc(gapShort(S.controls[c.id].gap)) + '</div>' : "") + evCount(c.id, st) + '</td>' +
         '<td><select class="inl inl-st s-' + st + '" data-id="' + esc(c.id) + '" aria-label="Status of ' + esc(label(c)) + '">' + STATUS.map(function (s2) { return '<option value="' + s2.v + '"' + (st === s2.v ? " selected" : "") + '>' + s2.t + '</option>'; }).join("") + '</select></td>' +
         '<td class="hide-sm"><input class="inl inl-ow" data-id="' + esc(c.id) + '" list="ownList" value="' + esc(rec.owner || "") + '" placeholder="Owner" aria-label="Owner of ' + esc(label(c)) + '"></td>' +
         '<td class="hide-sm"><div class="chips">' + Object.keys(fws).map(function (f) { return '<span class="chip fw-' + f + '">' + esc(FW[f].short) + '</span>'; }).join("") + '</div></td></tr>';
@@ -962,6 +998,11 @@
     bulkBar();
   }
 
+  function evCount(id, st) {
+    var n = evTicked(id), t = evParts(id).length;
+    if (!t || st === "na" || (!n && st !== "impl")) return "";
+    return '<div class="evcnt' + (n === t ? " full" : "") + '">Typical evidence seen: ' + n + ' of ' + t + '</div>';
+  }
   function openControl(id) {
     var c = ISO[id]; if (!c) return;
     var r = ctl(id);
@@ -975,7 +1016,10 @@
       '<div class="row2"><div class="field"><label for="pOwner">Owner</label><input type="text" id="pOwner" value="' + esc(r.owner) + '"></div>' +
       '<div class="field"><label for="pRev">Last reviewed</label><input type="date" id="pRev" value="' + esc(r.reviewed) + '">' +
       (ctlNext(id) ? '<div class="small muted">Next review: ' + duePill(ctlNext(id)) + '</div>' : "") + '</div></div>' +
-      '<div class="field"><label for="pEv">Evidence notes</label>' + (c.ev ? '<div class="small muted evhint">Typical evidence: ' + esc(c.ev) + '</div>' : "") + '<textarea id="pEv" placeholder="Where the evidence is and what it is">' + esc(r.evidence) + '</textarea></div>' +
+      (evParts(id).length ? '<fieldset class="evchk"><legend>Typical evidence <span class="small muted">tick what you have seen (' + evTicked(id) + ' of ' + evParts(id).length + ')</span></legend>' + evParts(id).map(function (x, i) {
+        return '<label class="check small"><input type="checkbox" class="evck" value="' + esc(x) + '"' + ((r.evChk || []).indexOf(x) >= 0 ? " checked" : "") + '> ' + esc(x) + '</label>';
+      }).join("") + '</fieldset>' : "") +
+      '<div class="field"><label for="pEv">Evidence notes</label><textarea id="pEv" placeholder="Where the evidence is and what it is">' + esc(r.evidence) + '</textarea></div>' +
       '<div class="field"><label for="pGap">Gap / finding <span class="small muted">(for the assessment report; leave empty to generate it)</span></label><textarea id="pGap" placeholder="What is missing or not working">' + esc(r.gap || "") + '</textarea></div>' +
       '<div class="field"><label for="pRec">Recommendation</label><textarea id="pRec" placeholder="What should be done">' + esc(r.rec || "") + '</textarea></div>' +
       '<div class="field"><label for="pNotes">Notes</label><textarea id="pNotes">' + esc(r.notes) + '</textarea></div>' +
@@ -993,6 +1037,15 @@
     });
     openPanel(label(c) + " " + c.name, h, function (body) {
       bindEvidence(body, id, function () { openControl(id); });
+      $all(".evck", body).forEach(function (cb) {
+        cb.addEventListener("change", function () {
+          r.evChk = $all(".evck", body).filter(function (x) { return x.checked; }).map(function (x) { return x.value; });
+          if (!r.evChk.length) delete r.evChk;
+          save();
+          var lg = $(".evchk legend .muted", body); if (lg) lg.textContent = "tick what you have seen (" + evTicked(id) + " of " + evParts(id).length + ")";
+          if ($("#cBody")) fillControls();
+        });
+      });
       $("#pSave", body).addEventListener("click", function () {
         r.status = $("#pStatus", body).value;
         r.applicable = $("#pApp", body).value === "yes";
@@ -2588,7 +2641,9 @@
         '<li><strong>Each framework stands on its own.</strong> It holds every article that sets an obligation for the organisation, linked to ISO or not, so a framework gap assessment is complete. DORA and its RTS have a <em>profile</em> at the top of the Framework view and of their questionnaires (entity type, microenterprise, simplified framework of Art. 16, TLPT, third-country critical providers). NIS2 and its Implementing Regulation share one (essential or important entity, financial entity under DORA, type of digital entity, established in the EU). GDPR has one in both categories (controller or processor, special categories, DPO and more). The CBC directive has one too (scope, group position, committees, securitisation, government intervention). The EU AI Act takes applicability from the AI systems register instead. Articles that do not apply show as <em>Not applicable (per profile)</em> with the reason, and paragraphs that do not apply to microenterprises are noted under each article. Articles addressed only to authorities are listed there as information.</li>' +
         '<li><strong>In AI governance the hub is ISO 42001.</strong> The EU AI Act articles and NIST AI RMF subcategories are linked to the ISO 42001 items that support them, with the same coverage rule. <em>+ more than ISO 42001</em> marks NIST subcategories that ask for more than the linked items.</li>' +
         '<li><strong>Quick editing:</strong> change status and owner straight in the Controls table; click the number or name to open all details. Tick several controls to bulk edit status, applicability, owner or justification.</li>' +
-        '<li><strong>Typical evidence:</strong> each control shows examples of evidence auditors usually ask for, in our own words.</li>' +
+        '<li><strong>Typical evidence:</strong> each ISO 27001 control shows examples of evidence auditors usually ask for, in our own words, as a tick list. Tick what you have actually seen; the Controls table shows how many you have ticked. The ticks are a working aid: they do not change the status.</li>' +
+        '<li><strong>Biggest wins</strong> on the Dashboard ranks the open ISO 27001 controls (or ISO 42001 items) by the open framework requirements that depend on them. It follows the links in the tool, not your risks, so use it to plan, not to set priorities on its own.</li>' +
+        '<li><strong>Before you switch on a framework</strong>, <em>Choose standards</em> shows how many of its requirements are linked to the anchor standard, how many you assess on their own, and how what you already recorded would carry over (indicative).</li>' +
         '<li><strong>Owner filter:</strong> Controls, Frameworks and Actions can show only the items of one owner, so each person sees their own work.</li></ul>'],
       ["quest", "Questionnaires", '<p>Each category has a questionnaire for its anchor standard, and each framework has its own (DORA, DORA RTS, NIS2, NIS2 IR, GDPR, CBC, EU AI Act). Pick one with the tabs at the top of the Questionnaire page. The EU AI Act questionnaire shows only what applies to your AI systems, based on the register.</p><ul>' +
         '<li><strong>Anchor questionnaires.</strong> ' + D.questions.length + ' questions, one per ISO 27001 clause and Annex A control; ' + D.aiQuestions.length + ' questions, one per ISO 42001 item (clauses 4 to 10 and Annex A controls). Each answer belongs to one item only, so the picture stays clear. Questions are grouped by topic; open one group at a time, show only unanswered questions, or mark the unanswered controls of a group Not applicable with one reason (clauses 4 to 10 always apply, so they are left out). Applying them sets the anchor standard, and the frameworks of the category follow from it.</li>' +
@@ -4157,6 +4212,46 @@
     return '<div class="card next"><h2>Next steps</h2><ul class="nextlist">' + ns.slice(0, 6).map(function (x) {
       return '<li><button class="linkish" data-next="' + esc(x.k) + '"><b>' + esc(x.n) + '</b> ' + esc(x.t) + '</button></li>';
     }).join("") + '</ul>' + (ns.length > 6 ? '<p class="small muted">' + (ns.length - 6) + ' more once these are done.</p>' : "") + '</div>';
+  }
+
+  /* ---------- Biggest wins (1.25): open anchor items ranked by the open requirements that depend on them (indicative) ---------- */
+  function winsList(cat) {
+    if (!catOn(cat)) return [];
+    var ai = cat === "ai", W = {};
+    var st = ai ? function (x) { var v = reqCoverage(x).v; return v === "covered" ? "impl" : v === "partial" ? "prog" : v === "na" ? "na" : "none"; } : ctlStatus;
+    Object.keys(REQ).forEach(function (rid) {
+      var R = REQ[rid];
+      if (R.fw === "iso42001" || !!AIFW[R.fw] !== ai || !vis(R.fw)) return;
+      var cov = reqCoverage(rid); if (cov.manual || (cov.v !== "gap" && cov.v !== "partial")) return;
+      var sup = supRaw(rid).filter(function (x) { return st(x) !== "na"; }); if (!sup.length) return;
+      var open = sup.filter(function (x) { return st(x) !== "impl"; });
+      open.forEach(function (a) {
+        var w = W[a] = W[a] || { id: a, close: 0, adv: 0, fws: [] };
+        w.adv++; if (w.fws.indexOf(R.fw) < 0) w.fws.push(R.fw);
+        if (open.length === 1 && !R.item.beyond) w.close++;
+      });
+    });
+    return Object.keys(W).map(function (k) { return W[k]; }).sort(function (a, b) { return (b.adv + b.close) - (a.adv + a.close) || b.close - a.close || b.fws.length - a.fws.length || (a.id < b.id ? -1 : 1); });
+  }
+  function winLine(w) {
+    return '<li>' + supChip(w.id) + ' ' + esc(supName(w.id)) +
+      '<div class="small muted">Helps ' + w.adv + ' open requirement' + (w.adv === 1 ? "" : "s") + (w.close ? ", completes " + (w.close === w.adv ? (w.adv === 1 ? "it" : "all of them") : w.close + " of them") : "") + "</div>" +
+      '<div class="chips">' + D.frameworks.filter(function (f) { return w.fws.indexOf(f.id) >= 0; }).map(function (f) { return '<span class="chip fw-' + f.id + '">' + esc(f.short) + '</span>'; }).join("") + '</div></li>';
+  }
+  function winsIntro(cat) {
+    var hub = cat === "ai" ? "ISO 42001 items" : "ISO 27001 controls";
+    return 'Open ' + hub + ' ranked by the open framework requirements that depend on them. "Completes" counts requirements where this is the last linked item still open, and weighs double. Requirements you assessed yourself are left out. Indicative: it follows the links in this tool, not your risk priorities.';
+  }
+  function winsCard(cat) {
+    if (!catFws(cat, false).length) return "";
+    var L = winsList(cat);
+    return '<div class="card wins"><h2>Biggest wins</h2><p class="small">' + winsIntro(cat) + '</p>' +
+      (L.length ? '<ul class="maplist">' + L.slice(0, 6).map(winLine).join("") + '</ul>' + (L.length > 6 ? '<button class="btn ghost small" id="winsAll">Show all ' + L.length + '</button>' : "")
+        : '<p class="small muted">No open requirement depends on an open ' + (cat === "ai" ? "ISO 42001 item" : "ISO 27001 control") + '.</p>') + '</div>';
+  }
+  function openWins(cat) {
+    var L = winsList(cat);
+    openPanel("Biggest wins", '<p class="small">' + winsIntro(cat) + '</p><ul class="maplist">' + L.map(winLine).join("") + '</ul>');
   }
 
   /* ---------- Snapshots (progress over time) ---------- */
