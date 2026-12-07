@@ -468,3 +468,51 @@ input.vh:focus-visible + label.btn { outline: 2px solid var(--gold); outline-off
 .sfnote { margin: .2rem 0 0; }
 .sfsrc { margin-top: .15rem; color: var(--muted); }
 @media print { .sfbox > summary::after { content: ""; } }
+
+/* 1.25: typical evidence tick list, framework preview, biggest wins */
+fieldset.evchk { border: 1px solid var(--line); border-radius: 6px; padding: .5rem .8rem .6rem; margin: 0 0 .8rem; }
+fieldset.evchk legend { font-size: .85rem; font-weight: 600; color: var(--ink); padding: 0 .3rem; }
+fieldset.evchk .check { display: flex; gap: .45rem; align-items: flex-start; margin: .25rem 0; }
+fieldset.evchk .check input { margin-top: .2rem; }
+.evcnt { font-size: .76rem; color: var(--muted); margin-top: .2rem; }
+.evcnt.full { color: var(--ok); }
+.fwprev { margin: -.15rem 0 .45rem 1.6rem; }
+.wins .maplist li > .chips { margin-top: .25rem; }
+
+/* 1.26: active filter chips, needs attention, milestones */
+.fchips { display: flex; flex-wrap: wrap; align-items: center; gap: .35rem; margin: -.2rem 0 .7rem; }
+.fchips[hidden] { display: none; }
+.fchip { border: 1px solid var(--gold); background: var(--tint); color: var(--navy); border-radius: 999px; padding: .1rem .55rem; font: inherit; font-size: .8rem; cursor: pointer; }
+.fchip:hover { background: #fff; }
+.fchip span[aria-hidden] { color: var(--accent); margin-left: .15rem; }
+.fcount { margin-left: auto; }
+.attngrid { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: .6rem; }
+.attnbtn { display: flex; gap: .6rem; align-items: flex-start; text-align: left; background: #fff; border: 1px solid var(--line); border-left: 3px solid var(--gold); border-radius: 6px; padding: .55rem .7rem; font: inherit; color: var(--ink); cursor: pointer; }
+.attnbtn:hover { background: var(--tint); }
+.attnbtn .num { font-size: 1.45rem; font-weight: 650; color: var(--navy); line-height: 1.1; min-width: 1.6rem; }
+.attnbtn .lbl { font-size: .8rem; color: var(--muted); }
+.attnbtn .lbl strong { display: block; color: var(--ink); font-size: .88rem; }
+.attnbtn.bad { border-left-color: var(--bad); }
+.attnbtn.bad .num { color: var(--bad); }
+.attnbtn.zero { cursor: default; border-left-color: var(--line); background: var(--paper); }
+.attnbtn.zero .num, .attnbtn.zero .lbl strong { color: var(--muted); }
+.attnbtn.zero:hover { background: #fff; }
+.msfw + .msfw { border-top: 1px dashed var(--line); margin-top: .5rem; padding-top: .4rem; }
+.msfw h3 { margin: .2rem 0 .3rem; color: var(--navy); }
+.milesline { margin: .2rem 0 .6rem; }
+.mstrip { list-style: none; margin: .3rem 0 .4rem; padding: 0; display: flex; gap: 0; overflow-x: auto; }
+.mstrip li { flex: 1 1 0; min-width: 92px; position: relative; padding: 1.1rem .3rem 0 0; font-size: .74rem; }
+.mstrip li::before { content: ""; position: absolute; top: .42rem; left: 0; right: 0; height: 2px; background: var(--line); }
+.mstrip li:first-child::before { left: .4rem; }
+.mstrip li:last-child::before { right: auto; width: .4rem; }
+.mstrip .dot { position: absolute; top: .12rem; left: 0; width: .65rem; height: .65rem; border-radius: 50%; background: #fff; border: 2px solid var(--line); }
+.mstrip .mt { display: block; color: var(--ink); line-height: 1.25; }
+.mstrip .md { display: block; color: var(--muted); }
+.mstrip .ms-done .dot { background: var(--ok); border-color: var(--ok); }
+.mstrip .ms-next .dot { background: var(--gold); border-color: var(--gold); }
+.mstrip .ms-plan .dot { border-color: var(--gold); }
+.mstrip .ms-late .dot { background: var(--bad); border-color: var(--bad); }
+.mstrip .ms-late .md { color: var(--bad); }
+.mstrip .ms-none .mt { color: var(--muted); }
+.mstbl input[type=date] { max-width: 11rem; }
+.msplan { margin: .6rem 0 0; } .msplan .chip { cursor: pointer; margin: .1rem 0; }
