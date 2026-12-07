@@ -73,6 +73,8 @@
     st = st && typeof st === "object" ? st : blank();
     ["controls", "reqs", "kpis"].forEach(function (k) { if (!st[k] || typeof st[k] !== "object" || Array.isArray(st[k])) st[k] = {}; });
     ["risks", "assets", "evidence", "actions", "aiSystems", "suppliers", "incidents"].forEach(function (k) { if (!Array.isArray(st[k])) st[k] = []; st[k] = st[k].filter(function (x) { return x && typeof x === "object"; }); });
+    /* 1.28: what changed since the last reviewed data version */
+    if (st.seen && (typeof st.seen !== "object" || typeof st.seen.ver !== "string" || !st.seen.sig || typeof st.seen.sig !== "object" || !st.seen.cov || typeof st.seen.cov !== "object")) delete st.seen;
     /* 1.27: suppliers, incidents, document fields */
     st.suppliers = st.suppliers.filter(function (x) { return x.id; });
     st.suppliers.forEach(function (x) { x.name = String(x.name || "Supplier"); ["ict", "processor", "other", "dpa"].forEach(function (k) { x[k] = x[k] === true; }); if ([1, 3, 6, 12, 24, 36].indexOf(Number(x.cad)) < 0) x.cad = 12; else x.cad = Number(x.cad); });
@@ -671,6 +673,7 @@
         : stat(reviewList().filter(function (x) { return dueState(x.next) === "overdue"; }).length, "Evidence and control reviews overdue")) +
       '</div>';
 
+    if (!empty) h += changedCard();
     if (!empty) h += attnCard(cat);
     if (!empty) h += '<div class="grid g2">' + nextCard() + progressCard() + '</div>';
     if (!empty) h += '<div class="grid g2">' + winsCard(cat) + milesCard(cat) + '</div>';
@@ -964,7 +967,7 @@
       (list.length > 1 ? '<button class="linkish small" data-fclr="*">Clear all</button>' : "");
   }
   function bindChips(box, clear) { box.addEventListener("click", function (e) { var b = e.target.closest("[data-fclr]"); if (b) { e.stopPropagation(); clear(b.dataset.fclr); } }); }
-  var XTXT = { noowner: "Applicable, no owner", noev: "Implemented, no evidence", nomap: "Not linked to any framework switched on", unset: "Not assessed yet", direct: "Needs a direct assessment" };
+  var XTXT = { hcrit: "Health: critical", hrisk: "Health: at risk or critical", noowner: "Applicable, no owner", noev: "Implemented, no evidence", nomap: "Not linked to any framework switched on", unset: "Not assessed yet", direct: "Needs a direct assessment" };
   function bulkBar() {
     var n = Object.keys(SEL).length, b = $("#bulk"); if (!b) return;
     b.hidden = !n; $("#bulkN").textContent = n + " selected";
@@ -982,7 +985,7 @@
       '<select id="cG" aria-label="Filter by group"><option value="">All groups</option>' + groups.map(function (g) { return '<option' + (cf.group === g ? " selected" : "") + '>' + esc(g) + '</option>'; }).join("") + '</select>' +
       '<select id="cS" aria-label="Filter by status"><option value="">Any status</option>' + STATUS.map(function (s) { return '<option value="' + s.v + '"' + (cf.status === s.v ? " selected" : "") + '>' + s.t + '</option>'; }).join("") + '</select>' +
       '<select id="cF" aria-label="Add a framework filter"><option value="">' + (cf.fws.length ? "And also supports..." : "Supports framework...") + '</option>' + onList().filter(function (f) { return f.id !== "iso27001" && f.id !== "iso42001" && !AIFW[f.id] && cf.fws.indexOf(f.id) < 0; }).map(function (f) { return '<option value="' + f.id + '">' + esc(f.short) + '</option>'; }).join("") + '</select>' +
-      '<select id="cX" aria-label="More filters"><option value="">No extra filter</option>' + ["noowner", "noev", "nomap"].map(function (k) { return '<option value="' + k + '"' + (cf.x === k ? " selected" : "") + '>' + XTXT[k] + '</option>'; }).join("") + '</select>' +
+      '<select id="cX" aria-label="More filters"><option value="">No extra filter</option>' + ["hcrit", "hrisk", "noowner", "noev", "nomap"].map(function (k) { return '<option value="' + k + '"' + (cf.x === k ? " selected" : "") + '>' + XTXT[k] + '</option>'; }).join("") + '</select>' +
       ownerSelect("cO") + '<button class="btn ghost" data-goto="questionnaire">Questionnaire</button>' +
       '</div><div class="fchips" id="cChips"></div>' + ownDatalist() + '<div class="bulkbar" id="bulk" hidden><strong id="bulkN"></strong>' +
       '<select id="bSt" aria-label="Set status"><option value="">Status: keep</option>' + STATUS.filter(function (s2) { return s2.v !== "na"; }).map(function (s2) { return '<option value="' + s2.v + '">' + s2.t + '</option>'; }).join("") + '</select>' +
@@ -1048,11 +1051,14 @@
       if (cf.x === "nomap" && maps.some(function (r) { return REQ[r] && vis(REQ[r].fw); })) return;
       if (cf.x === "noowner" && (st === "na" || rec.owner)) return;
       if (cf.x === "noev" && (st !== "impl" || hasEv(c.id))) return;
+      var hl = ctlHealth(c.id);
+      if (cf.x === "hcrit" && !(hl && hl.k === "crit")) return;
+      if (cf.x === "hrisk" && !(hl && hl.k !== "ok")) return;
       if (!ownerMatch(rec.owner)) return;
       if (q && (label(c) + " " + c.name + " " + (c.desc || "") + " " + (rec.owner || "")).toLowerCase().indexOf(q) < 0) return;
       if (c.group !== lastGroup) { rows += '<tr class="grouprow"><td colspan="6">' + esc(c.group) + '</td></tr>'; lastGroup = c.group; }
       var fws = {}; maps.forEach(function (r) { if (REQ[r] && vis(REQ[r].fw)) fws[REQ[r].fw] = 1; });
-      rows += '<tr class="click" tabindex="0" data-ctl="' + esc(c.id) + '"><td class="cb"><input type="checkbox" class="rowcb" value="' + esc(c.id) + '"' + (SEL[c.id] ? " checked" : "") + ' aria-label="Select ' + esc(label(c)) + '"></td><td class="id">' + esc(label(c)) + '</td><td>' + esc(c.name) + (c.desc ? '<div class="small muted">' + esc(c.desc) + '</div>' : "") + ((S.controls[c.id] || {}).gap && ["impl", "na"].indexOf(ctlStatus(c.id)) < 0 ? '<div class="gapline">Missing: ' + esc(gapShort(S.controls[c.id].gap)) + '</div>' : "") + evCount(c.id, st) + '</td>' +
+      rows += '<tr class="click" tabindex="0" data-ctl="' + esc(c.id) + '"><td class="cb"><input type="checkbox" class="rowcb" value="' + esc(c.id) + '"' + (SEL[c.id] ? " checked" : "") + ' aria-label="Select ' + esc(label(c)) + '"></td><td class="id">' + esc(label(c)) + '</td><td>' + esc(c.name) + (hl ? ' ' + healthPill(hl) : "") + (c.desc ? '<div class="small muted">' + esc(c.desc) + '</div>' : "") + ((S.controls[c.id] || {}).gap && ["impl", "na"].indexOf(ctlStatus(c.id)) < 0 ? '<div class="gapline">Missing: ' + esc(gapShort(S.controls[c.id].gap)) + '</div>' : "") + evCount(c.id, st) + '</td>' +
         '<td><select class="inl inl-st s-' + st + '" data-id="' + esc(c.id) + '" aria-label="Status of ' + esc(label(c)) + '">' + STATUS.map(function (s2) { return '<option value="' + s2.v + '"' + (st === s2.v ? " selected" : "") + '>' + s2.t + '</option>'; }).join("") + '</select></td>' +
         '<td class="hide-sm"><input class="inl inl-ow" data-id="' + esc(c.id) + '" list="ownList" value="' + esc(rec.owner || "") + '" placeholder="Owner" aria-label="Owner of ' + esc(label(c)) + '"></td>' +
         '<td class="hide-sm"><div class="chips">' + Object.keys(fws).map(function (f) { return '<span class="chip fw-' + f + '">' + esc(FW[f].short) + '</span>'; }).join("") + '</div></td></tr>';
@@ -1087,7 +1093,7 @@
       '<div class="field"><label for="pJust">Justification (for the Statement of Applicability)</label><textarea id="pJust" placeholder="Why it is included or excluded">' + esc(r.justification) + '</textarea></div>' +
       '<div class="row2"><div class="field"><label for="pOwner">Owner</label><input type="text" id="pOwner" value="' + esc(r.owner) + '"></div>' +
       '<div class="field"><label for="pRev">Last reviewed</label><input type="date" id="pRev" value="' + esc(r.reviewed) + '">' +
-      (ctlNext(id) ? '<div class="small muted">Next review: ' + duePill(ctlNext(id)) + '</div>' : "") + '</div></div>' +
+      (ctlNext(id) ? '<div class="small muted">Next review: ' + duePill(ctlNext(id)) + '</div>' : "") + '</div></div>' + healthBlock(id) +
       (evParts(id).length ? '<fieldset class="evchk"><legend>Typical evidence <span class="small muted">tick what you have seen (' + evTicked(id) + ' of ' + evParts(id).length + ')</span></legend>' + evParts(id).map(function (x, i) {
         return '<label class="check small"><input type="checkbox" class="evck" value="' + esc(x) + '"' + ((r.evChk || []).indexOf(x) >= 0 ? " checked" : "") + '> ' + esc(x) + '</label>';
       }).join("") + '</fieldset>' : "") +
@@ -1173,7 +1179,7 @@
       '<div class="toolbar" style-free><select id="fCov" aria-label="Filter by coverage"><option value="">All requirements</option>' +
       ["covered", "partial", "gap", "na"].map(function (v) { return '<option value="' + v + '"' + (ff.cov === v ? " selected" : "") + '>' + COVTXT[v] + '</option>'; }).join("") + '<option value="direct"' + (ff.cov === "direct" ? " selected" : "") + '>Needs a direct assessment</option>' +
       (sfAny(items.map(function (x) { return x.id; })) ? '<option value="sf"' + (ff.cov === "sf" ? " selected" : "") + '>Supervisory focus only (' + items.filter(function (x) { return sfOf(x.id).length; }).length + ')</option>' : "") + '</select>' + ownerSelect("fO") +
-      '<button class="btn ghost" id="fExport">Export this gap report (CSV)</button><button class="btn ghost" id="fActs">Create actions for open gaps</button><button class="btn" id="fAssess">Gap assessment report</button></div>' +
+      '<button class="btn ghost" id="fExport">Export this gap report (CSV)</button><button class="btn ghost" id="fActs">Create actions for open gaps</button><button class="btn ghost" id="fNa">Mark several as not applicable</button><button class="btn ghost" id="fEvi">Evidence index (CSV)</button><button class="btn" id="fAssess">Gap assessment report</button></div>' +
       (ff.cov || OWN ? '<div class="fchips" id="fChips">' + fchips([].concat(ff.cov ? [{ t: ff.cov === "direct" ? "Needs a direct assessment" : ff.cov === "sf" ? "Supervisory focus only" : COVTXT[ff.cov], k: "cov" }] : [], OWN ? [{ t: OWN === "__none" ? "No owner" : "Owner: " + OWN, k: "own" }] : [])) + '</div>' : "") +
       '<div class="tablewrap"><table><thead><tr><th>Ref.</th><th>Requirement</th><th>Coverage</th><th class="hide-sm">Owner</th><th class="hide-sm">Supported by ' + hub + '</th></tr></thead><tbody>';
     var last = "";
@@ -1216,6 +1222,8 @@
     $("#fExport", el).addEventListener("click", function () { exportGap(activeFw); });
     $("#fActs", el).addEventListener("click", function () { actionsForGaps(activeFw, aiView && !ff.all ? itemsIn("gdpr", "ai") : null); });
     $("#fAssess", el).addEventListener("click", function () { openAssessment(activeFw); });
+    $("#fNa", el).addEventListener("click", function () { bulkNa(activeFw); });
+    $("#fEvi", el).addEventListener("click", function () { exportEvIndex(activeFw); });
   }
   function openReq(rid) {
     var R = REQ[rid]; if (!R) return;
@@ -1453,8 +1461,8 @@
     rows.forEach(function (r) {
       var sc = riskScore(r), lv = riskLevel(sc), a = S.assets.filter(function (x) { return x.id === r.asset; })[0], sy = r.system ? S.aiSystems.filter(function (x) { return x.id === r.system; })[0] : null;
       h += '<tr class="click" tabindex="0" data-risk="' + esc(r.id) + '"><td>' + esc(r.title) + (r.src ? ' <span class="auto">suggested</span>' : "") + '<div class="small muted">' + esc(String(r.threat || "").slice(0, 200)) + '</div></td>' +
-        '<td>' + riskPair(r) + '</td><td class="hide-sm">' + esc([a ? a.name : "", sy ? "AI system: " + sy.name : ""].filter(Boolean).join("; ")) + '</td>' +
-        '<td class="hide-sm">' + esc(r.treatment || "") + '</td><td class="hide-sm">' + esc(r.owner || "") + '</td><td>' + esc(r.status || "Open") + '</td></tr>';
+        '<td>' + riskPair(r) + riskTargetLine(r) + '</td><td class="hide-sm">' + esc([a ? a.name : "", sy ? "AI system: " + sy.name : ""].filter(Boolean).join("; ")) + '</td>' +
+        '<td class="hide-sm">' + esc(r.treatment || "") + '</td><td class="hide-sm">' + esc(r.owner || "") + '</td><td>' + esc(r.status || "Open") + riskAccLine(r) + '</td></tr>';
     });
     h += '</tbody></table></div>';
     el.innerHTML = h;
@@ -1479,11 +1487,20 @@
       '<p class="small"><strong>Residual risk</strong>: after the treating controls work as planned. Leave it unset until you can judge it.</p>' +
       '<div class="row2"><div class="field"><label for="kRL">Residual likelihood</label><select id="kRL">' + lvOpts(r.rlik, "Not set") + '</select></div>' +
       '<div class="field"><label for="kRI">Residual impact</label><select id="kRI">' + lvOpts(r.rimp, "Not set") + '</select></div></div>' +
+      '<p class="small"><strong>Target risk</strong>: the level you aim for, within your risk appetite. Optional.</p>' +
+      '<div class="row2"><div class="field"><label for="kTL">Target likelihood</label><select id="kTL">' + lvOpts(r.tlik, "Not set") + '</select></div>' +
+      '<div class="field"><label for="kTI">Target impact</label><select id="kTI">' + lvOpts(r.timp, "Not set") + '</select></div></div>' +
       '<div class="row2"><div class="field"><label for="kTr">Treatment</label><select id="kTr">' + opts(["Mitigate", "Accept", "Transfer", "Avoid"], r.treatment) + '</select></div>' +
       '<div class="field"><label for="kS">Status</label><select id="kS">' + opts(["Open", "In treatment", "Closed"], r.status) + '</select></div></div>' +
       '<div class="field"><label for="kC">Treating controls (ISO 27001 or ISO 42001 numbers, comma separated)</label><input type="text" id="kC" value="' + esc(r.controls) + '" placeholder="A.5.15, A.8.5"></div>' +
       '<div class="row2"><div class="field"><label for="kO">Owner</label><input type="text" id="kO" value="' + esc(r.owner) + '"></div>' +
       '<div class="field"><label for="kD">Treatment due</label><input type="date" id="kD" value="' + esc(r.due) + '"></div></div>' +
+      '<details class="field riskacc"' + (r.accBy || r.treatment === "Accept" ? " open" : "") + '><summary>Risk acceptance' + (r.accBy ? ': signed' : '') + '</summary>' +
+      '<p class="small muted">Record who accepted the remaining risk, as ISO 27001 6.1.3 and 8.3 ask of risk owners. Needed when the treatment is Accept or the residual risk stays above target.</p>' +
+      '<div class="row2"><div class="field"><label for="kAB">Accepted by</label><input type="text" id="kAB" value="' + esc(r.accBy || "") + '" placeholder="Name and role of the risk owner"></div>' +
+      '<div class="field"><label for="kAO">Accepted on</label><input type="date" id="kAO" value="' + esc(r.accOn || "") + '"></div></div>' +
+      '<div class="row2"><div class="field"><label for="kAR">Revisit acceptance on</label><input type="date" id="kAR" value="' + esc(r.accReview || "") + '"></div>' +
+      '<div class="field"><label for="kAN">Conditions or reason</label><input type="text" id="kAN" value="' + esc(r.accNote || "") + '"></div></div></details>' +
       '<div class="toolbar"><button class="btn" id="kSave">Save</button>' + (id ? '<button class="btn danger" id="kDel">Delete</button>' : "") + '</div>';
     openPanel(id ? "Edit risk" : "New risk", h, function (body) {
       $("#kSave", body).addEventListener("click", function () {
@@ -1495,6 +1512,13 @@
         if (rl && Number(rl) * Number(ri) > Number($("#kL", body).value) * Number($("#kI", body).value) && !confirm("The residual risk is higher than the inherent risk. Keep it?")) return;
         r.likelihood = Number($("#kL", body).value); r.impact = Number($("#kI", body).value);
         if (rl) { r.rlik = Number(rl); r.rimp = Number(ri); } else { delete r.rlik; delete r.rimp; }
+        var tl = $("#kTL", body).value, ti = $("#kTI", body).value;
+        if (!!tl !== !!ti) { toast("Set both target likelihood and impact, or neither"); (tl ? $("#kTI", body) : $("#kTL", body)).focus(); return; }
+        if (tl) { r.tlik = Number(tl); r.timp = Number(ti); } else { delete r.tlik; delete r.timp; }
+        var ab = $("#kAB", body).value.trim().slice(0, 120), ao = $("#kAO", body).value;
+        if (ab && !ao) { toast("Set the date of the acceptance"); $("#kAO", body).focus(); return; }
+        r.accBy = ab; r.accOn = ab ? ao : ""; r.accReview = ab ? $("#kAR", body).value : ""; r.accNote = $("#kAN", body).value.trim().slice(0, 300);
+        ["accBy", "accOn", "accReview", "accNote"].forEach(function (k) { if (!r[k]) delete r[k]; });
         if (sug && pre.src) { r.src = pre.src; r.created = today(); }
         r.treatment = $("#kTr", body).value; r.status = $("#kS", body).value;
         r.controls = $("#kC", body).value.trim(); r.owner = $("#kO", body).value.trim(); r.due = $("#kD", body).value;
@@ -1620,11 +1644,11 @@
     download("gap-report-" + fw + "-" + stamp() + ".csv", csv(rows));
   }
   function exportRisks() {
-    var rows = [["Risk", "Threat", "Asset", "AI system", "Inherent likelihood", "Inherent impact", "Inherent score", "Inherent level", "Residual likelihood", "Residual impact", "Residual score", "Residual level", "Treatment", "Treating controls", "Owner", "Due", "Status", "Source"]];
+    var rows = [["Risk", "Threat", "Asset", "AI system", "Inherent likelihood", "Inherent impact", "Inherent score", "Inherent level", "Residual likelihood", "Residual impact", "Residual score", "Residual level", "Target score", "Target level", "Treatment", "Treating controls", "Owner", "Due", "Status", "Accepted by", "Accepted on", "Revisit acceptance", "Acceptance conditions", "Source"]];
     S.risks.forEach(function (r) {
       var a = S.assets.filter(function (x) { return x.id === r.asset; })[0], sc = riskScore(r), sy = r.system ? S.aiSystems.filter(function (x) { return x.id === r.system; })[0] : null;
       var rs = riskRes(r);
-      rows.push([r.title, r.threat, a ? a.name : "", sy ? sy.name : "", r.likelihood, r.impact, sc, riskLevel(sc), r.rlik || "", r.rimp || "", rs == null ? "" : rs, rs == null ? "" : riskLevel(rs), r.treatment, r.controls, r.owner, r.due, r.status, r.src ? "Suggested from questionnaire (indicative)" : ""]);
+      rows.push([r.title, r.threat, a ? a.name : "", sy ? sy.name : "", r.likelihood, r.impact, sc, riskLevel(sc), r.rlik || "", r.rimp || "", rs == null ? "" : rs, rs == null ? "" : riskLevel(rs), riskTgt(r) == null ? "" : riskTgt(r), riskTgt(r) == null ? "" : riskLevel(riskTgt(r)), r.treatment, r.controls, r.owner, r.due, r.status, r.accBy || "", r.accOn || "", r.accReview || "", r.accNote || "", r.src ? "Suggested from questionnaire (indicative)" : ""]);
     });
     download("risk-register-" + stamp() + ".csv", csv(rows));
   }
@@ -1807,7 +1831,7 @@
     n.wizardDone = !!st.wizardDone; n.chosen = !!st.chosen;
     n.certGoal = st.certGoal && typeof st.certGoal === "object" ? st.certGoal : {};
     n.reported = st.reported && typeof st.reported === "object" ? st.reported : {};
-    ["maturity", "signoff", "rounds", "roundDue", "miles"].forEach(function (k) { if (st[k] && typeof st[k] === "object") n[k] = st[k]; });
+    ["maturity", "signoff", "rounds", "roundDue", "miles", "seen"].forEach(function (k) { if (st[k] && typeof st[k] === "object") n[k] = st[k]; });
     if (st.signMig) n.signMig = 1;
     n.cat = st.cat;
     n.savedAt = new Date().toISOString().slice(0, 16).replace("T", " ");
@@ -1844,10 +1868,10 @@
     ];
     n.risks = [
       { id: uid(), title: "Ransomware encrypts payment platform", threat: "Phishing leads to malware; flat network allows spread", asset: a1, likelihood: 3, impact: 5, treatment: "Mitigate", controls: "A.8.7, A.8.13, A.8.22, A.6.3", owner: "CISO", due: "2027-03-31", status: "In treatment" },
-      { id: uid(), title: "Cloud provider outage beyond RTO", threat: "Single-region deployment; concentration on one provider", asset: a3, likelihood: 2, impact: 5, treatment: "Mitigate", controls: "A.5.30, A.8.14, A.5.23", owner: "Head of IT", due: "2027-06-30", status: "Open" },
+      { id: uid(), tlik: 1, timp: 4, title: "Cloud provider outage beyond RTO", threat: "Single-region deployment; concentration on one provider", asset: a3, likelihood: 2, impact: 5, treatment: "Mitigate", controls: "A.5.30, A.8.14, A.5.23", owner: "Head of IT", due: "2027-06-30", status: "Open" },
       { id: uid(), title: "Unauthorised access to customer PII", threat: "Excessive access rights not reviewed", asset: a2, likelihood: 3, impact: 4, treatment: "Mitigate", controls: "A.5.18, A.8.2, A.8.3", owner: "DPO", due: "2027-01-31", status: "In treatment" },
       { id: uid(), title: "Major incident not reported on time", threat: "Classification criteria unclear to on-call staff", asset: "", likelihood: 2, impact: 4, treatment: "Mitigate", controls: "A.5.25, A.5.26", owner: "CISO", due: "2026-12-31", status: "Open" },
-      { id: uid(), title: "Lost laptop with local data", threat: "Unencrypted local copies", asset: a4, likelihood: 3, impact: 2, treatment: "Mitigate", controls: "A.8.1, A.8.24", owner: "IT Operations", due: "2026-12-15", status: "Closed" }
+      { id: uid(), tlik: 2, timp: 2, accBy: "Head of IT (risk owner)", accOn: "2026-10-20", accReview: "2027-04-20", accNote: "Accepted until disk encryption covers all laptops (demo)", title: "Lost laptop with local data", threat: "Unencrypted local copies", asset: a4, likelihood: 3, impact: 2, treatment: "Mitigate", controls: "A.8.1, A.8.24", owner: "IT Operations", due: "2026-12-15", status: "Closed" }
     ];
     n.kpis = { K1: { value: 88, date: "2026-11-01" }, K2: { value: 97, date: "2026-11-01" }, K3: { value: 100, date: "2026-10-01" }, K4: { value: 75, date: "2026-10-01" }, K5: { value: 60, date: "2026-11-01" }, K6: { value: 100, date: "2026-11-01" }, K7: { value: 1, date: "2026-11-01" }, K8: { value: 92, date: "2026-11-01" } };
     n.reqs["DORA-26"] = { status: "na", note: "Not identified for TLPT by the competent authority (demo)." };
@@ -1870,7 +1894,7 @@
     n.suppliers = [
       { id: uid(), name: "Cloud hosting provider (demo)", service: "IaaS hosting of the payments platform", ict: true, processor: true, critical: "yes", tier: "High", functions: "Payment processing; customer onboarding", data: "personal", location: "EU (Frankfurt)", cStart: "2024-01-01", cEnd: "2027-12-31", exit: "partly", sub: "Data centre operator", dpa: true, assessed: "2026-03-01", cad: 12, owner: "Head of IT", notes: "Exit plan being tested with the failover action (demo)." },
       { id: uid(), name: "Card processor (demo)", service: "Card authorisation and settlement", ict: true, processor: true, critical: "yes", tier: "High", functions: "Payment processing", data: "personal", location: "EU", cStart: "2023-06-01", cEnd: "2026-12-31", exit: "yes", dpa: true, assessed: "2025-11-15", cad: 12, owner: "Head of Payments", notes: "" },
-      { id: uid(), name: "Payroll bureau (demo)", service: "Payroll processing", ict: false, processor: true, critical: "no", tier: "Low", functions: "", data: "special", location: "Cyprus", cStart: "2022-01-01", cEnd: "", exit: "", dpa: false, assessed: "", cad: 24, owner: "HR", notes: "" }
+      { id: uid(), name: "Payroll bureau (demo)", service: "Payroll processing", ict: false, processor: true, critical: "no", tier: "Low", functions: "", data: "personal", location: "Cyprus", cStart: "2022-01-01", cEnd: "", exit: "", dpa: false, assessed: "", cad: 24, owner: "HR", notes: "" }
     ];
     n.incidents = [
       { id: uid(), title: "Card authorisation outage, 3 hours (demo)", aware: "2026-11-28T09:10", classified: "2026-11-28T11:00", regs: { dora: true }, sent: { dorai: "2026-11-28T14:30", doram: "2026-12-01T10:00" }, status: "Contained", owner: "CISO", impact: "Card payments failed for about 18% of customers for three hours.", cause: "Expired certificate at the card processor.", lessons: "", notes: "" }
@@ -2612,6 +2636,7 @@
     });
     S.actions.forEach(function (a) { if (a.status !== "Done") push({ date: a.due, what: "Action", name: a.title, owner: a.owner, fws: a.link && !/^risk:/.test(a.link) ? fwsOf(a.link) : [], attr: 'data-act="' + esc(a.id) + '"' }); });
     S.risks.forEach(function (r) { if (r.status !== "Closed") push({ date: r.due, what: "Risk treatment", name: r.title, owner: r.owner, fws: [], attr: 'data-risk="' + esc(r.id) + '"' }); });
+    S.risks.forEach(function (r) { if (r.status !== "Closed" && r.accBy && r.accReview) push({ date: r.accReview, what: "Risk acceptance review", name: r.title, owner: r.owner, fws: [], attr: 'data-risk="' + esc(r.id) + '"' }); });
     S.suppliers.forEach(function (sp) {
       var f = []; supFor(sp).forEach(function (i) { fwsOf(i).forEach(function (x) { if (f.indexOf(x) < 0) f.push(x); }); });
       push({ date: supNext(sp), what: "Supplier assessment", name: sp.name, owner: sp.owner, fws: f, attr: 'data-sup="' + esc(sp.id) + '"' });
@@ -2797,7 +2822,7 @@
       ["next", "Next steps and progress", '<ul>' +
         '<li><strong>Next steps</strong> on the Dashboard lists what to do now: controls not started or without owner, implemented controls without evidence, requirements that need a direct assessment, gaps without actions, overdue actions and reviews, high risks without owner, missing backup. Click a line to go straight to the filtered list.</li>' +
         '<li><strong>Progress:</strong> a snapshot of every framework score is saved automatically once a month, and you can save one yourself (for example before and after a workshop). The Dashboard shows the change, the board report adds a change column and the gap assessment report states the progress.</li></ul>'],
-      ["assess", "Running a gap assessment", '<p>Use the workbench for an internal readiness check, an advisory engagement or audit preparation. The same steps work for any framework in the project.</p><ol>' +
+      ["assess", "Running a gap assessment", '<p>Tip: in the Framework view, <em>Mark several as not applicable</em> scopes out a group of requirements at once with one rationale, which is kept in the notes of each requirement and shown in the reports.</p><p>Use the workbench for an internal readiness check, an advisory engagement or audit preparation. The same steps work for any framework in the project.</p><ol>' +
         '<li><strong>Create a project</strong> for the organisation or scope (one per client or entity), enter organisation and scope, and choose the frameworks.</li>' +
         '<li><strong>Record the current state</strong> of the ISO 27001 controls: run the questionnaire with the people involved, import an existing SoA, or fill in Controls directly. Every framework is calculated from this. Save a snapshot to mark the starting point.</li>' +
         '<li><strong>Assess what ISO 27001 does not cover.</strong> Open the requirements marked <em>+ regulatory specifics</em> or <em>no ISO 27001 link</em> and set your own assessment (for DORA, for example: register of information, incident reporting deadlines, TLPT).</li>' +
@@ -2812,11 +2837,15 @@
         '<li>Attach evidence straight from any control or requirement.</li>' +
         '<li>Next review defaults to the review cycle after the last review (12 months unless changed under Organisation and scope). Controls use their last review date the same way. The Dashboard lists what is overdue or due within 30 days.</li>' +
         '<li><strong>Due</strong> (under Manage) shows everything overdue or due soon in one list for all frameworks: evidence and control reviews, requirement reviews and target dates, actions and risk treatment, milestones you planned, each with the frameworks it counts for. <em>Add to my calendar</em> downloads an .ics file with a reminder a week before each date.</li>' +
+        '<li><strong>Control health.</strong> Each implemented ISO 27001 control shows Healthy, At risk or Critical. Critical: no evidence, or all its evidence overdue for review. At risk: no owner, a control review overdue or never done, evidence due within 30 days or an overdue action. Filter Controls by health under <em>More filters</em>. Indicative rules, not an audit opinion.</li>' +
+        '<li><strong>Evidence index.</strong> In the Framework view, <em>Evidence index (CSV)</em> lists each applicable requirement with its supporting controls and every evidence record behind it: location, owner, last and next review. Hand it to an auditor as the index of your evidence. The Excel workbook has it for all active frameworks.</li>' +
         '<li><strong>History.</strong> Every change of a control\'s status or of your assessment of a requirement is kept with its date and shown in the item\'s panel (last 50 changes per item).</li></ul>'],
       ["actions", "Actions", '<ul><li>Add actions with an owner and due date from any control or requirement, from the Actions tab, or in bulk for the open gaps of a framework.</li>' +
         '<li>Overdue actions are highlighted on the Dashboard and counted in the board report.</li></ul>'],
       ["risks", "Risks and assets", '<ul><li>Risks use a 5 by 5 scale: score = likelihood × impact.</li>' +
         '<li>Link each risk to an asset and to the ISO controls that treat it.</li>' +
+        '<li>Set a <strong>target risk</strong> (the level you aim for, within your risk appetite). The register shows whether the residual risk is above it.</li>' +
+        '<li><strong>Risk acceptance</strong>: record who accepted the remaining risk, when, and when to revisit it. The register flags open risks with treatment Accept, or with residual risk above target, that have no signed acceptance. Revisit dates appear in Due.</li>' +
         '<li>Assets carry confidentiality, integrity and availability ratings and a flag for supporting a critical or important function under DORA.</li></ul>'],
       ["suppliers", "Suppliers and ICT third parties", '<ul><li>Record each supplier once: what it does for you, whether it provides ICT services or processes personal data for you, whether it supports a critical or important function (DORA), contract dates, exit plan, processor contract and when you last assessed it.</li>' +
         '<li>The list flags what needs attention: a critical ICT provider without a tested exit plan, a supplier never assessed, an expired contract or a processor without a processor contract. Next assessments and contract ends appear in Due.</li>' +
@@ -2835,6 +2864,7 @@
         '<tr><td><strong>ISO 42001 SoA</strong><br><span class="small muted">CSV</span></td><td>Reports</td><td>Every Annex A control of ISO 42001 with the same columns as the ISO 27001 SoA.</td><td>AI management system certification.</td></tr>' +
         '<tr><td><strong>Gap report</strong><br><span class="small muted">CSV, per framework</span></td><td>Frameworks; Reports</td><td>Each requirement: reference, name, coverage, assessed directly, supporting ISO 27001 items (ISO 42001 items for the EU AI Act and NIST AI RMF) and their status, gap / finding, recommendation, notes, obligations beyond the anchor standard.</td><td>Working list in Excel; quick status for one regulation.</td></tr>' +
         '<tr><td><strong>Evidence register</strong><br><span class="small muted">CSV</span></td><td>Reports</td><td>Evidence title, type, version, location, owner, last review or approval, review cycle, next review, document status, the expected documents it covers and the controls and requirements it supports.</td><td>Audit evidence requests; review planning.</td></tr>' +
+        '<tr><td><strong>Evidence index</strong><br><span class="small muted">CSV per framework; sheet in the workbook</span></td><td>Frameworks; Reports</td><td>Each applicable requirement: reference, name, coverage, supporting controls with status, and one row per evidence record with location, owner, last and next review and review status. Requirements without evidence are listed too.</td><td>Audit evidence requests; finding gaps in evidence.</td></tr>' +
         '<tr><td><strong>Suppliers</strong><br><span class="small muted">CSV; sheet in the workbook</span></td><td>Suppliers</td><td>Each supplier: service, type, critical function, rating, functions and data, location, subcontractors, contract dates, exit plan, processor contract, last and next assessment, owner, open points, the controls and requirements it relates to.</td><td>Third-party risk reviews; preparing the DORA register of information.</td></tr>' +
         '<tr><td><strong>Incidents</strong><br><span class="small muted">CSV; sheet in the workbook</span></td><td>Incidents</td><td>Each incident: awareness and classification time, laws it is reportable under, every report with its deadline and when it was sent, status, owner, impact, cause, lessons learned.</td><td>Incident log; evidence of timely reporting.</td></tr>' +
         '<tr><td><strong>Actions</strong><br><span class="small muted">CSV</span></td><td>Reports</td><td>Action, what it is for, owner, due date, status, created and closed dates, notes.</td><td>Remediation tracking.</td></tr>' +
@@ -2851,7 +2881,7 @@
         '<li><strong>Auto-save to a file</strong> (Chrome and Edge on a computer): choose a file once, for example in a synced folder, and every change is written to it. After a browser restart, press <em>Resume auto-save</em> once.</li>' +
         '<li>Each project is a separate workspace with its own frameworks and data. Switch, create or manage projects with the <em>Project</em> selector at the top right (on phones, under Menu).</li>' +
         '<li>Licensed standard texts you load yourself stay in this browser and are never exported.</li></ul>'],
-      ["updates", "Keeping up to date", '<p>Every Monday a script checks EUR-Lex (including the EU AI Act), iso.org, the Central Bank of Cyprus announcements and NIST (AI RMF) for new amendments, versions, revisions, directives or circulars. Changes are reviewed by hand before the mappings are updated. When the reference data changes you see a short note on what changed; your own data is not touched. The status of each source is under About.</p>'],
+      ["updates", "Keeping up to date", '<p>Every Monday a script checks EUR-Lex (including the EU AI Act), iso.org, the Central Bank of Cyprus announcements and NIST (AI RMF) for new amendments, versions, revisions, directives or circulars. Changes are reviewed by hand before the mappings are updated. When the reference data changes you see a short note on what changed; your own data is not touched. The Dashboard of each project also lists the requirements of its own frameworks that are new or were updated (summary, applicability rule or ISO link), with their coverage then and now, until you mark them as reviewed. The status of each source is under About.</p>'],
       ["copyright", "Copyright and licensing", '<ul>' +
         '<li><strong>ISO/IEC standards are copyrighted</strong> by ISO and IEC. This tool shows only clause and control numbers with their official short titles, used to identify them. It contains no control text, guidance or other content of the standards. Buy the standards from ISO or your national standards body (in Cyprus: CYS).</li>' +
         '<li>The one-line summaries under each control are <strong>our own plain-language descriptions</strong>, written from general practice. They are not the wording of the standards and do not replace them.</li>' +
@@ -3762,6 +3792,19 @@
   }
   function signRows(fw) { var s = signOf(fw); return [["Prepared by", s.prep || "-", s.prepDate || "-"], ["Reviewed by", s.rev || "-", s.revDate || "-"], ["Status", s.status, ""]]; }
 
+  /* ---------- 1.28: target risk and acceptance ---------- */
+  function riskTgt(r) { return r.tlik && r.timp ? Number(r.tlik) * Number(r.timp) : null; }
+  function riskNow(r) { var rs = riskRes(r); return rs != null ? rs : riskScore(r); }
+  function riskNeedsAcc(r) { var t = riskTgt(r); return r.status !== "Closed" && !r.accBy && (r.treatment === "Accept" || (t != null && riskRes(r) != null && riskRes(r) > t)); }
+  function riskTargetLine(r) {
+    var t = riskTgt(r); if (t == null) return "";
+    var above = riskNow(r) > t;
+    return '<div class="small ' + (above ? "tgt-above" : "muted") + '">Target ' + t + ' ' + riskLevel(t) + (above ? (riskRes(r) != null ? ": residual above target" : ": not yet at target") : ": met") + '</div>';
+  }
+  function riskAccLine(r) {
+    if (r.accBy) return '<div class="small muted">Accepted ' + esc(r.accOn || "") + ' by ' + esc(r.accBy) + (r.accReview ? '; revisit ' + duePill(r.accReview) : "") + '</div>';
+    return riskNeedsAcc(r) ? '<div class="small tgt-above">Acceptance not signed</div>' : "";
+  }
   /* ---------- 9. Inherent and residual risk ---------- */
   function riskRes(r) { return r.rlik && r.rimp ? Number(r.rlik) * Number(r.rimp) : null; }
   function riskPair(r) {
@@ -4774,12 +4817,14 @@
     if (gaps.length && vis("iso42001")) { gaps[0][12] = "Supporting anchor items (ISO 27001 for security frameworks, ISO 42001 for AI frameworks; none for ISO 42001 itself)"; gaps[0][13] = "Beyond the anchor standard"; }
     sheets.push({ name: "Gap assessment", rows: gaps, widths: [11, 12, 36, 24, 13, 9, 50, 45, 12, 16, 12, 30, 34, 30] });
     sheets.push({ name: "Actions", rows: rowsOf(exportActions), widths: [44, 40, 18, 12, 12, 12, 12, 30] });
-    sheets.push({ name: "Risks", rows: rowsOf(exportRisks), widths: [36, 30, 24, 24, 10, 10, 9, 10, 10, 10, 9, 10, 12, 24, 18, 12, 10, 24] });
+    sheets.push({ name: "Risks", rows: rowsOf(exportRisks), widths: [36, 30, 24, 24, 10, 10, 9, 10, 10, 10, 9, 10, 9, 10, 12, 24, 18, 12, 10, 22, 12, 12, 30, 24] });
     var so = [["Framework", "Prepared by", "Prepared on", "Reviewed by", "Reviewed on", "Status", "Checks"]], mt = [["Framework", "Area", "Coverage", "Current maturity", "Target maturity", "Gap"]];
     onList().forEach(function (f) { var sgx = signOf(f.id); so.push([f.short, sgx.prep, sgx.prepDate, sgx.rev, sgx.revDate, sgx.status, signWarn(f.id).join(" ")]); matRows(f.id, assessData(f.id).groups).forEach(function (r) { mt.push([f.short].concat(r)); }); });
     sheets.push({ name: "Sign-off", rows: so, widths: [16, 24, 12, 24, 12, 10, 60] });
     if (mt.length > 1) sheets.push({ name: "Maturity", rows: mt.concat([[""], ["Indicative scale 0 to 5, set by the assessor: " + MAT.map(function (m) { return m[1]; }).join("; ")]]), widths: [16, 34, 10, 18, 18, 6] });
     sheets.push({ name: "Evidence", rows: rowsOf(exportEvidence), widths: [40, 12, 10, 34, 18, 13, 16, 13, 16, 40, 40] });
+    var eiFws = D.frameworks.filter(function (f) { return f.id !== "iso27001" && vis(f.id); }).map(function (f) { return f.id; });
+    if (eiFws.length) sheets.push({ name: "Evidence index", rows: evIndexRows(eiFws), widths: [10, 12, 40, 12, 40, 36, 30, 18, 13, 13, 14] });
     if (S.suppliers.length) sheets.push({ name: "Suppliers", rows: rowsOf(exportSuppliers), widths: [26, 30, 22, 12, 30, 18, 22, 22, 12, 12, 20, 12, 10, 12, 12, 18, 40, 30] });
     if (S.incidents.length) sheets.push({ name: "Incidents", rows: rowsOf(exportIncidents), widths: [30, 16, 16, 16, 40, 16, 16, 10, 18, 30, 30, 30] });
     var savedSel = JSON.stringify(qsel), savedCat = S.cat, doneSets = {};
@@ -5061,6 +5106,131 @@
       }).join("") + '</details>';
   }
 
+  /* ---------- 1.28: control health ---------- */
+  /* Only for implemented, applicable ISO 27001 controls. Rules are ours and indicative. */
+  function ctlHealth(id) {
+    if (ctlStatus(id) !== "impl") return null;
+    var rec = S.controls[id] || {}, crit = [], risk = [], t = today(), soon = inDays(30);
+    var evs = evShared(id), own = !!rec.evidence;
+    if (!evs.length && !own) crit.push("No evidence recorded");
+    else if (evs.length && !own && evs.every(function (e) { var n = evNext(e); return n && n < t; })) crit.push("All linked evidence is overdue for review");
+    else if (evs.some(function (e) { var n = evNext(e); return n && n < t; })) risk.push("Some linked evidence is overdue for review");
+    else if (evs.some(function (e) { var n = evNext(e); return n && n <= soon; })) risk.push("Evidence review due in the next 30 days");
+    if (!rec.owner) risk.push("No owner");
+    var cn = ctlNext(id); if (cn && cn < t) risk.push("Control review overdue");
+    if (!rec.reviewed) risk.push("Never reviewed");
+    if (S.actions.some(function (a) { return a.link === id && a.status !== "Done" && a.due && a.due < t; })) risk.push("Overdue action");
+    return crit.length ? { k: "crit", t: "Critical", why: crit.concat(risk) } : risk.length ? { k: "risk", t: "At risk", why: risk } : { k: "ok", t: "Healthy", why: [] };
+  }
+  function healthPill(h) { return h ? '<span class="pill hl-' + h.k + '" title="' + esc(h.why.join("; ")) + '">' + h.t + '</span>' : ""; }
+  function healthBlock(id) {
+    var h = ctlHealth(id); if (!h) return "";
+    return '<div class="hlbox hlb-' + h.k + '"><strong>Health: ' + h.t + '</strong>' + (h.why.length ? '<ul>' + h.why.map(function (w) { return '<li>' + esc(w) + '</li>'; }).join("") + '</ul>' : ' <span class="small">Owner, evidence and reviews are in order.</span>') +
+      '<div class="small muted">Shown for implemented controls. Critical: no evidence, or all of it overdue. At risk: no owner, a review overdue or never done, evidence due soon or an overdue action. Indicative rules, not an audit opinion.</div></div>';
+  }
+  function healthCounts() {
+    var c = { ok: 0, risk: 0, crit: 0 };
+    if (!vis("iso27001")) return c;
+    D.iso27001.forEach(function (x) { var h = ctlHealth(x.id); if (h) c[h.k]++; });
+    return c;
+  }
+
+  /* ---------- 1.28: bulk not applicable for requirements ---------- */
+  function bulkNa(fw) {
+    var items = D.requirements[fw] || [];
+    var open = items.filter(function (it) { return reqCoverage(it.id).v !== "na"; });
+    var last = "", list = open.map(function (it) {
+      var g = it.group !== last ? '<p class="maphead">' + esc(it.group) + '</p>' : ""; last = it.group;
+      return g + '<label class="check small"><input type="checkbox" class="bna" value="' + esc(it.id) + '"> <strong>' + esc(it.ref || it.id) + '</strong> ' + esc(it.name) + '</label>';
+    }).join("");
+    var h = '<p class="small">Mark several requirements of ' + esc(FW[fw].short) + ' as not applicable at once, with one rationale. It is stored in the notes of each requirement and shown in the gap reports. You can change any of them later one by one.</p>' +
+      '<div class="field"><label for="bnaWhy">Rationale (required)</label><textarea id="bnaWhy" placeholder="e.g. We do not offer this service; confirmed with the compliance function on ' + today() + '"></textarea></div>' +
+      '<div class="toolbar"><button class="btn ghost small" id="bnaAll">Select all shown</button><button class="btn ghost small" id="bnaNone">Clear</button><span class="small muted" id="bnaN">0 selected</span></div>' +
+      '<div class="bnalist">' + (list || '<p class="small muted">Every requirement is already not applicable.</p>') + '</div>' +
+      '<div class="toolbar"><button class="btn" id="bnaSave">Mark as not applicable</button></div>';
+    openPanel("Mark as not applicable: " + FW[fw].short, h, function (body) {
+      var cnt = function () { $("#bnaN", body).textContent = $all(".bna", body).filter(function (x) { return x.checked; }).length + " selected"; };
+      body.addEventListener("change", function (e) { if (e.target.classList.contains("bna")) cnt(); });
+      $("#bnaAll", body).addEventListener("click", function () { $all(".bna", body).forEach(function (x) { x.checked = true; }); cnt(); });
+      $("#bnaNone", body).addEventListener("click", function () { $all(".bna", body).forEach(function (x) { x.checked = false; }); cnt(); });
+      $("#bnaSave", body).addEventListener("click", function () {
+        var why = $("#bnaWhy", body).value.trim(), ids = $all(".bna", body).filter(function (x) { return x.checked; }).map(function (x) { return x.value; });
+        if (!ids.length) { toast("Select at least one requirement"); return; }
+        if (why.length < 10) { toast("Write the rationale (at least a few words)"); $("#bnaWhy", body).focus(); return; }
+        ids.forEach(function (rid) {
+          var o = S.reqs[rid] || {}, n = {}; Object.keys(o).forEach(function (k) { n[k] = o[k]; });
+          n.status = "na"; n.note = why + (o.note && o.note !== why ? "\n" + o.note : ""); if (!n.reviewed) n.reviewed = today();
+          if (AIFW[REQ[rid].fw] || /^42-|^A\./.test(rid)) n.justification = n.justification || why;
+          S.reqs[rid] = n;
+        });
+        save(); closePanel(); render(current); toast(ids.length + " requirement" + (ids.length === 1 ? "" : "s") + " marked not applicable");
+      });
+    });
+  }
+
+  /* ---------- 1.28: audit evidence index ---------- */
+  function evIndexRows(fws) {
+    var rows = [["Framework", "Ref.", "Requirement", "Coverage", "Supported by", "Evidence", "Location or link", "Owner", "Last reviewed", "Next review", "Review status"]];
+    fws.forEach(function (fw) {
+      (D.requirements[fw] || []).forEach(function (it) {
+        var cov = reqCoverage(it.id); if (cov.v === "na") return;
+        var sup = supIds(it.id), evs = evShared(it.id);
+        var supTxt = sup.map(function (s) { return ISO[s] ? label(ISO[s]) + " (" + statusText(ctlStatus(s)) + ")" : supLbl(s) + " (" + COVTXT[reqCoverage(s).v] + ")"; }).join("; ");
+        var base = [FW[fw].short, it.ref || it.id, it.name, COVTXT[cov.v], supTxt];
+        var txt = sup.filter(function (c) { return ISO[c] && (S.controls[c] || {}).evidence && ctlStatus(c) !== "na"; });
+        if (!evs.length && !txt.length) { rows.push(base.concat(["No evidence recorded", "", "", "", "", ""])); return; }
+        var byT = {}, order = [];
+        txt.forEach(function (c) { var k = S.controls[c].evidence.trim(); if (!byT[k]) { byT[k] = []; order.push(k); } byT[k].push(c); });
+        order.forEach(function (k) {
+          var cs = byT[k], rc = S.controls[cs[0]], n = cs.map(ctlNext).filter(Boolean).sort()[0] || "", ds = dueState(n);
+          rows.push(base.concat([k + " (noted on " + cs.map(function (c) { return label(ISO[c]); }).join(", ") + ")", "", rc.owner || "", rc.reviewed || "", n, ds === "overdue" ? "Overdue" : ds === "soon" ? "Due in 30 days" : n ? "Current" : "No review date"]));
+        });
+        evs.forEach(function (e) {
+          var n = evNext(e), ds = dueState(n);
+          rows.push(base.concat([e.title + (e.version ? " v" + String(e.version).replace(/^v/i, "") : ""), e.location || "", e.owner || "", e.reviewed || e.approved || "", n || "", ds === "overdue" ? "Overdue" : ds === "soon" ? "Due in 30 days" : n ? "Current" : "No review date"]));
+        });
+      });
+    });
+    return rows;
+  }
+  function exportEvIndex(fw) { download("evidence-index-" + fw + "-" + stamp() + ".csv", csv(evIndexRows([fw]))); }
+
+  /* ---------- 1.28: what changed in this project after a data update ---------- */
+  function hashStr(s) { var h = 5381; for (var i = 0; i < s.length; i++) h = ((h << 5) + h + s.charCodeAt(i)) | 0; return (h >>> 0).toString(36); }
+  function reqSig(it) { return hashStr([it.name, it.hint, it.desc, it.from, it.beyond, JSON.stringify(it.when || ""), supRaw(it.id).join(",")].join("|")); }
+  function seenSnap() {
+    var sig = {}, cov = {};
+    D.frameworks.forEach(function (f) { if (f.id === "iso27001" || !on(f.id)) return; (D.requirements[f.id] || []).forEach(function (it) { sig[it.id] = reqSig(it); cov[it.id] = reqCoverage(it.id).v.charAt(0); }); });
+    return { ver: D.version, date: today(), sig: sig, cov: cov };
+  }
+  function seenDiff() {
+    var s = S.seen; if (!s || s.ver === D.version) return null;
+    var out = { from: s.ver, added: [], changed: [], removed: [] }, C = { c: "covered", p: "partial", g: "gap", n: "na" };
+    D.frameworks.forEach(function (f) {
+      if (f.id === "iso27001" || !on(f.id)) return;
+      (D.requirements[f.id] || []).forEach(function (it) {
+        var now = reqCoverage(it.id).v;
+        if (!(it.id in s.sig)) { if (Object.keys(s.sig).some(function (k) { return REQ[k] && REQ[k].fw === f.id; })) out.added.push({ id: it.id, now: now }); return; }
+        if (s.sig[it.id] !== reqSig(it)) out.changed.push({ id: it.id, now: now, was: C[s.cov[it.id]] || "" });
+      });
+    });
+    Object.keys(s.sig).forEach(function (k) { if (!REQ[k]) out.removed.push(k); });
+    return out;
+  }
+  function seenInit() { if (!S.seen || typeof S.seen !== "object" || !S.seen.sig) { S.seen = seenSnap(); save(); } }
+  function changedCard() {
+    seenInit();
+    var d = seenDiff(); if (!d) return "";
+    var n = d.added.length + d.changed.length + d.removed.length;
+    var line = function (x) { var it = REQ[x.id].item; return '<li>' + itemChip(x.id) + ' ' + esc(it.name) + ' <span class="pill s-' + x.now + '">' + COVTXT[x.now] + '</span>' + (x.was && x.was !== x.now ? ' <span class="small muted">was ' + esc(COVTXT[x.was]) + '</span>' : "") + '</li>'; };
+    return '<div class="card chgcard"><h2>What changed in this project</h2><p class="small">The reference data moved from ' + esc(d.from) + ' to ' + esc(D.version) + '. ' +
+      (n ? 'For the frameworks switched on here: ' + d.added.length + ' new requirement' + (d.added.length === 1 ? "" : "s") + ', ' + d.changed.length + ' with an updated summary, applicability rule or ISO link, ' + d.removed.length + ' removed. Check them and your assessment.' : 'Nothing changed in the requirements of the frameworks switched on here; see the release notes for other changes.') + '</p>' +
+      (d.added.length ? '<p class="maphead">New</p><ul class="maplist">' + d.added.slice(0, 15).map(line).join("") + '</ul>' : "") +
+      (d.changed.length ? '<p class="maphead">Updated</p><ul class="maplist">' + d.changed.slice(0, 15).map(line).join("") + '</ul>' + (d.changed.length > 15 ? '<p class="small muted">And ' + (d.changed.length - 15) + ' more.</p>' : "") : "") +
+      (d.removed.length ? '<p class="maphead">Removed or renumbered</p><p class="small">' + esc(d.removed.slice(0, 20).join(", ")) + '</p>' : "") +
+      '<div class="toolbar"><button class="btn small" data-chgok="1">Mark as reviewed</button></div></div>';
+  }
+
   /* ---------- Global events ---------- */
   document.addEventListener("click", function (e) {
     var t = e.target;
@@ -5081,6 +5251,7 @@
     var rk = t.closest("[data-risk]"); if (rk) { openRisk(rk.dataset.risk); return; }
     var as = t.closest("[data-asset]"); if (as) { openAsset(as.dataset.asset); return; }
     var sy = t.closest("[data-sys]"); if (sy) { openSystem(sy.dataset.sys); return; }
+    if (t.closest("[data-chgok]")) { S.seen = seenSnap(); save(); render(current); toast("Marked as reviewed"); return; }
     var sp = t.closest("[data-sup]"); if (sp) { openSupplier(sp.dataset.sup); return; }
     var ic = t.closest("[data-inc]"); if (ic) { openIncident(ic.dataset.inc); return; }
     var da = t.closest("[data-docadd]"); if (da) { var dd = expDocs().filter(function (x) { return x.key === da.dataset.docadd; })[0]; if (dd) openEvidence(null, [dd.ref], null, { title: dd.name, kind: /polic|strategy/i.test(dd.name) ? "Policy" : /\bplans?\b/i.test(dd.name) ? "Plan" : /procedure|process|method/i.test(dd.name) ? "Procedure" : /contract/i.test(dd.name) ? "Contract" : "Record", docs: [dd.key] }); return; }

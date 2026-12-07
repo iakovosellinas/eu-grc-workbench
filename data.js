@@ -30,11 +30,18 @@
  */
 
 window.GRC_DATA = {
-  version: "1.27.0",
+  version: "1.28.0",
   updated: "2026-12-07",
 
   /* Newest first. Shown to returning users when the reference data changes. */
   changelog: [
+    { version: "1.28.0", date: "2026-12-07", items: [
+      "Control health: each implemented ISO 27001 control shows Healthy, At risk or Critical, from its evidence, owner, reviews and overdue actions, with the reasons in the control panel. Controls can be filtered by health.",
+      "Framework view: mark several requirements as not applicable at once, with one rationale kept in each requirement's notes.",
+      "Risks: target risk and risk acceptance (accepted by, date, conditions, date to revisit). The register flags residual risk above target and acceptances not yet signed; revisit dates appear in Due.",
+      "Evidence index per framework (CSV, and a sheet in the Excel workbook): each requirement with its supporting controls and the evidence behind it, ready for an auditor.",
+      "What changed in this project: after a data update, the Dashboard lists the new and updated requirements of the frameworks switched on, with coverage then and now, until you mark them as reviewed."
+    ] },
     { version: "1.27.0", date: "2026-12-07", items: [
       "Suppliers: one list of suppliers, ICT third-party service providers and processors, with critical or important function, contract dates, exit plan, processor contract and assessment cycle. Flags what needs attention; assessments and contract ends appear in Due. Linked to ISO 27001 A.5.19 to A.5.22, DORA Art. 28 to 30, NIS2 Art. 21(2)(d) and GDPR Art. 28.",
       "Incidents: record an incident and the laws under which you assessed it as reportable (NIS2, DORA, GDPR). The tool shows each report and its deadline, from NIS2 Art. 23, DORA Art. 19 with Delegated Regulation (EU) 2025/301 Art. 5, and GDPR Art. 33 and 34, and counts down to the next one. Deadlines appear in Due.",
