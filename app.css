@@ -516,3 +516,10 @@ fieldset.evchk .check input { margin-top: .2rem; }
 .mstrip .ms-none .mt { color: var(--muted); }
 .mstbl input[type=date] { max-width: 11rem; }
 .msplan { margin: .6rem 0 0; } .msplan .chip { cursor: pointer; margin: .1rem 0; }
+.chkpad { margin-top: 1.6rem; } @media (max-width: 640px) { .chkpad { margin-top: .4rem; } }
+/* 1.27.0 incident steps */
+.incsteps { display: grid; gap: .6rem; margin-bottom: .8rem; }
+.incstep { border: 1px solid var(--line); border-radius: var(--radius); padding: .6rem .75rem; background: var(--card); }
+.incstep-h { display: flex; flex-wrap: wrap; gap: .4rem; align-items: center; margin-bottom: .25rem; }
+.incsent { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; margin-top: .4rem; }
+.incsent input { max-width: 100%; }
