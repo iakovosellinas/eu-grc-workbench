@@ -76,10 +76,13 @@
     /* 1.28: what changed since the last reviewed data version */
     if (st.seen && (typeof st.seen !== "object" || typeof st.seen.ver !== "string" || !st.seen.sig || typeof st.seen.sig !== "object" || !st.seen.cov || typeof st.seen.cov !== "object")) delete st.seen;
     /* 1.27: suppliers, incidents, document fields */
+    var strs = function (x, ks) { ks.forEach(function (k) { x[k] = x[k] == null ? "" : String(x[k]); }); };
     st.suppliers = st.suppliers.filter(function (x) { return x.id; });
+    st.suppliers.forEach(function (x) { x.id = String(x.id); strs(x, ["service", "critical", "tier", "functions", "data", "location", "sub", "cStart", "cEnd", "exit", "owner", "assessed", "notes"]); if (["Low", "Medium", "High"].indexOf(x.tier) < 0) x.tier = ""; if (["yes", "no"].indexOf(x.critical) < 0) x.critical = ""; });
     st.suppliers.forEach(function (x) { x.name = String(x.name || "Supplier"); ["ict", "processor", "other", "dpa"].forEach(function (k) { x[k] = x[k] === true; }); if ([1, 3, 6, 12, 24, 36].indexOf(Number(x.cad)) < 0) x.cad = 12; else x.cad = Number(x.cad); });
     st.incidents = st.incidents.filter(function (x) { return x.id; });
     st.incidents.forEach(function (x) {
+      x.id = String(x.id); strs(x, ["owner", "impact", "cause", "lessons", "notes"]); if (["Open", "Contained", "Closed"].indexOf(x.status) < 0) x.status = "Open";
       x.title = String(x.title || "Incident");
       var r = x.regs && typeof x.regs === "object" ? x.regs : {}; x.regs = {}; ["nis2", "dora", "gdpr"].forEach(function (k) { if (r[k] === true) x.regs[k] = true; });
       var sn = x.sent && typeof x.sent === "object" ? x.sent : {}; x.sent = {}; Object.keys(sn).forEach(function (k) { if (/^(nis2ew|nis2n|nis2f|dorai|doram|doraf|gdprsa|gdprds)$/.test(k) && typeof sn[k] === "string") x.sent[k] = sn[k].slice(0, 16); });
@@ -101,7 +104,7 @@
     if (!st.settings || typeof st.settings !== "object") st.settings = {};
     if (!(Number(st.settings.reviewMonths) > 0)) st.settings.reviewMonths = 12;
     Object.keys(st.controls).forEach(function (k) { var c = st.controls[k]; if (c && typeof c === "object" && c.evChk != null) { if (Array.isArray(c.evChk)) c.evChk = c.evChk.filter(function (x) { return typeof x === "string"; }).slice(0, 20); else delete c.evChk; } });
-    st.evidence.forEach(function (e) { if (!Array.isArray(e.docs)) delete e.docs; else e.docs = e.docs.filter(function (x) { return typeof x === "string"; }); if (e.kind != null && ["Policy", "Procedure", "Plan", "Standard", "Record", "Report", "Contract", "Other"].indexOf(e.kind) < 0) delete e.kind; });
+    st.evidence.forEach(function (e) { if (!Array.isArray(e.docs)) delete e.docs; else e.docs = e.docs.filter(function (x) { return typeof x === "string"; }); ["version", "approvedBy", "approved"].forEach(function (k) { if (e[k] != null && typeof e[k] !== "string") e[k] = String(e[k]); }); if (e.kind != null && ["Policy", "Procedure", "Plan", "Standard", "Record", "Report", "Contract", "Other"].indexOf(e.kind) < 0) delete e.kind; });
     st.evidence.forEach(function (e) { if (!Array.isArray(e.items)) e.items = []; if (e.cad != null && [1, 3, 6, 12, 24, 36].indexOf(Number(e.cad)) < 0) delete e.cad; else if (e.cad != null) e.cad = Number(e.cad); });
     if (!st.enabled || typeof st.enabled !== "object") st.enabled = allOn();
     D.frameworks.forEach(function (f) { if (typeof st.enabled[f.id] !== "boolean") st.enabled[f.id] = true; });
@@ -1496,7 +1499,7 @@
       '<div class="row2"><div class="field"><label for="kO">Owner</label><input type="text" id="kO" value="' + esc(r.owner) + '"></div>' +
       '<div class="field"><label for="kD">Treatment due</label><input type="date" id="kD" value="' + esc(r.due) + '"></div></div>' +
       '<details class="field riskacc"' + (r.accBy || r.treatment === "Accept" ? " open" : "") + '><summary>Risk acceptance' + (r.accBy ? ': signed' : '') + '</summary>' +
-      '<p class="small muted">Record who accepted the remaining risk, as ISO 27001 6.1.3 and 8.3 ask of risk owners. Needed when the treatment is Accept or the residual risk stays above target.</p>' +
+      '<p class="small muted">Record who accepted the remaining risk, as ISO 27001 6.1.3 f) asks of risk owners. Needed when the treatment is Accept or the residual risk stays above target.</p>' +
       '<div class="row2"><div class="field"><label for="kAB">Accepted by</label><input type="text" id="kAB" value="' + esc(r.accBy || "") + '" placeholder="Name and role of the risk owner"></div>' +
       '<div class="field"><label for="kAO">Accepted on</label><input type="date" id="kAO" value="' + esc(r.accOn || "") + '"></div></div>' +
       '<div class="row2"><div class="field"><label for="kAR">Revisit acceptance on</label><input type="date" id="kAR" value="' + esc(r.accReview || "") + '"></div>' +
@@ -2644,7 +2647,7 @@
     });
     S.incidents.forEach(function (ic) {
       if (ic.status === "Closed") return;
-      incSteps(ic).forEach(function (x) { if (!x.sent && x.due) push({ date: ymd(x.due), what: "Incident report due " + dtl(x.due).slice(11), name: ic.title + ": " + x.reg + " " + x.t.charAt(0).toLowerCase() + x.t.slice(1), owner: ic.owner, fws: vis(x.reg.toLowerCase()) ? [x.reg.toLowerCase()] : [], attr: 'data-inc="' + esc(ic.id) + '"' }); });
+      incSteps(ic).forEach(function (x) { if (!x.sent && x.due) push({ at: x.due, step: x.k, date: ymd(x.due), what: "Incident report due " + dtl(x.due).slice(11), name: ic.title + ": " + x.reg + " " + x.t.charAt(0).toLowerCase() + x.t.slice(1), owner: ic.owner, fws: vis(x.reg.toLowerCase()) ? [x.reg.toLowerCase()] : [], attr: 'data-inc="' + esc(ic.id) + '"' }); });
     });
     Object.keys(S.miles || {}).forEach(function (fw) {
       if (!FW[fw] || !vis(fw)) return; var m = S.miles[fw];
@@ -2659,13 +2662,14 @@
     var L = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//EU GRC Workbench//Due list//EN", "CALSCALE:GREGORIAN"];
     list.forEach(function (x, i) {
       var nx = new Date(x.date + "T00:00:00Z"); nx.setUTCDate(nx.getUTCDate() + 1);
-      var key = (x.what + "-" + x.attr.replace(/^data-|="|"$/g, "").replace(/[^A-Za-z0-9.-]/g, "") + "-" + d8(x.date)).replace(/\s+/g, "-"), desc = (x.owner ? "Owner: " + x.owner + ". " : "") + (x.fws.length ? "Counts for: " + x.fws.map(function (f) { return FW[f].short; }).join(", ") + "." : "");
+      var key = (x.what + "-" + (x.step ? x.step + "-" : "") + x.attr.replace(/^data-|="|"$/g, "").replace(/[^A-Za-z0-9.-]/g, "") + "-" + d8(x.date)).replace(/\s+/g, "-"), desc = (x.owner ? "Owner: " + x.owner + ". " : "") + (x.fws.length ? "Counts for: " + x.fws.map(function (f) { return FW[f].short; }).join(", ") + "." : "");
       L.push("BEGIN:VEVENT", "UID:" + key + "@eu-grc-workbench", "DTSTAMP:" + now,
-        "DTSTART;VALUE=DATE:" + d8(x.date), "DTEND;VALUE=DATE:" + d8(nx.toISOString().slice(0, 10)),
+        x.at ? "DTSTART:" + x.at.toISOString().replace(/[-:]/g, "").slice(0, 15) + "Z" : "DTSTART;VALUE=DATE:" + d8(x.date),
+        x.at ? "DTEND:" + new Date(x.at.getTime() + 1800000).toISOString().replace(/[-:]/g, "").slice(0, 15) + "Z" : "DTEND;VALUE=DATE:" + d8(nx.toISOString().slice(0, 10)),
         "SUMMARY:" + icsEsc(x.what + ": " + x.name));
       if (desc) L.push("DESCRIPTION:" + icsEsc(desc));
       L.push(
-        "BEGIN:VALARM", "ACTION:DISPLAY", "DESCRIPTION:" + icsEsc(x.what + ": " + x.name), "TRIGGER:-P7D", "END:VALARM", "END:VEVENT");
+        "BEGIN:VALARM", "ACTION:DISPLAY", "DESCRIPTION:" + icsEsc(x.what + ": " + x.name), "TRIGGER:" + (x.at ? "-PT2H" : "-P7D"), "END:VALARM", "END:VEVENT");
     });
     L.push("END:VCALENDAR");
     /* Fold lines longer than 75 octets (RFC 5545 section 3.1), never inside a UTF-8 character. */
@@ -4852,7 +4856,7 @@
   function supNext(s) { return s.assessed ? addMonths(s.assessed, CADS.indexOf(Number(s.cad)) >= 0 ? Number(s.cad) : 12) : ""; }
   function supWarn(s) {
     var w = [];
-    if (s.ict && s.critical === "yes" && s.exit !== "yes") w.push("Supports a critical or important function but has no complete exit plan (DORA Art. 28)");
+    if (vis("dora") && s.ict && s.critical === "yes" && s.exit !== "yes") w.push("Supports a critical or important function but has no complete exit plan (DORA Art. 28)");
     if ((s.ict || s.processor) && !s.assessed) w.push("Not assessed yet");
     if (s.cEnd && s.cEnd < today()) w.push("Contract end date has passed");
     if (s.processor && !s.dpa) w.push("No processor contract (GDPR Art. 28) recorded");
@@ -4862,8 +4866,8 @@
     var out = [];
     var add = function (id) { if ((ISO[id] && catOn("sec")) || (REQ[id] && vis(REQ[id].fw))) if (out.indexOf(id) < 0) out.push(id); };
     if (s.ict || s.processor || s.other) ["A.5.19", "A.5.20", "A.5.22"].forEach(add);
-    if (s.ict) { add("A.5.21"); add("DORA-28"); add("NIS2-21.2.d"); }
-    if (s.ict && s.critical === "yes") { add("DORA-29"); add("DORA-30"); }
+    if (s.ict) { add("A.5.21"); add("DORA-28"); add("DORA-30"); add("NIS2-21.2.d"); }
+    if (s.ict && s.critical === "yes") add("DORA-29");
     if (s.processor) add("GDPR-28");
     return out;
   }
@@ -4955,7 +4959,7 @@
   /* Deadlines: NIS2 Art. 23(4); DORA Art. 19 with Commission Delegated Regulation (EU) 2025/301, Art. 5 (checked on EUR-Lex 2026-12-07);
      GDPR Art. 33(1) and 34(1). Whether an incident is significant, major or a notifiable breach is the user's assessment. */
   var DR301 = "https://eur-lex.europa.eu/eli/reg_del/2025/301/oj";
-  function dt(s) { if (!s) return null; var d = new Date(s); return isNaN(d) ? null : d; }
+  function dt(s) { if (!s) return null; if (String(s).indexOf("T") < 0) s += "T00:00"; var d = new Date(s); return isNaN(d) ? null : d; }
   function addH(d, h) { return d ? new Date(d.getTime() + h * 3600000) : null; }
   function addMo(d) { if (!d) return null; var x = new Date(d.getTime()), day = x.getDate(); x.setDate(1); x.setMonth(x.getMonth() + 1); x.setDate(Math.min(day, new Date(x.getFullYear(), x.getMonth() + 1, 0).getDate())); return x; }
   function dtl(d) { if (!d) return ""; var p2 = function (n) { return (n < 10 ? "0" : "") + n; }; return ymd(d) + " " + p2(d.getHours()) + ":" + p2(d.getMinutes()); }
@@ -4965,11 +4969,11 @@
       var nn = dt(s.nis2n);
       out.push({ k: "nis2ew", reg: "NIS2", req: "NIS2-23", t: "Early warning to the CSIRT or competent authority", due: addH(aw, 24), rule: "Within 24 hours of becoming aware of the significant incident." });
       out.push({ k: "nis2n", reg: "NIS2", req: "NIS2-23", t: "Incident notification", due: addH(aw, 72), rule: "Within 72 hours of becoming aware (trust service providers: 24 hours for incidents affecting the trust services, Art. 23(4))." });
-      out.push({ k: "nis2f", reg: "NIS2", req: "NIS2-23", t: "Final report", due: addMo(nn), rule: nn ? "Not later than one month after the incident notification." : "One month after the incident notification: record when you sent it." });
+      out.push({ k: "nis2f", reg: "NIS2", req: "NIS2-23", t: "Final report", due: addMo(nn), rule: (nn ? "Not later than one month after the incident notification." : "One month after the incident notification: record when you sent it.") + " If the incident is still ongoing then, send a progress report and the final report within one month of handling it (Art. 23(4)(e)). The CSIRT or authority may also ask for an intermediate report (Art. 23(4)(c))." });
     }
     if (i.regs.dora) {
       var cl = dt(i.classified), di = dt(s.dorai), dm = dt(s.doram), initDue = null;
-      if (cl && aw) { var c4 = addH(cl, 4), a24 = addH(aw, 24); initDue = cl > a24 ? c4 : (c4 < a24 ? c4 : a24); }
+      if (cl && aw) { var c4 = addH(cl, 4), a24 = addH(aw, 24); initDue = cl > a24 ? c4 : (c4 < a24 ? c4 : a24); } else if (cl) initDue = addH(cl, 4);
       out.push({ k: "dorai", reg: "DORA", req: "DORA-19", t: "Initial notification to the competent authority", due: initDue, rule: cl ? "Within 4 hours of classifying the incident as major, and at the latest 24 hours after becoming aware of it; if classified later than that, within 4 hours of classification." : "Record when you classified the incident as major: due within 4 hours of classification, at the latest 24 hours after becoming aware." });
       out.push({ k: "doram", reg: "DORA", req: "DORA-19", t: "Intermediate report", due: addH(di, 72), rule: di ? "At the latest 72 hours after the initial notification; update it without undue delay when the situation changes." : "72 hours after the initial notification: record when you sent it." });
       out.push({ k: "doraf", reg: "DORA", req: "DORA-19", t: "Final report", due: addMo(dm), rule: dm ? "No later than one month after the latest intermediate report." : "One month after the latest intermediate report: record when you sent it." });
@@ -5005,7 +5009,7 @@
       (any ? "" : '<div class="fwnote small">NIS2, DORA and the GDPR are switched off in this project, so no reporting clock applies. You can still keep the incident log (ISO 27001 A.5.24 to A.5.28).</div>') +
       '<div class="tablewrap"><table><thead><tr><th>Incident</th><th>Aware since</th><th>Reportable under</th><th>Next deadline</th><th class="hide-sm">Status</th></tr></thead><tbody>';
     if (!S.incidents.length) h += '<tr><td colspan="5" class="empty">No incidents recorded.</td></tr>';
-    S.incidents.slice().sort(function (a, b) { return (b.aware || "") < (a.aware || "") ? -1 : 1; }).forEach(function (i) {
+    S.incidents.slice().sort(function (a, b) { return String(b.aware || "").localeCompare(String(a.aware || "")); }).forEach(function (i) {
       var nx = incOpenNext(i), regs = ["nis2", "dora", "gdpr"].filter(function (r) { return i.regs[r]; });
       h += '<tr class="click" tabindex="0" data-inc="' + esc(i.id) + '"><td>' + esc(i.title) + '</td><td class="small">' + esc((i.aware || "").replace("T", " ")) + '</td>' +
         '<td><div class="chips">' + (regs.length ? regs.map(function (r) { return '<span class="chip fw-' + r + '">' + esc(FW[r].short) + '</span>'; }).join("") : '<span class="small muted">None</span>') + '</div></td>' +
@@ -5026,13 +5030,14 @@
       '<div class="row2"><div class="field"><label for="iA">Became aware on</label><input type="datetime-local" id="iA" value="' + esc(i.aware) + '"></div>' +
       '<div class="field"><label for="iC">Classified as major (DORA) on</label><input type="datetime-local" id="iC" value="' + esc(i.classified) + '"></div></div>' +
       '<fieldset class="fwpick"><legend>Reportable under (your assessment)</legend>' + regBox("nis2", "NIS2: significant incident (Art. 23)") + regBox("dora", "DORA: major ICT-related incident (Art. 19)") + regBox("gdpr", "GDPR: personal data breach to notify (Art. 33)") +
-      '<p class="small muted">Tick only after you have assessed it against the criteria in the law and its implementing acts. Every breach is documented under GDPR Art. 33(5), notified or not.</p></fieldset>';
+      '<p class="small muted">Tick only after you have assessed it against the criteria in the law and its implementing acts. Every breach is documented under GDPR Art. 33(5), notified or not. Changing a time or a law saves the record so that the deadlines can be shown.</p></fieldset>' +
+      (i.aware && i.classified && i.classified < i.aware ? '<p class="small tgt-above">The classification time is before the time you became aware. Check both.</p>' : "");
     if (steps.length) h += '<p class="maphead">Deadlines and what you sent</p><div class="incsteps">' + steps.map(function (x) {
       return '<div class="incstep"><div class="incstep-h"><span class="chip fw-' + x.reg.toLowerCase() + '">' + esc(x.reg) + '</span> <strong>' + esc(x.t) + '</strong> ' + stepPill(x) + '</div>' +
         '<div class="small muted">' + esc(x.rule) + ' ' + itemChip(x.req) + '</div>' +
         '<label class="small incsent">Sent on <input type="datetime-local" data-sent="' + x.k + '" value="' + esc(x.sent) + '" aria-label="Sent on: ' + esc(x.reg + " " + x.t) + '"></label></div>';
     }).join("") + '</div>' +
-      (i.regs.dora ? '<p class="small muted">DORA time limits: <a href="' + DR301 + '" target="_blank" rel="noopener">Commission Delegated Regulation (EU) 2025/301, Art. 5</a>. A deadline on a weekend or bank holiday may move to noon of the next working day, except for initial and intermediate reports of credit institutions, central counterparties, trading venue operators and entities designated essential or important under NIS2; authorities may also disapply it for significant entities (Art. 5(4) to (6)).</p>' : "");
+      (i.regs.dora ? '<p class="small muted">If you cannot meet a DORA deadline, inform the authority without undue delay and at the latest by the deadline, with the reasons (Art. 5(3)). DORA time limits: <a href="' + DR301 + '" target="_blank" rel="noopener">Commission Delegated Regulation (EU) 2025/301, Art. 5</a>. A deadline on a weekend or bank holiday may move to noon of the next working day, except for initial and intermediate reports of credit institutions, central counterparties, trading venue operators and entities designated essential or important under NIS2; authorities may also disapply it for significant entities (Art. 5(4) to (6)).</p>' : "");
     h += '<div class="row2"><div class="field"><label for="iS">Status</label><select id="iS">' + opts(["Open", "Contained", "Closed"], i.status || "Open") + '</select></div>' +
       '<div class="field"><label for="iO">Owner</label><input type="text" id="iO" value="' + esc(i.owner) + '"></div></div>' +
       '<div class="field"><label for="iI">Impact</label><textarea id="iI" placeholder="Services, clients, data and duration affected">' + esc(i.impact) + '</textarea></div>' +
@@ -5079,7 +5084,7 @@
     if (!e.approved) return { k: "draft", t: "Not approved", c: "s-na" };
     var n = evNext(e);
     if (n && n < today()) return { k: "expired", t: "Review overdue", c: "s-none" };
-    if (n && n <= inDays(42)) return { k: "renew", t: "Renew soon", c: "s-prog" };
+    if (n && n <= inDays(30)) return { k: "renew", t: "Renew soon", c: "s-prog" };
     return { k: "ok", t: "Approved", c: "s-impl" };
   }
   function expDocs() {
@@ -5095,7 +5100,7 @@
     var L = expDocs(); if (!L.length) return "";
     var byFw = {}; L.forEach(function (d) { (byFw[d.fw] = byFw[d.fw] || []).push(d); });
     var have = L.filter(function (d) { return docsFor(d.key).length; }).length;
-    return '<details class="card expdocs"' + (have < L.length && S.evidence.length ? "" : "") + '><summary><strong>Documents each framework expects</strong> <span class="small muted">' + have + ' of ' + L.length + ' recorded</span></summary>' +
+    return '<details class="card expdocs"><summary><strong>Documents each framework expects</strong> <span class="small muted">' + have + ' of ' + L.length + ' recorded</span></summary>' +
       '<p class="small">The policies, plans and records that the standards and laws switched on in this project ask for in writing, in our own words, with the clause or article. Indicative: your auditor or authority may expect more, and one document can cover several lines. Link a record to a line with <em>Covers</em> in the evidence record, or add it from here.</p>' +
       Object.keys(byFw).map(function (fw) {
         return '<h3 class="small">' + esc(FW[fw].short) + '</h3><ul class="maplist">' + byFw[fw].map(function (d) {
@@ -5137,7 +5142,7 @@
 
   /* ---------- 1.28: bulk not applicable for requirements ---------- */
   function bulkNa(fw) {
-    var items = D.requirements[fw] || [];
+    var items = curCat() === "ai" && fw === "gdpr" && !ff.all ? itemsIn("gdpr", "ai") : D.requirements[fw] || [];
     var open = items.filter(function (it) { return reqCoverage(it.id).v !== "na"; });
     var last = "", list = open.map(function (it) {
       var g = it.group !== last ? '<p class="maphead">' + esc(it.group) + '</p>' : ""; last = it.group;
@@ -5157,6 +5162,7 @@
         var why = $("#bnaWhy", body).value.trim(), ids = $all(".bna", body).filter(function (x) { return x.checked; }).map(function (x) { return x.value; });
         if (!ids.length) { toast("Select at least one requirement"); return; }
         if (why.length < 10) { toast("Write the rationale (at least a few words)"); $("#bnaWhy", body).focus(); return; }
+        if (!confirm("Mark " + ids.length + " requirement" + (ids.length === 1 ? "" : "s") + " of " + FW[fw].short + " as not applicable?")) return;
         ids.forEach(function (rid) {
           var o = S.reqs[rid] || {}, n = {}; Object.keys(o).forEach(function (k) { n[k] = o[k]; });
           n.status = "na"; n.note = why + (o.note && o.note !== why ? "\n" + o.note : ""); if (!n.reviewed) n.reviewed = today();
