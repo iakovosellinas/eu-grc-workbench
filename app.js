@@ -88,7 +88,7 @@
     });
     if (!st.settings || typeof st.settings !== "object") st.settings = {};
     if (!(Number(st.settings.reviewMonths) > 0)) st.settings.reviewMonths = 12;
-    st.evidence.forEach(function (e) { if (!Array.isArray(e.items)) e.items = []; });
+    st.evidence.forEach(function (e) { if (!Array.isArray(e.items)) e.items = []; if (e.cad != null && [1, 3, 6, 12, 24, 36].indexOf(Number(e.cad)) < 0) delete e.cad; else if (e.cad != null) e.cad = Number(e.cad); });
     if (!st.enabled || typeof st.enabled !== "object") st.enabled = allOn();
     D.frameworks.forEach(function (f) { if (typeof st.enabled[f.id] !== "boolean") st.enabled[f.id] = true; });
     if (st.enabled.iso27001 === false && st.enabled.iso42001 === false) st.enabled.iso27001 = true;
@@ -149,7 +149,19 @@
     if (!st.histBase || typeof st.histBase !== "object") st.histBase = histState(st);   // start of the history: today's statuses
     if (!st.reported || typeof st.reported !== "object" || Array.isArray(st.reported)) st.reported = {};
     /* 1.23: maturity, sign-off, assessment rounds, residual risk, audit-ready answers */
-    ["maturity", "signoff", "rounds", "roundDue"].forEach(function (k) { if (!st[k] || typeof st[k] !== "object" || Array.isArray(st[k])) st[k] = {}; });
+    ["maturity", "signoff", "rounds", "roundDue", "miles"].forEach(function (k) { if (!st[k] || typeof st[k] !== "object" || Array.isArray(st[k])) st[k] = {}; });
+    /* 1.26: milestones per framework, { fw: { key: { d: "YYYY-MM-DD", done: true } } } */
+    Object.keys(st.miles).forEach(function (fw) {
+      var m = st.miles[fw];
+      if (!FW[fw] || !m || typeof m !== "object" || Array.isArray(m)) { delete st.miles[fw]; return; }
+      var keys = milesOf(fw).map(function (x) { return x[0]; });
+      Object.keys(m).forEach(function (k) {
+        var x = m[k]; if (keys.indexOf(k) < 0 || !x || typeof x !== "object") { delete m[k]; return; }
+        var o = {}; if (/^\d{4}-\d{2}-\d{2}$/.test(String(x.d || ""))) o.d = String(x.d); if (x.done === true) o.done = true;
+        if (Object.keys(o).length) m[k] = o; else delete m[k];
+      });
+      if (!Object.keys(m).length) delete st.miles[fw];
+    });
     Object.keys(st.maturity).forEach(function (fw) {
       var m = st.maturity[fw]; if (!m || typeof m !== "object" || Array.isArray(m)) { delete st.maturity[fw]; return; }
       Object.keys(m).forEach(function (g) { var x = m[g]; if (!x || typeof x !== "object") { delete m[g]; return; } ["c", "t"].forEach(function (k) { if (!(typeof x[k] === "number" && x[k] >= 0 && x[k] <= 5 && x[k] === Math.round(x[k]))) delete x[k]; }); if (!Object.keys(x).length) delete m[g]; });
@@ -499,7 +511,10 @@
     var st = dueState(d); if (!d) return '<span class="muted small">-</span>';
     return '<span class="pill ' + (st === "overdue" ? "s-none" : st === "soon" ? "s-prog" : "s-na") + '">' + esc(d) + (st === "overdue" ? " overdue" : st === "soon" ? " soon" : "") + '</span>';
   }
-  function evNext(e) { return e.nextReview || addMonths(e.reviewed, S.settings.reviewMonths); }
+  var CADS = [1, 3, 6, 12, 24, 36];
+  function evCad(e) { return CADS.indexOf(Number(e.cad)) >= 0 ? Number(e.cad) : S.settings.reviewMonths; }
+  function cadText(m) { return m === 1 ? "every month" : m === 12 ? "every year" : m === 24 ? "every 2 years" : m === 36 ? "every 3 years" : "every " + m + " months"; }
+  function evNext(e) { return e.nextReview || addMonths(e.reviewed, evCad(e)); }
   function ctlNext(id) { var c = S.controls[id]; return c && c.reviewed && c.applicable !== false ? addMonths(c.reviewed, S.settings.reviewMonths) : ""; }
   function itemName(id) {
     if (ISO[id]) return "ISO 27001 " + label(ISO[id]) + " " + ISO[id].name;
@@ -644,9 +659,9 @@
         : stat(reviewList().filter(function (x) { return dueState(x.next) === "overdue"; }).length, "Evidence and control reviews overdue")) +
       '</div>';
 
+    if (!empty) h += attnCard(cat);
     if (!empty) h += '<div class="grid g2">' + nextCard() + progressCard() + '</div>';
-    var wc = empty ? "" : winsCard(cat);
-    if (wc) h += '<div class="grid g2">' + wc + '</div>';
+    if (!empty) h += '<div class="grid g2">' + winsCard(cat) + milesCard(cat) + '</div>';
     h += '<div class="grid g2" style-free>' + overviewCard(cat);
 
     // Top gaps
@@ -708,6 +723,7 @@
     var sg = $("#snGo", el); if (sg) sg.addEventListener("click", function () { takeSnapshot($("#snLbl", el).value.trim(), false); toast("Snapshot saved"); renderDashboard(); });
     $("#editOrg", el).addEventListener("click", editOrg);
     var wa = $("#winsAll", el); if (wa) wa.addEventListener("click", function () { openWins(cat); });
+    $all("[data-attn]", el).forEach(function (b) { b.addEventListener("click", function () { goAttn(b.dataset.attn, cat); }); });
     var cgl = $("#certGoal", el); if (cgl) cgl.addEventListener("change", function () { S.certGoal = S.certGoal || {}; S.certGoal[cat] = this.checked; save(); renderDashboard(); var p = $(".pathcard", el); if (p) p.open = true; });
   }
   function stat(n, l) { return '<div class="card stat"><div class="num">' + esc(n) + '</div><div class="lbl">' + esc(l) + '</div></div>'; }
@@ -838,7 +854,7 @@
   }
 
   /* ---------- AI governance: ISO 42001 as the anchor list ---------- */
-  var acf = { q: "", group: "", status: "", x: "" };
+  var acf = { q: "", group: "", status: "", fws: [], x: "" };
   function setReq(id, key, val) {
     var o = S.reqs[id] || {};
     if (val === "" || val == null) delete o[key]; else o[key] = val;
@@ -854,8 +870,9 @@
       '<input type="search" id="aQ" placeholder="Search number, name or owner" value="' + esc(acf.q) + '" aria-label="Search ISO 42001 controls">' +
       '<select id="aG" aria-label="Filter by group"><option value="">All groups</option>' + groups.map(function (g) { return '<option' + (acf.group === g ? " selected" : "") + '>' + esc(g) + '</option>'; }).join("") + '</select>' +
       '<select id="aS" aria-label="Filter by status"><option value="">Any status</option>' + ["covered", "partial", "gap", "na"].map(function (v) { return '<option value="' + v + '"' + (acf.status === v ? " selected" : "") + '>' + covWord("iso42001", v) + '</option>'; }).join("") + '</select>' +
-      '<select id="aX" aria-label="More filters"><option value="">No extra filter</option><option value="noowner"' + (acf.x === "noowner" ? " selected" : "") + '>Applicable, no owner</option><option value="unset"' + (acf.x === "unset" ? " selected" : "") + '>Not assessed yet</option></select>' +
-      ownerSelect("aO") + '</div>' + ownDatalist() +
+      '<select id="aF" aria-label="Add a framework filter"><option value="">' + (acf.fws.length ? "And also supports..." : "Supports framework...") + '</option>' + onList().filter(function (f) { return AIFW[f.id] && acf.fws.indexOf(f.id) < 0; }).map(function (f) { return '<option value="' + f.id + '">' + esc(f.short) + '</option>'; }).join("") + '</select>' +
+      '<select id="aX" aria-label="More filters"><option value="">No extra filter</option>' + ["noowner", "unset", "noev"].concat(catOn("sec") ? ["no27", "has27"] : []).map(function (k) { return '<option value="' + k + '"' + (acf.x === k ? " selected" : "") + '>' + (k === "noev" ? "Implemented, no evidence" : XTXT[k]) + '</option>'; }).join("") + '</select>' +
+      ownerSelect("aO") + '</div><div class="fchips" id="aChips"></div>' + ownDatalist() +
       '<div class="tablewrap"><table><thead><tr><th>Control</th><th>Name</th><th>Status</th><th class="hide-sm">Owner</th></tr></thead><tbody id="aBody"></tbody></table></div>';
     el.innerHTML = h;
     ["aQ", "aG", "aS", "aX"].forEach(function (id) {
@@ -864,6 +881,13 @@
       });
     });
     bindOwner(el, "aO", fillControlsAI);
+    $("#aF", el).addEventListener("change", function () { if (this.value && acf.fws.indexOf(this.value) < 0) acf.fws.push(this.value); renderControlsAI(); var f = $("#aF"); if (f) f.focus(); });
+    bindChips($("#aChips", el), function (k) {
+      if (k === "*") { acf = { q: "", group: "", status: "", fws: [], x: "" }; OWN = ""; }
+      else if (k.indexOf("fw:") === 0) acf.fws = acf.fws.filter(function (f) { return f !== k.slice(3); });
+      else if (k === "own") OWN = ""; else acf[k] = "";
+      renderControlsAI();
+    });
     $("#aiSoa", el).addEventListener("click", exportSoA42);
     $("#aiActs", el).addEventListener("click", function () { actionsForGaps("iso42001"); });
     $("#aiAssess", el).addEventListener("click", function () { openAssessment("iso42001"); });
@@ -891,6 +915,10 @@
       if (acf.x === "noowner" && (cv.v === "na" || o.owner)) return;
       if (acf.x === "direct" && !(!cv.manual && secOn && sup.length)) return;
       if (acf.x === "unset" && cv.manual) return;
+      if (acf.x === "noev" && (cv.v !== "covered" || evShared(it.id).length)) return;
+      if (acf.x === "no27" && (REV[it.id] || []).length) return;
+      if (acf.x === "has27" && !(REV[it.id] || []).length) return;
+      if (acf.fws.length && !acf.fws.every(function (f) { return vis(f) && ((D.map42 || {})[it.id] || []).some(function (r) { return REQ[r] && REQ[r].fw === f; }); })) return;
       if (!ownerMatch(o.owner)) return;
       if (q && ((it.ref || "") + " " + it.name + " " + (it.desc || "") + " " + (o.owner || "")).toLowerCase().indexOf(q) < 0) return;
       n++;
@@ -906,10 +934,26 @@
         '</tr>';
     });
     body.innerHTML = h || '<tr><td colspan="5" class="muted">No controls match the filters.</td></tr>';
+    var ch = [], G = acf.status ? covWord("iso42001", acf.status) : "";
+    if (acf.q.trim()) ch.push({ t: 'Search: "' + acf.q.trim() + '"', k: "q" });
+    if (acf.group) ch.push({ t: acf.group, k: "group" });
+    if (acf.status) ch.push({ t: G, k: "status" });
+    acf.fws.forEach(function (f) { if (FW[f]) ch.push({ t: "Supports " + FW[f].short, k: "fw:" + f }); });
+    if (acf.x) ch.push({ t: acf.x === "noev" ? "Implemented, no evidence" : XTXT[acf.x] || acf.x, k: "x" });
+    if (OWN) ch.push({ t: OWN === "__none" ? "No owner" : "Owner: " + OWN, k: "own" });
+    var cc = $("#aChips"); if (cc) { cc.innerHTML = fchips(ch) + (ch.length ? '<span class="small muted fcount">' + n + ' shown</span>' : ""); cc.hidden = !ch.length; }
   }
 
   /* ---------- Controls ---------- */
-  var cf = { q: "", group: "", status: "", fw: "", x: "" }, SEL = {};
+  var cf = { q: "", group: "", status: "", fws: [], x: "" }, SEL = {};
+  /* Active filters as removable chips (1.26). list: [{ t: label, k: key }] */
+  function fchips(list) {
+    if (!list.length) return "";
+    return '<span class="small muted">Filters:</span>' + list.map(function (f) { return '<button class="fchip" data-fclr="' + esc(f.k) + '" title="Remove this filter">' + esc(f.t) + ' <span aria-hidden="true">&times;</span><span class="sr">remove</span></button>'; }).join("") +
+      (list.length > 1 ? '<button class="linkish small" data-fclr="*">Clear all</button>' : "");
+  }
+  function bindChips(box, clear) { box.addEventListener("click", function (e) { var b = e.target.closest("[data-fclr]"); if (b) { e.stopPropagation(); clear(b.dataset.fclr); } }); }
+  var XTXT = { noowner: "Applicable, no owner", noev: "Implemented, no evidence", nomap: "Not linked to any framework switched on", unset: "Not assessed yet", no27: "No ISO 27001 link (AI-specific)", has27: "Shares an ISO 27001 control" };
   function bulkBar() {
     var n = Object.keys(SEL).length, b = $("#bulk"); if (!b) return;
     b.hidden = !n; $("#bulkN").textContent = n + " selected";
@@ -925,10 +969,10 @@
       '<input type="search" id="cQ" placeholder="Search number, name or owner" value="' + esc(cf.q) + '" aria-label="Search controls">' +
       '<select id="cG" aria-label="Filter by group"><option value="">All groups</option>' + groups.map(function (g) { return '<option' + (cf.group === g ? " selected" : "") + '>' + esc(g) + '</option>'; }).join("") + '</select>' +
       '<select id="cS" aria-label="Filter by status"><option value="">Any status</option>' + STATUS.map(function (s) { return '<option value="' + s.v + '"' + (cf.status === s.v ? " selected" : "") + '>' + s.t + '</option>'; }).join("") + '</select>' +
-      '<select id="cF" aria-label="Filter by mapped framework"><option value="">Mapped to any framework</option>' + onList().filter(function (f) { return f.id !== "iso27001"; }).map(function (f) { return '<option value="' + f.id + '"' + (cf.fw === f.id ? " selected" : "") + '>Mapped to ' + esc(f.short) + '</option>'; }).join("") + '</select>' +
-      '<select id="cX" aria-label="More filters"><option value="">No extra filter</option><option value="noowner"' + (cf.x === "noowner" ? " selected" : "") + '>Applicable, no owner</option><option value="noev"' + (cf.x === "noev" ? " selected" : "") + '>Implemented, no evidence</option></select>' +
+      '<select id="cF" aria-label="Add a framework filter"><option value="">' + (cf.fws.length ? "And also supports..." : "Supports framework...") + '</option>' + onList().filter(function (f) { return f.id !== "iso27001" && f.id !== "iso42001" && !AIFW[f.id] && cf.fws.indexOf(f.id) < 0; }).map(function (f) { return '<option value="' + f.id + '">' + esc(f.short) + '</option>'; }).join("") + '</select>' +
+      '<select id="cX" aria-label="More filters"><option value="">No extra filter</option>' + ["noowner", "noev", "nomap"].map(function (k) { return '<option value="' + k + '"' + (cf.x === k ? " selected" : "") + '>' + XTXT[k] + '</option>'; }).join("") + '</select>' +
       ownerSelect("cO") + '<button class="btn ghost" data-goto="questionnaire">Questionnaire</button>' +
-      '</div>' + ownDatalist() + '<div class="bulkbar" id="bulk" hidden><strong id="bulkN"></strong>' +
+      '</div><div class="fchips" id="cChips"></div>' + ownDatalist() + '<div class="bulkbar" id="bulk" hidden><strong id="bulkN"></strong>' +
       '<select id="bSt" aria-label="Set status"><option value="">Status: keep</option>' + STATUS.filter(function (s2) { return s2.v !== "na"; }).map(function (s2) { return '<option value="' + s2.v + '">' + s2.t + '</option>'; }).join("") + '</select>' +
       '<select id="bAp" aria-label="Set applicability"><option value="">Applicable: keep</option><option value="yes">Applicable</option><option value="no">Not applicable</option></select>' +
       '<input type="text" id="bOw" placeholder="Owner: keep" aria-label="Set owner">' +
@@ -954,10 +998,17 @@
       ids.forEach(function (id) { var c = ctl(id); if (st) c.status = st; if (ap) c.applicable = ap === "yes"; if (ow) c.owner = ow; if (ju) c.justification = ju; });
       save(); SEL = {}; toast(ids.length + " controls updated"); renderControls();
     });
-    ["cQ", "cG", "cS", "cF", "cX"].forEach(function (id) {
+    ["cQ", "cG", "cS", "cX"].forEach(function (id) {
       $("#" + id, el).addEventListener(id === "cQ" ? "input" : "change", function () {
-        cf.q = $("#cQ", el).value; cf.group = $("#cG", el).value; cf.status = $("#cS", el).value; cf.fw = $("#cF", el).value; cf.x = $("#cX", el).value; fillControls();
+        cf.q = $("#cQ", el).value; cf.group = $("#cG", el).value; cf.status = $("#cS", el).value; cf.x = $("#cX", el).value; fillControls();
       });
+    });
+    $("#cF", el).addEventListener("change", function () { if (this.value && cf.fws.indexOf(this.value) < 0) cf.fws.push(this.value); renderControls(); var f = $("#cF"); if (f) f.focus(); });
+    bindChips($("#cChips", el), function (k) {
+      if (k === "*") { cf = { q: "", group: "", status: "", fws: [], x: "" }; OWN = ""; }
+      else if (k.indexOf("fw:") === 0) cf.fws = cf.fws.filter(function (f) { return f !== k.slice(3); });
+      else if (k === "own") OWN = ""; else cf[k] = "";
+      renderControls();
     });
     bindOwner(el, "cO", fillControls);
     $("#cBody", el).addEventListener("change", function (e) {
@@ -981,7 +1032,8 @@
       var maps = D.map[c.id] || [];
       if (cf.group && c.group !== cf.group) return;
       if (cf.status && st !== cf.status) return;
-      if (cf.fw && !maps.some(function (r) { return REQ[r] && REQ[r].fw === cf.fw; })) return;
+      if (cf.fws.length && !cf.fws.every(function (f) { return vis(f) && maps.some(function (r) { return REQ[r] && REQ[r].fw === f; }); })) return;
+      if (cf.x === "nomap" && maps.some(function (r) { return REQ[r] && vis(REQ[r].fw); })) return;
       if (cf.x === "noowner" && (st === "na" || rec.owner)) return;
       if (cf.x === "noev" && (st !== "impl" || hasEv(c.id))) return;
       if (!ownerMatch(rec.owner)) return;
@@ -995,6 +1047,14 @@
       n++;
     });
     $("#cBody").innerHTML = rows || '<tr><td colspan="6" class="empty">No controls match the filters.</td></tr>';
+    var ch = [];
+    if (cf.q.trim()) ch.push({ t: 'Search: "' + cf.q.trim() + '"', k: "q" });
+    if (cf.group) ch.push({ t: cf.group, k: "group" });
+    if (cf.status) ch.push({ t: statusText(cf.status), k: "status" });
+    cf.fws.forEach(function (f) { if (FW[f]) ch.push({ t: "Supports " + FW[f].short, k: "fw:" + f }); });
+    if (cf.x) ch.push({ t: XTXT[cf.x] || cf.x, k: "x" });
+    if (OWN) ch.push({ t: OWN === "__none" ? "No owner" : "Owner: " + OWN, k: "own" });
+    var cc = $("#cChips"); if (cc) { cc.innerHTML = fchips(ch) + (ch.length ? '<span class="small muted fcount">' + n + ' shown</span>' : ""); cc.hidden = !ch.length; }
     bulkBar();
   }
 
@@ -1096,11 +1156,13 @@
       (app ? (app.known ? '<div class="fwnote small">Applicability comes from your <a href="#" data-goto="aisystems">AI systems register</a>: ' + Object.keys(app.by).length + ' of ' + items.length + ' articles apply to at least one active system; the others count as not applicable. This is indicative; set an article yourself to override it.</div>'
         : '<div class="fwnote small"><strong>Which articles apply to you?</strong> That depends on your role and the risk class of each AI system. Add your systems to the <a href="#" data-goto="aisystems">AI systems register</a> and this view keeps only the articles that apply. Until then all articles are shown.</div>') : "") +
       (pfr ? profCard(pfr) : (D.infoOnly || {})[activeFw] ? '<details class="card profcard"><summary><strong>Articles not assessed</strong></summary><p class="small muted">' + esc(D.infoOnly[activeFw]) + '</p></details>' : "") +
+      milesLine(activeFw) +
       '<div class="grid g4">' + stat(sum.covered, "Covered") + stat(sum.partial, "Partial") + stat(sum.gap, "Gap") + stat(sum.na, "Not applicable") + '</div>' +
       '<div class="toolbar" style-free><select id="fCov" aria-label="Filter by coverage"><option value="">All requirements</option>' +
       ["covered", "partial", "gap", "na"].map(function (v) { return '<option value="' + v + '"' + (ff.cov === v ? " selected" : "") + '>' + COVTXT[v] + '</option>'; }).join("") + '<option value="direct"' + (ff.cov === "direct" ? " selected" : "") + '>Needs a direct assessment</option>' +
       (sfAny(items.map(function (x) { return x.id; })) ? '<option value="sf"' + (ff.cov === "sf" ? " selected" : "") + '>Supervisory focus only (' + items.filter(function (x) { return sfOf(x.id).length; }).length + ')</option>' : "") + '</select>' + ownerSelect("fO") +
       '<button class="btn ghost" id="fExport">Export this gap report (CSV)</button><button class="btn ghost" id="fActs">Create actions for open gaps</button><button class="btn" id="fAssess">Gap assessment report</button></div>' +
+      (ff.cov || OWN ? '<div class="fchips" id="fChips">' + fchips([].concat(ff.cov ? [{ t: ff.cov === "direct" ? "Needs a direct assessment" : ff.cov === "sf" ? "Supervisory focus only" : COVTXT[ff.cov], k: "cov" }] : [], OWN ? [{ t: OWN === "__none" ? "No owner" : "Owner: " + OWN, k: "own" }] : [])) + '</div>' : "") +
       '<div class="tablewrap"><table><thead><tr><th>Ref.</th><th>Requirement</th><th>Coverage</th><th class="hide-sm">Owner</th><th class="hide-sm">Supported by ' + hub + '</th></tr></thead><tbody>';
     var last = "";
     items.forEach(function (it) {
@@ -1127,6 +1189,7 @@
     el.innerHTML = h.replace(/ style-free/g, "");
     $all(".fwtabs button", el).forEach(function (b) { b.addEventListener("click", function () { activeFw = b.dataset.fw; ff.cov = ""; renderFrameworks(); }); });
     $("#fCov", el).addEventListener("change", function () { ff.cov = this.value; renderFrameworks(); });
+    var fch = $("#fChips", el); if (fch) bindChips(fch, function (k) { if (k === "*" || k === "cov") ff.cov = ""; if (k === "*" || k === "own") OWN = ""; renderFrameworks(); });
     var fa = $("#fAll", el); if (fa) fa.addEventListener("change", function () { ff.all = this.checked; renderFrameworks(); });
     $all("select[data-prof]", el).forEach(function (sel) {
       sel.addEventListener("change", function () {
@@ -1524,8 +1587,8 @@
     download("iso42001-statement-of-applicability-" + stamp() + ".csv", csv(rows));
   }
   function exportEvidence() {
-    var rows = [["Evidence", "Location", "Owner", "Last reviewed", "Next review", "Supports"]];
-    S.evidence.forEach(function (e) { rows.push([e.title, e.location, e.owner, e.reviewed, evNext(e), e.items.map(function (x) { return ISO[x] ? label(ISO[x]) : REQ[x] ? FW[REQ[x].fw].short + " " + REQ[x].item.ref : x; }).join("; ")]); });
+    var rows = [["Evidence", "Location", "Owner", "Last reviewed", "Review cycle", "Next review", "Supports"]];
+    S.evidence.forEach(function (e) { rows.push([e.title, e.location, e.owner, e.reviewed, cadText(evCad(e)), evNext(e), e.items.map(function (x) { return ISO[x] ? label(ISO[x]) : REQ[x] ? FW[REQ[x].fw].short + " " + REQ[x].item.ref : x; }).join("; ")]); });
     download("evidence-register-" + stamp() + ".csv", csv(rows));
   }
   function exportActions() {
@@ -1729,7 +1792,7 @@
     n.wizardDone = !!st.wizardDone; n.chosen = !!st.chosen;
     n.certGoal = st.certGoal && typeof st.certGoal === "object" ? st.certGoal : {};
     n.reported = st.reported && typeof st.reported === "object" ? st.reported : {};
-    ["maturity", "signoff", "rounds", "roundDue"].forEach(function (k) { if (st[k] && typeof st[k] === "object") n[k] = st[k]; });
+    ["maturity", "signoff", "rounds", "roundDue", "miles"].forEach(function (k) { if (st[k] && typeof st[k] === "object") n[k] = st[k]; });
     if (st.signMig) n.signMig = 1;
     n.cat = st.cat;
     n.savedAt = new Date().toISOString().slice(0, 16).replace("T", " ");
@@ -1851,7 +1914,7 @@
   var evf = { q: "", due: "" };
   function renderEvidence() {
     var el = $("#view-evidence");
-    var h = '<div class="view-head"><div><h1>Evidence register</h1><p>Documents, records and links, each recorded once and shared with every control and requirement it supports, in all frameworks. Next review defaults to ' + S.settings.reviewMonths + ' months after the last review.</p></div>' +
+    var h = '<div class="view-head"><div><h1>Evidence register</h1><p>Documents, records and links, each recorded once and shared with every control and requirement it supports, in all frameworks. Next review follows the review cycle of each record (default every ' + S.settings.reviewMonths + ' months after the last review).</p></div>' +
       '<div class="toolbar"><button class="btn" id="evAdd">Add evidence</button></div></div>' +
       '<div class="toolbar"><input type="search" id="evQ" placeholder="Search title, location or owner" value="' + esc(evf.q) + '" aria-label="Search evidence">' +
       '<select id="evDue" aria-label="Filter by review"><option value="">Any review date</option><option value="overdue"' + (evf.due === "overdue" ? " selected" : "") + '>Review overdue</option><option value="soon"' + (evf.due === "soon" ? " selected" : "") + '>Review in the next 30 days</option></select></div>' +
@@ -1862,7 +1925,7 @@
       if (evf.due && dueState(evNext(e)) !== evf.due) return;
       rows++;
       h += '<tr class="click" tabindex="0" data-ev="' + esc(e.id) + '"><td>' + esc(e.title) + (e.location ? '<div class="small muted">' + esc(e.location) + '</div>' : "") + '</td>' +
-        '<td class="hide-sm">' + esc(e.owner || "") + '</td><td>' + duePill(evNext(e)) + '</td>' +
+        '<td class="hide-sm">' + esc(e.owner || "") + '</td><td>' + duePill(evNext(e)) + (e.reviewed || e.cad ? '<div class="small muted">' + cadText(evCad(e)) + '</div>' : "") + '</td>' +
         '<td class="hide-sm"><div class="chips">' + e.items.slice(0, 8).map(itemChip).join("") + (e.items.length > 8 ? '<span class="chip">+' + (e.items.length - 8) + '</span>' : "") + '</div></td></tr>';
     });
     if (!rows) h += '<tr><td colspan="4" class="empty">' + (S.evidence.length ? "No evidence matches the filters." : "No evidence yet. Add it here or from any control or requirement.") + '</td></tr>';
@@ -1883,7 +1946,9 @@
       '<div class="field"><label for="eL">Location or link</label><input type="text" id="eL" value="' + esc(e.location) + '" placeholder="e.g. SharePoint > ISMS > Policies"></div>' +
       '<div class="row2"><div class="field"><label for="eO">Owner</label><input type="text" id="eO" value="' + esc(e.owner) + '"></div>' +
       '<div class="field"><label for="eR">Last reviewed</label><input type="date" id="eR" value="' + esc(e.reviewed) + '"></div></div>' +
-      '<div class="field"><label for="eN">Next review (leave empty for ' + S.settings.reviewMonths + ' months after last review)</label><input type="date" id="eN" value="' + esc(e.nextReview) + '"></div>' +
+      '<div class="row2"><div class="field"><label for="eC">Review cycle</label><select id="eC"><option value="">Project default (' + cadText(S.settings.reviewMonths) + ')</option>' + CADS.map(function (m) { return '<option value="' + m + '"' + (Number(e.cad) === m ? " selected" : "") + '>' + cadText(m).charAt(0).toUpperCase() + cadText(m).slice(1) + '</option>'; }).join("") + '</select>' +
+      '<div class="small muted">For example quarterly access reviews or a yearly policy review.</div></div>' +
+      '<div class="field"><label for="eN">Next review (leave empty to follow the cycle)</label><input type="date" id="eN" value="' + esc(e.nextReview) + '"></div></div>' +
       '<div class="field"><label for="eI">Supports (ISO 27001 numbers or requirement ids, comma separated)</label><input type="text" id="eI" list="idlist" value="' + esc(e.items.join(", ")) + '" placeholder="A.5.19, DORA-28, CBC-37"><datalist id="idlist">' + idOptions() + '</datalist>' +
       '<div class="small muted">Linking it to one ISO control is enough to show it on every requirement that control supports.</div></div>' +
       '<div class="field"><label for="eNo">Notes</label><textarea id="eNo">' + esc(e.notes) + '</textarea></div>' +
@@ -1896,6 +1961,7 @@
         if (bad.length) { toast("Unknown: " + bad.join(", ")); return; }
         e.title = t; e.location = $("#eL", body).value.trim(); e.owner = $("#eO", body).value.trim();
         e.reviewed = $("#eR", body).value; e.nextReview = $("#eN", body).value; e.items = items; e.notes = $("#eNo", body).value.trim();
+        var cv = Number($("#eC", body).value); if (CADS.indexOf(cv) >= 0) e.cad = cv; else delete e.cad;
         if (!id) S.evidence.push(e);
         save(); toast("Evidence saved");
         if (back) back(); else { closePanel(); render(current); }
@@ -2509,6 +2575,10 @@
     });
     S.actions.forEach(function (a) { if (a.status !== "Done") push({ date: a.due, what: "Action", name: a.title, owner: a.owner, fws: a.link && !/^risk:/.test(a.link) ? fwsOf(a.link) : [], attr: 'data-act="' + esc(a.id) + '"' }); });
     S.risks.forEach(function (r) { if (r.status !== "Closed") push({ date: r.due, what: "Risk treatment", name: r.title, owner: r.owner, fws: [], attr: 'data-risk="' + esc(r.id) + '"' }); });
+    Object.keys(S.miles || {}).forEach(function (fw) {
+      if (!FW[fw] || !vis(fw)) return; var m = S.miles[fw];
+      milesOf(fw).forEach(function (x) { var o = m[x[0]]; if (o && o.d && !o.done) push({ date: o.d, what: "Milestone", name: FW[fw].short + ": " + x[1], owner: "", fws: [fw], attr: 'data-miles="' + esc(fw) + '"' }); });
+    });
     Object.keys(S.roundDue || {}).forEach(function (fw) { if (FW[fw] && vis(fw)) push({ date: S.roundDue[fw], what: "Assessment round", name: "Next " + FW[fw].short + " assessment round", owner: signOf(fw).prep, fws: [fw], attr: 'data-round="' + esc(fw) + '"' }); });
     return out.sort(function (a, b) { return a.date < b.date ? -1 : a.date > b.date ? 1 : 0; });
   }
@@ -2540,7 +2610,7 @@
     var h = '<div class="view-head"><div><h1>Due</h1><p>Everything that is overdue or due soon, in one list for all your frameworks: evidence and control reviews, requirement reviews and target dates, actions and risk treatment. "Counts for" shows which frameworks each item affects.</p></div>' +
       '<div class="toolbar"><label class="small" for="dueDays">Show</label><select id="dueDays">' + [30, 60, 90, 365].map(function (d) { return '<option value="' + d + '"' + (dueView.days === d ? " selected" : "") + '>Overdue and next ' + (d === 365 ? "12 months" : d + " days") + '</option>'; }).join("") + '</select>' +
       '<button class="btn ghost" id="dueIcs"' + (list.length ? "" : " disabled") + '>Add to my calendar (.ics)</button></div></div>';
-    h += '<p class="small"><strong>' + list.length + '</strong> item' + (list.length === 1 ? "" : "s") + (late ? ', <strong>' + late + ' overdue</strong>' : "") + '. Review dates come from the date last reviewed plus the review cycle (every ' + S.settings.reviewMonths + ' months), unless you set a next review date. The calendar file holds one all-day event per item with a reminder a week before; import it into Outlook, Google Calendar or Apple Calendar. Nothing is sent anywhere.</p>';
+    h += '<p class="small"><strong>' + list.length + '</strong> item' + (list.length === 1 ? "" : "s") + (late ? ', <strong>' + late + ' overdue</strong>' : "") + '. Review dates come from the date last reviewed plus the review cycle (every ' + S.settings.reviewMonths + ' months, or the cycle set on each evidence record), unless you set a next review date. Milestones you plan per framework appear here too. The calendar file holds one all-day event per item with a reminder a week before; import it into Outlook, Google Calendar or Apple Calendar. Nothing is sent anywhere.</p>';
     if (!list.length) h += '<div class="card"><p class="small muted">Nothing is overdue or due in this period. Dates appear here once you record when evidence, controls or requirements were last reviewed, and give actions and risks a due date.</p></div>';
     else h += '<div class="tablewrap"><table class="duetbl"><thead><tr><th>Date</th><th>Item</th><th class="hide-sm">Owner</th><th>Counts for</th></tr></thead><tbody>' + list.map(function (x) {
       return '<tr><td>' + duePill(x.date) + '</td><td><span class="small muted">' + esc(x.what) + '</span><br><button class="linkish" ' + x.attr + '>' + esc(x.name) + '</button></td><td class="hide-sm small">' + esc(x.owner || "") + '</td>' +
@@ -2644,7 +2714,11 @@
         '<li><strong>Typical evidence:</strong> each ISO 27001 control shows examples of evidence auditors usually ask for, in our own words, as a tick list. Tick what you have actually seen; the Controls table shows how many you have ticked. The ticks are a working aid: they do not change the status.</li>' +
         '<li><strong>Biggest wins</strong> on the Dashboard ranks the open ISO 27001 controls (or ISO 42001 items) by the open framework requirements that depend on them. It follows the links in the tool, not your risks, so use it to plan, not to set priorities on its own.</li>' +
         '<li><strong>Before you switch on a framework</strong>, <em>Choose standards</em> shows how many of its requirements are linked to the anchor standard, how many you assess on their own, and how what you already recorded would carry over (indicative).</li>' +
-        '<li><strong>Owner filter:</strong> Controls, Frameworks and Actions can show only the items of one owner, so each person sees their own work.</li></ul>'],
+        '<li><strong>Owner filter:</strong> Controls, Frameworks and Actions can show only the items of one owner, so each person sees their own work.</li>' +
+        '<li><strong>Filters</strong> you set show as chips above the table; click one to remove it, or <em>Clear all</em>. In Controls you can add several frameworks: the list keeps the controls that support all of them. <em>Not linked to any framework switched on</em> shows controls that count for ISO 27001 only; in AI governance, <em>No ISO 27001 link</em> shows the AI-specific ISO 42001 items.</li>' +
+        '<li><strong>Needs attention</strong> on the Dashboard counts what is overdue or due in 30 days, and the controls with no status, no owner or no evidence. Click a count to open the matching list.</li>' +
+        '<li><strong>Milestones:</strong> plan your own dates per standard or framework (gap assessment, remediation, internal audit, management review, Stage 1 and 2 for ISO; review, sign-off and your own target date for laws). The Dashboard shows them as a timeline, the Framework view shows the next one, and Due lists them. The tool adds no regulatory deadline.</li>' +
+        '<li><strong>Review cycle per evidence:</strong> set monthly, quarterly, yearly or other cycles on each evidence record; the next review follows it.</li></ul>'],
       ["quest", "Questionnaires", '<p>Each category has a questionnaire for its anchor standard, and each framework has its own (DORA, DORA RTS, NIS2, NIS2 IR, GDPR, CBC, EU AI Act). Pick one with the tabs at the top of the Questionnaire page. The EU AI Act questionnaire shows only what applies to your AI systems, based on the register.</p><ul>' +
         '<li><strong>Anchor questionnaires.</strong> ' + D.questions.length + ' questions, one per ISO 27001 clause and Annex A control; ' + D.aiQuestions.length + ' questions, one per ISO 42001 item (clauses 4 to 10 and Annex A controls). Each answer belongs to one item only, so the picture stays clear. Questions are grouped by topic; open one group at a time, show only unanswered questions, or mark the unanswered controls of a group Not applicable with one reason (clauses 4 to 10 always apply, so they are left out). Applying them sets the anchor standard, and the frameworks of the category follow from it.</li>' +
         '<li><strong>Framework questionnaires</strong> ask about the requirements of one framework and set those requirements directly. Every framework questionnaire has one question per requirement (an article, or for CBC a paragraph or sub-paragraph), so each answer belongs to one requirement; DORA Art. 6 and 28 are long, so they have several questions and the article takes the lowest answer. After applying, you can choose which ISO controls behind them to update too; nothing changes there without your confirmation, because one requirement often covers only part of a control.</li>' +
@@ -2689,7 +2763,7 @@
         '<li>Record each document or record once (Evidence) and link it to controls or requirements. It then shows on every linked item, and on the requirements of other frameworks that share the same ISO controls.</li>' +
         '<li>Attach evidence straight from any control or requirement.</li>' +
         '<li>Next review defaults to the review cycle after the last review (12 months unless changed under Organisation and scope). Controls use their last review date the same way. The Dashboard lists what is overdue or due within 30 days.</li>' +
-        '<li><strong>Due</strong> (under Manage) shows everything overdue or due soon in one list for all frameworks: evidence and control reviews, requirement reviews and target dates, actions and risk treatment, each with the frameworks it counts for. <em>Add to my calendar</em> downloads an .ics file with a reminder a week before each date.</li>' +
+        '<li><strong>Due</strong> (under Manage) shows everything overdue or due soon in one list for all frameworks: evidence and control reviews, requirement reviews and target dates, actions and risk treatment, milestones you planned, each with the frameworks it counts for. <em>Add to my calendar</em> downloads an .ics file with a reminder a week before each date.</li>' +
         '<li><strong>History.</strong> Every change of a control\'s status or of your assessment of a requirement is kept with its date and shown in the item\'s panel (last 50 changes per item).</li></ul>'],
       ["actions", "Actions", '<ul><li>Add actions with an owner and due date from any control or requirement, from the Actions tab, or in bulk for the open gaps of a framework.</li>' +
         '<li>Overdue actions are highlighted on the Dashboard and counted in the board report.</li></ul>'],
@@ -4214,7 +4288,97 @@
     }).join("") + '</ul>' + (ns.length > 6 ? '<p class="small muted">' + (ns.length - 6) + ' more once these are done.</p>' : "") + '</div>';
   }
 
+  /* ---------- Milestones (1.26): your own plan per framework; the tool sets no regulatory deadline ---------- */
+  /* A function, not a variable: normalize() needs it before this part of the file has run. */
+  function milesOf(fw) {
+    return fw === "iso27001" || fw === "iso42001" ? [["gap", "Gap assessment complete"], ["fix", "Remediation complete"], ["ia", "Internal audit"], ["mr", "Management review"], ["s1", "Stage 1 audit"], ["s2", "Stage 2 audit"]]
+      : [["gap", "Gap assessment complete"], ["fix", "Remediation complete"], ["rev", "Independent review or internal audit"], ["mb", "Management sign-off"], ["tgt", "Own target date"]];
+  }
+  function milesSet(fw) { return (S.miles || {})[fw] || {}; }
+  function milesAny(fw) { var m = milesSet(fw); return Object.keys(m).some(function (k) { return m[k].d; }); }
+  function milesNext(fw) {
+    var m = milesSet(fw), L = milesOf(fw).filter(function (x) { return m[x[0]] && m[x[0]].d && !m[x[0]].done; });
+    L.sort(function (a, b) { return m[a[0]].d < m[b[0]].d ? -1 : 1; });
+    return L.length ? { k: L[0][0], t: L[0][1], d: m[L[0][0]].d } : null;
+  }
+  function daysTo(d) { return Math.round((new Date(d + "T00:00:00Z") - new Date(today() + "T00:00:00Z")) / 86400000); }
+  function inWords(d) { var n = daysTo(d); return n === 0 ? "today" : n > 0 ? "in " + n + " day" + (n === 1 ? "" : "s") : -n + " day" + (n === -1 ? "" : "s") + " late"; }
+  function milesStrip(fw) {
+    var m = milesSet(fw), nx = milesNext(fw);
+    return '<ol class="mstrip">' + milesOf(fw).map(function (x) {
+      var o = m[x[0]] || {}, cls = o.done ? "done" : o.d && o.d < today() ? "late" : nx && nx.k === x[0] ? "next" : o.d ? "plan" : "none";
+      return '<li class="ms-' + cls + '"><span class="dot" aria-hidden="true"></span><span class="mt">' + esc(x[1]) + '</span><span class="md">' + (o.done ? "Done" + (o.d ? ", " + esc(o.d) : "") : o.d ? esc(o.d) : "Not planned") + '</span></li>';
+    }).join("") + '</ol>';
+  }
+  function milesLine(fw) {
+    var nx = milesNext(fw);
+    if (!milesAny(fw)) return '<p class="small milesline">No milestones planned. <button class="linkish" data-miles="' + esc(fw) + '">Plan milestones</button></p>';
+    return '<p class="small milesline">' + (nx ? 'Next milestone: <strong>' + esc(nx.t) + '</strong>, ' + esc(nx.d) + ' <span class="pill ' + (daysTo(nx.d) < 0 ? "s-none" : daysTo(nx.d) <= 30 ? "s-prog" : "s-na") + '">' + inWords(nx.d) + '</span>' : "All planned milestones are done.") +
+      ' <button class="linkish" data-miles="' + esc(fw) + '">Edit milestones</button></p>';
+  }
+  function milesCard(cat) {
+    var fws = catFws(cat, true);
+    return '<div class="card milescard"><h2>Milestones</h2><p class="small">Your own plan for each standard and framework. Dates are what you set: the tool adds no regulatory deadline. Open milestones also appear under <a href="#" data-goto="due">Due</a>.</p>' +
+      fws.filter(function (f) { return milesAny(f.id); }).map(function (f) { return '<div class="msfw"><h3 class="small">' + esc(f.short) + '</h3>' + milesStrip(f.id) + milesLine(f.id) + '</div>'; }).join("") +
+      (fws.some(function (f) { return !milesAny(f.id); }) ? '<p class="small msplan">' + (fws.some(function (f) { return milesAny(f.id); }) ? "Plan another: " : "Plan milestones for: ") +
+        fws.filter(function (f) { return !milesAny(f.id); }).map(function (f) { return '<button class="chip fw-' + f.id + '" data-miles="' + f.id + '">' + esc(f.short) + '</button>'; }).join(" ") + '</p>' : "") + '</div>';
+  }
+  function openMiles(fw) {
+    if (!FW[fw]) return;
+    var m = milesSet(fw);
+    var h = '<p class="small">Set the dates you plan for ' + esc(FW[fw].short) + '. Leave a date empty to skip a step. Tick a step when it is done. ' +
+      (fw === "iso27001" || fw === "iso42001" ? "Certification bodies usually expect at least one internal audit and one management review before Stage 2; ask yours." : "Regulatory deadlines come from the law and your supervisor; enter them yourself as your own target date.") + '</p>' +
+      '<div class="tablewrap"><table class="mstbl"><thead><tr><th>Step</th><th>Date</th><th>Done</th></tr></thead><tbody>' + milesOf(fw).map(function (x) {
+        var o = m[x[0]] || {};
+        return '<tr><td>' + esc(x[1]) + '</td><td><input type="date" data-md="' + x[0] + '" value="' + esc(o.d || "") + '" aria-label="Date: ' + esc(x[1]) + '"></td><td><input type="checkbox" data-mdone="' + x[0] + '"' + (o.done ? " checked" : "") + ' aria-label="Done: ' + esc(x[1]) + '"></td></tr>';
+      }).join("") + '</tbody></table></div><div class="toolbar"><button class="btn" id="msSave">Save</button></div>';
+    openPanel("Milestones: " + FW[fw].short, h, function (body) {
+      $("#msSave", body).addEventListener("click", function () {
+        var n = {};
+        milesOf(fw).forEach(function (x) {
+          var d = $('[data-md="' + x[0] + '"]', body).value, dn = $('[data-mdone="' + x[0] + '"]', body).checked, o = {};
+          if (/^\d{4}-\d{2}-\d{2}$/.test(d)) o.d = d; if (dn) o.done = true;
+          if (Object.keys(o).length) n[x[0]] = o;
+        });
+        S.miles = S.miles || {}; if (Object.keys(n).length) S.miles[fw] = n; else delete S.miles[fw];
+        save(); closePanel(); render(current); toast("Milestones saved");
+      });
+    });
+  }
+
   /* ---------- Biggest wins (1.25): open anchor items ranked by the open requirements that depend on them (indicative) ---------- */
+  /* ---------- Needs attention (1.26): counts that open the matching filtered list ---------- */
+  function attnCounts(cat) {
+    var all = dueItems(30), late = all.filter(function (x) { return x.date < today(); }).length, c = { late: late, soon: all.length - late, noowner: 0, noev: 0, unset: 0 };
+    if (cat === "ai") D.requirements.iso42001.forEach(function (it) {
+      var cv = reqCoverage(it.id), o = S.reqs[it.id] || {};
+      if (cv.v !== "na" && !o.owner) c.noowner++;
+      if (cv.v === "covered" && !evShared(it.id).length) c.noev++;
+      if (!cv.manual) c.unset++;
+    });
+    else D.iso27001.forEach(function (x) {
+      var st = ctlStatus(x.id), r = S.controls[x.id] || {};
+      if (st !== "na" && !r.owner) c.noowner++;
+      if (st === "impl" && !hasEv(x.id)) c.noev++;
+      if (st === "none") c.unset++;
+    });
+    return c;
+  }
+  function attnCard(cat) {
+    var c = attnCounts(cat), ai = cat === "ai", what = ai ? "ISO 42001 items" : "ISO 27001 controls";
+    var T = [["late", "Overdue", "reviews, actions, target dates and milestones"], ["soon", "Due in 30 days", "across all frameworks"],
+      ["unset", "Not assessed", what + " with no status yet"], ["noowner", "No owner", "applicable " + what], ["noev", "No evidence", (ai ? "implemented ISO 42001 items" : "implemented ISO 27001 controls") + " with no evidence recorded"]];
+    var open = T.filter(function (x) { return c[x[0]]; }).length;
+    return '<div class="card attn"><h2>Needs attention</h2>' + (open ? '<div class="attngrid">' + T.map(function (x) {
+      return '<button class="attnbtn' + (c[x[0]] ? (x[0] === "late" ? " bad" : "") : " zero") + '" data-attn="' + x[0] + '"' + (c[x[0]] ? "" : " disabled") + '><span class="num">' + c[x[0]] + '</span><span class="lbl"><strong>' + x[1] + '</strong> ' + esc(x[2]) + '</span></button>';
+    }).join("") + '</div>' : '<p class="small muted">Nothing needs attention: no item is overdue or due soon, and every ' + (ai ? "ISO 42001 item" : "ISO 27001 control") + ' has a status, an owner and evidence.</p>') + '</div>';
+  }
+  function goAttn(k, cat) {
+    if (k === "late" || k === "soon") { dueView.days = 30; go("due"); return; }
+    if (cat === "ai") { acf.q = ""; acf.group = ""; acf.status = ""; acf.fws = []; acf.x = k; }
+    else { cf.q = ""; cf.group = ""; cf.fws = []; cf.status = k === "unset" ? "none" : ""; cf.x = k === "unset" ? "" : k; }
+    OWN = ""; go("controls");
+  }
   function winsList(cat) {
     if (!catOn(cat)) return [];
     var ai = cat === "ai", W = {};
@@ -4557,7 +4721,7 @@
     onList().forEach(function (f) { var sgx = signOf(f.id); so.push([f.short, sgx.prep, sgx.prepDate, sgx.rev, sgx.revDate, sgx.status, signWarn(f.id).join(" ")]); matRows(f.id, assessData(f.id).groups).forEach(function (r) { mt.push([f.short].concat(r)); }); });
     sheets.push({ name: "Sign-off", rows: so, widths: [16, 24, 12, 24, 12, 10, 60] });
     if (mt.length > 1) sheets.push({ name: "Maturity", rows: mt.concat([[""], ["Indicative scale 0 to 5, set by the assessor: " + MAT.map(function (m) { return m[1]; }).join("; ")]]), widths: [16, 34, 10, 18, 18, 6] });
-    sheets.push({ name: "Evidence", rows: rowsOf(exportEvidence), widths: [40, 34, 18, 13, 13, 40] });
+    sheets.push({ name: "Evidence", rows: rowsOf(exportEvidence), widths: [40, 34, 18, 13, 16, 13, 40] });
     var savedSel = JSON.stringify(qsel), savedCat = S.cat, doneSets = {};
     try {
       catList().forEach(function (c) {
@@ -4598,6 +4762,7 @@
     var sy = t.closest("[data-sys]"); if (sy) { openSystem(sy.dataset.sys); return; }
     var ev = t.closest("[data-ev]"); if (ev) { openEvidence(ev.dataset.ev); return; }
     var ac = t.closest("[data-act]"); if (ac) { openAction(ac.dataset.act); return; }
+    var ms = t.closest("[data-miles]"); if (ms) { e.preventDefault(); openMiles(ms.dataset.miles); return; }
     var rdu = t.closest("[data-round]"); if (rdu && FW[rdu.dataset.round]) { assessFw = rdu.dataset.round; go("assessment"); return; }
   });
   document.addEventListener("keydown", function (e) {

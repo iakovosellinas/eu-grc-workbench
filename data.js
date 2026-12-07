@@ -30,11 +30,17 @@
  */
 
 window.GRC_DATA = {
-  version: "1.25.0",
+  version: "1.26.0",
   updated: "2026-12-07",
 
   /* Newest first. Shown to returning users when the reference data changes. */
   changelog: [
+    { version: "1.26.0", date: "2026-12-07", items: [
+      "Needs attention on the Dashboard: overdue, due in 30 days, and controls with no status, no owner or no evidence. Each count opens the matching list.",
+      "Milestones per standard and framework, set by you (gap assessment, remediation, internal audit, management review, Stage 1 and 2; or review, sign-off and your own target date). Shown as a timeline on the Dashboard, as the next milestone in the Framework view, and in Due. No regulatory deadline is added by the tool.",
+      "Filters show as chips you can remove one by one or all at once. Controls can be filtered by several frameworks at the same time, by controls linked to no framework that is switched on, and in AI governance by ISO 42001 items with or without an ISO 27001 link.",
+      "Each evidence record can have its own review cycle (monthly, quarterly, yearly and more). The evidence export has a Review cycle column."
+    ] },
     { version: "1.25.0", date: "2026-12-07", items: [
       "Biggest wins on the Dashboard: open ISO 27001 controls (or ISO 42001 items in AI governance) ranked by the open framework requirements that depend on them, with how many each would complete. Indicative.",
       "Choose standards shows, for each framework, how many requirements are linked to ISO 27001 or ISO 42001, how many you assess on their own, and how the status you already recorded would carry over (indicative).",
