@@ -494,7 +494,8 @@ fieldset.evchk .check input { margin-top: .2rem; }
 .attnbtn .lbl strong { display: block; color: var(--ink); font-size: .88rem; }
 .attnbtn.bad { border-left-color: var(--bad); }
 .attnbtn.bad .num { color: var(--bad); }
-.attnbtn.zero { opacity: .55; cursor: default; border-left-color: var(--line); }
+.attnbtn.zero { cursor: default; border-left-color: var(--line); background: var(--paper); }
+.attnbtn.zero .num, .attnbtn.zero .lbl strong { color: var(--muted); }
 .attnbtn.zero:hover { background: #fff; }
 .msfw + .msfw { border-top: 1px dashed var(--line); margin-top: .5rem; padding-top: .4rem; }
 .msfw h3 { margin: .2rem 0 .3rem; color: var(--navy); }

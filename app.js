@@ -88,6 +88,7 @@
     });
     if (!st.settings || typeof st.settings !== "object") st.settings = {};
     if (!(Number(st.settings.reviewMonths) > 0)) st.settings.reviewMonths = 12;
+    Object.keys(st.controls).forEach(function (k) { var c = st.controls[k]; if (c && typeof c === "object" && c.evChk != null) { if (Array.isArray(c.evChk)) c.evChk = c.evChk.filter(function (x) { return typeof x === "string"; }).slice(0, 20); else delete c.evChk; } });
     st.evidence.forEach(function (e) { if (!Array.isArray(e.items)) e.items = []; if (e.cad != null && [1, 3, 6, 12, 24, 36].indexOf(Number(e.cad)) < 0) delete e.cad; else if (e.cad != null) e.cad = Number(e.cad); });
     if (!st.enabled || typeof st.enabled !== "object") st.enabled = allOn();
     D.frameworks.forEach(function (f) { if (typeof st.enabled[f.id] !== "boolean") st.enabled[f.id] = true; });
@@ -861,6 +862,7 @@
     if (Object.keys(o).some(function (k) { return o[k] !== "" && o[k] != null; })) S.reqs[id] = o; else delete S.reqs[id];
   }
   function renderControlsAI() {
+    acf.fws = (acf.fws || []).filter(function (f) { return vis(f) && AIFW[f]; });
     var el = $("#view-controls"), items = D.requirements.iso42001, groups = [];
     items.forEach(function (c) { if (groups.indexOf(c.group) < 0) groups.push(c.group); });
     var h = '<div class="view-head"><div><h1>ISO/IEC 42001:2023 controls</h1>' +
@@ -871,7 +873,7 @@
       '<select id="aG" aria-label="Filter by group"><option value="">All groups</option>' + groups.map(function (g) { return '<option' + (acf.group === g ? " selected" : "") + '>' + esc(g) + '</option>'; }).join("") + '</select>' +
       '<select id="aS" aria-label="Filter by status"><option value="">Any status</option>' + ["covered", "partial", "gap", "na"].map(function (v) { return '<option value="' + v + '"' + (acf.status === v ? " selected" : "") + '>' + covWord("iso42001", v) + '</option>'; }).join("") + '</select>' +
       '<select id="aF" aria-label="Add a framework filter"><option value="">' + (acf.fws.length ? "And also supports..." : "Supports framework...") + '</option>' + onList().filter(function (f) { return AIFW[f.id] && acf.fws.indexOf(f.id) < 0; }).map(function (f) { return '<option value="' + f.id + '">' + esc(f.short) + '</option>'; }).join("") + '</select>' +
-      '<select id="aX" aria-label="More filters"><option value="">No extra filter</option>' + ["noowner", "unset", "noev"].concat(catOn("sec") ? ["no27", "has27"] : []).map(function (k) { return '<option value="' + k + '"' + (acf.x === k ? " selected" : "") + '>' + (k === "noev" ? "Implemented, no evidence" : XTXT[k]) + '</option>'; }).join("") + '</select>' +
+      '<select id="aX" aria-label="More filters"><option value="">No extra filter</option>' + ["noowner", "unset", "noev"].concat(acf.x === "direct" ? ["direct"] : []).map(function (k) { return '<option value="' + k + '"' + (acf.x === k ? " selected" : "") + '>' + (k === "noev" ? "Implemented, no evidence" : XTXT[k]) + '</option>'; }).join("") + '</select>' +
       ownerSelect("aO") + '</div><div class="fchips" id="aChips"></div>' + ownDatalist() +
       '<div class="tablewrap"><table><thead><tr><th>Control</th><th>Name</th><th>Status</th><th class="hide-sm">Owner</th></tr></thead><tbody id="aBody"></tbody></table></div>';
     el.innerHTML = h;
@@ -916,8 +918,6 @@
       if (acf.x === "direct" && !(!cv.manual && secOn && sup.length)) return;
       if (acf.x === "unset" && cv.manual) return;
       if (acf.x === "noev" && (cv.v !== "covered" || evShared(it.id).length)) return;
-      if (acf.x === "no27" && (REV[it.id] || []).length) return;
-      if (acf.x === "has27" && !(REV[it.id] || []).length) return;
       if (acf.fws.length && !acf.fws.every(function (f) { return vis(f) && ((D.map42 || {})[it.id] || []).some(function (r) { return REQ[r] && REQ[r].fw === f; }); })) return;
       if (!ownerMatch(o.owner)) return;
       if (q && ((it.ref || "") + " " + it.name + " " + (it.desc || "") + " " + (o.owner || "")).toLowerCase().indexOf(q) < 0) return;
@@ -953,13 +953,14 @@
       (list.length > 1 ? '<button class="linkish small" data-fclr="*">Clear all</button>' : "");
   }
   function bindChips(box, clear) { box.addEventListener("click", function (e) { var b = e.target.closest("[data-fclr]"); if (b) { e.stopPropagation(); clear(b.dataset.fclr); } }); }
-  var XTXT = { noowner: "Applicable, no owner", noev: "Implemented, no evidence", nomap: "Not linked to any framework switched on", unset: "Not assessed yet", no27: "No ISO 27001 link (AI-specific)", has27: "Shares an ISO 27001 control" };
+  var XTXT = { noowner: "Applicable, no owner", noev: "Implemented, no evidence", nomap: "Not linked to any framework switched on", unset: "Not assessed yet", direct: "Needs a direct assessment" };
   function bulkBar() {
     var n = Object.keys(SEL).length, b = $("#bulk"); if (!b) return;
     b.hidden = !n; $("#bulkN").textContent = n + " selected";
   }
   function renderControls() {
     if (curCat() === "ai") { renderControlsAI(); return; }
+    cf.fws = (cf.fws || []).filter(function (f) { return vis(f) && !AIFW[f]; });
     var el = $("#view-controls");
     var groups = [];
     D.iso27001.forEach(function (c) { if (groups.indexOf(c.group) < 0) groups.push(c.group); });
@@ -2715,7 +2716,7 @@
         '<li><strong>Biggest wins</strong> on the Dashboard ranks the open ISO 27001 controls (or ISO 42001 items) by the open framework requirements that depend on them. It follows the links in the tool, not your risks, so use it to plan, not to set priorities on its own.</li>' +
         '<li><strong>Before you switch on a framework</strong>, <em>Choose standards</em> shows how many of its requirements are linked to the anchor standard, how many you assess on their own, and how what you already recorded would carry over (indicative).</li>' +
         '<li><strong>Owner filter:</strong> Controls, Frameworks and Actions can show only the items of one owner, so each person sees their own work.</li>' +
-        '<li><strong>Filters</strong> you set show as chips above the table; click one to remove it, or <em>Clear all</em>. In Controls you can add several frameworks: the list keeps the controls that support all of them. <em>Not linked to any framework switched on</em> shows controls that count for ISO 27001 only; in AI governance, <em>No ISO 27001 link</em> shows the AI-specific ISO 42001 items.</li>' +
+        '<li><strong>Filters</strong> you set show as chips above the table; click one to remove it, or <em>Clear all</em>. In Controls you can add several frameworks: the list keeps the controls that support all of them. <em>Not linked to any framework switched on</em> shows controls that count for ISO 27001 only.</li>' +
         '<li><strong>Needs attention</strong> on the Dashboard counts what is overdue or due in 30 days, and the controls with no status, no owner or no evidence. Click a count to open the matching list.</li>' +
         '<li><strong>Milestones:</strong> plan your own dates per standard or framework (gap assessment, remediation, internal audit, management review, Stage 1 and 2 for ISO; review, sign-off and your own target date for laws). The Dashboard shows them as a timeline, the Framework view shows the next one, and Due lists them. The tool adds no regulatory deadline.</li>' +
         '<li><strong>Review cycle per evidence:</strong> set monthly, quarterly, yearly or other cycles on each evidence record; the next review follows it.</li></ul>'],
@@ -4119,12 +4120,12 @@
     var p = k.split(":");
     if (p[0] === "quest") { if (p[1]) qsel[curCat()] = p[1]; go("questionnaire"); }
     else if (p[0] === "ai-reg") go("aisystems");
-    else if (p[0] === "ai-gap") { acf = { q: "", group: "", status: "gap", x: "" }; go("controls"); }
-    else if (p[0] === "ai-direct") { acf = { q: "", group: "", status: "", x: "direct" }; go("controls"); }
-    else if (p[0] === "ai-noowner") { acf = { q: "", group: "", status: "", x: "noowner" }; go("controls"); }
-    else if (p[0] === "c-none") { cf = { q: "", group: "", status: "none", fw: "", x: "" }; go("controls"); }
-    else if (p[0] === "c-noowner") { cf = { q: "", group: "", status: "", fw: "", x: "noowner" }; go("controls"); }
-    else if (p[0] === "c-noev") { cf = { q: "", group: "", status: "", fw: "", x: "noev" }; go("controls"); }
+    else if (p[0] === "ai-gap") { acf = { q: "", group: "", status: "gap", fws: [], x: "" }; go("controls"); }
+    else if (p[0] === "ai-direct") { acf = { q: "", group: "", status: "", fws: [], x: "direct" }; go("controls"); }
+    else if (p[0] === "ai-noowner") { acf = { q: "", group: "", status: "", fws: [], x: "noowner" }; go("controls"); }
+    else if (p[0] === "c-none") { cf = { q: "", group: "", status: "none", fws: [], x: "" }; go("controls"); }
+    else if (p[0] === "c-noowner") { cf = { q: "", group: "", status: "", fws: [], x: "noowner" }; go("controls"); }
+    else if (p[0] === "c-noev") { cf = { q: "", group: "", status: "", fws: [], x: "noev" }; go("controls"); }
     else if (p[0] === "f-direct") { activeFw = p[1]; ff.cov = "direct"; go("frameworks"); }
     else if (p[0] === "f-prof") { activeFw = p[1]; ff.cov = ""; go("frameworks"); }
     else if (p[0] === "f-gap") { activeFw = p[1]; ff.cov = "gap"; go("frameworks"); }

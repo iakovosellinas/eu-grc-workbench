@@ -38,7 +38,7 @@ window.GRC_DATA = {
     { version: "1.26.0", date: "2026-12-07", items: [
       "Needs attention on the Dashboard: overdue, due in 30 days, and controls with no status, no owner or no evidence. Each count opens the matching list.",
       "Milestones per standard and framework, set by you (gap assessment, remediation, internal audit, management review, Stage 1 and 2; or review, sign-off and your own target date). Shown as a timeline on the Dashboard, as the next milestone in the Framework view, and in Due. No regulatory deadline is added by the tool.",
-      "Filters show as chips you can remove one by one or all at once. Controls can be filtered by several frameworks at the same time, by controls linked to no framework that is switched on, and in AI governance by ISO 42001 items with or without an ISO 27001 link.",
+      "Filters show as chips you can remove one by one or all at once. Controls can be filtered by several frameworks at the same time and by controls linked to no framework that is switched on.",
       "Each evidence record can have its own review cycle (monthly, quarterly, yearly and more). The evidence export has a Review cycle column."
     ] },
     { version: "1.25.0", date: "2026-12-07", items: [
