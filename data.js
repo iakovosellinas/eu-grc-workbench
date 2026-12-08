@@ -30,11 +30,14 @@
  */
 
 window.GRC_DATA = {
-  version: "1.28.0",
+  version: "1.29.0",
   updated: "2026-12-07",
 
   /* Newest first. Shown to returning users when the reference data changes. */
   changelog: [
+    { version: "1.29.0", date: "2026-12-08", items: [
+      "ISO 42001 clause 6.2 (AI objectives and planning to achieve them) is now its own item, with a question in the ISO 42001 questionnaire, a line in the certification readiness check and in the documents each framework expects. Indicative link to NIST AI RMF MAP 1.3."
+    ] },
     { version: "1.28.0", date: "2026-12-07", items: [
       "Control health: each implemented ISO 27001 control shows Healthy, At risk or Critical, from its evidence, owner, reviews and overdue actions, with the reasons in the control panel. Controls can be filtered by health.",
       "Framework view: mark several requirements as not applicable at once, with one rationale kept in each requirement's notes.",
@@ -704,6 +707,7 @@ window.GRC_DATA = {
       { id: "42-6.1.2", desc: "A repeatable way to find and rate risks from AI systems.", ref: "6.1.2", group: "Clauses", name: "AI risk assessment", type: "clause" },
       { id: "42-6.1.3", desc: "Decide how AI risks are handled and record controls in the SoA.", ref: "6.1.3", group: "Clauses", name: "AI risk treatment (with statement of applicability)", type: "clause" },
       { id: "42-6.1.4", desc: "Assess how AI systems may affect people and society.", ref: "6.1.4", group: "Clauses", name: "AI system impact assessment", type: "clause" },
+      { id: "42-6.2", desc: "Measurable AI objectives with owners, resources, deadlines and a way to check results.", ref: "6.2", group: "Clauses", name: "AI objectives and planning to achieve them", type: "clause" },
       { id: "42-7", desc: "Resources, skills, awareness, communication and documents for the AI programme.", ref: "Cl. 7", group: "Clauses", name: "Support (resources, competence, awareness, communication, documentation)", type: "clause" },
       { id: "42-8", desc: "Run AI risk assessments, treatments and impact assessments as planned.", ref: "Cl. 8", group: "Clauses", name: "Operation (planning, risk assessment, risk treatment, impact assessment)", type: "clause" },
       { id: "42-9", desc: "Monitor, audit and review how the AI programme performs.", ref: "Cl. 9", group: "Clauses", name: "Performance evaluation", type: "clause" },
@@ -1012,6 +1016,7 @@ window.GRC_DATA = {
     "42-4": ["AIA-17", "RMF-GV-1.1", "RMF-MP-1.1", "RMF-MP-1.3", "RMF-MP-3.3"],
     "42-5": ["AIA-17", "RMF-GV-2.1", "RMF-GV-2.3"],
     "42-8": ["AIA-17", "RMF-GV-1.4", "RMF-GV-1.5", "RMF-MS-3.1"],
+    "42-6.2": ["RMF-MP-1.3"],
     "42-9": ["AIA-17", "AIA-72", "RMF-GV-1.5", "RMF-MS-1.1", "RMF-MS-1.2", "RMF-MS-1.3", "RMF-MS-2.13", "RMF-MS-4.3"],
     "42-10": ["AIA-17", "AIA-20", "RMF-MS-4.3", "RMF-MG-2.3", "RMF-MG-4.2"],
     "A.10.2": ["AIA-25"],
@@ -1039,6 +1044,7 @@ window.GRC_DATA = {
   aiQuestions: [
     {"id": "i42-42-4", "area": "Management system", "text": "Have you set out your context, your AI role (provider, developer, user or other), interested parties and the scope of the AI management system?", "items": ["42-4"], "bullets": [["42-4", "The context of AI use is described: internal and external issues, your AI roles (for example provider, user), interested parties and their requirements, and the scope of the AI management system."]], "ev": ["Context note on AI use and your AI roles (provider, deployer or both)", "List of interested parties and their requirements", "Scope of the AI management system"]},
     {"id": "i42-42-5", "area": "Management system", "text": "Does top management lead the AI management system, with an approved AI policy and assigned roles?", "items": ["42-5"], "bullets": [["42-5", "Top management shows leadership: an approved AI policy, assigned AI governance roles and resources, and AI made part of business processes."]], "ev": ["Approved AI policy", "Named AI governance owner and top management commitment", "Records of management direction on AI (minutes, decisions)"]},
+    {"id": "i42-42-6.2", "area": "Management system", "text": "Are there measurable AI objectives, with owners, resources, deadlines and a way to evaluate results?", "items": ["42-6.2"], "bullets": [["42-6.2", "AI objectives follow from the AI policy and have targets, owners, resources, deadlines and a way to check results; they are tracked and updated."]], "ev": ["List of AI objectives with targets, owners and deadlines", "Progress reports on the AI objectives"]},
     {"id": "i42-A.2.2", "area": "Management system", "text": "Is there a documented AI policy for developing or using AI systems?", "items": ["A.2.2"], "bullets": [["A.2.2", "An AI policy is documented, approved by top management, communicated and reviewed."]], "ev": ["Approved AI policy with date and owner", "Record of how the policy was communicated"]},
     {"id": "i42-A.2.3", "area": "Management system", "text": "Is the AI policy aligned with your other policies (for example security, privacy, quality)?", "items": ["A.2.3"], "bullets": [["A.2.3", "The AI policy is checked against other policies (security, privacy, quality, ethics) and conflicts are resolved."]], "ev": ["Record of the check of the AI policy against other policies (security, privacy, quality)"]},
     {"id": "i42-A.2.4", "area": "Management system", "text": "Is the AI policy reviewed at planned intervals?", "items": ["A.2.4"], "bullets": [["A.2.4", "The AI policy is reviewed at planned intervals or after significant changes, and the review is recorded."]], "ev": ["Policy review record with date and changes", "Review interval set in the policy"]},
@@ -1321,7 +1327,7 @@ window.GRC_DATA = {
       ["monitor", "Monitoring and measurement results", "9.1c"], ["audit", "Internal audit programme and audit results", "9.2c"],
       ["mr", "Management review results (minutes)", "9.3c"], ["nc", "Nonconformities and corrective actions", "10.2c"]],
     iso42001: [["scope", "AI management system scope", "42-4"], ["policy", "AI policy", "A.2.2"], ["raproc", "AI risk assessment process and results", "42-6.1.2"],
-      ["soa", "Statement of Applicability and AI risk treatment plan", "42-6.1.3"], ["impact", "AI system impact assessments", "42-6.1.4"],
+      ["soa", "Statement of Applicability and AI risk treatment plan", "42-6.1.3"], ["obj", "AI objectives", "42-6.2"], ["impact", "AI system impact assessments", "42-6.1.4"],
       ["comp", "Evidence of competence", "42-7"], ["ops", "Operational planning and control records", "42-8"],
       ["eval", "Monitoring, internal audit and management review results", "42-9"], ["nc", "Nonconformities and corrective actions", "42-10"]],
     dora: [["rmf", "ICT risk management framework", "DORA-6"], ["strategy", "Digital operational resilience strategy", "DORA-6"],
