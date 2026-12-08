@@ -30,11 +30,23 @@
  */
 
 window.GRC_DATA = {
-  version: "1.26.0",
+  version: "1.28.0",
   updated: "2026-12-07",
 
   /* Newest first. Shown to returning users when the reference data changes. */
   changelog: [
+    { version: "1.28.0", date: "2026-12-07", items: [
+      "Control health: each implemented ISO 27001 control shows Healthy, At risk or Critical, from its evidence, owner, reviews and overdue actions, with the reasons in the control panel. Controls can be filtered by health.",
+      "Framework view: mark several requirements as not applicable at once, with one rationale kept in each requirement's notes.",
+      "Risks: target risk and risk acceptance (accepted by, date, conditions, date to revisit). The register flags residual risk above target and acceptances not yet signed; revisit dates appear in Due.",
+      "Evidence index per framework (CSV, and a sheet in the Excel workbook): each requirement with its supporting controls and the evidence behind it, to share with an auditor.",
+      "What changed in this project: after a data update, the Dashboard lists the new and updated requirements of the frameworks switched on, with coverage then and now, until you mark them as reviewed. The comparison starts from your first visit to the Dashboard with this version."
+    ] },
+    { version: "1.27.0", date: "2026-12-07", items: [
+      "Suppliers: one list of suppliers, ICT third-party service providers and processors, with critical or important function, contract dates, exit plan, processor contract and assessment cycle. Flags what needs attention; assessments and contract ends appear in Due. Linked to ISO 27001 A.5.19 to A.5.22, DORA Art. 28 to 30, NIS2 Art. 21(2)(d) and GDPR Art. 28.",
+      "Incidents: record an incident and the laws under which you assessed it as reportable (NIS2, DORA, GDPR). The tool shows each report and its deadline, from NIS2 Art. 23, DORA Art. 19 with Delegated Regulation (EU) 2025/301 Art. 5, and GDPR Art. 33 and 34, and counts down to the next one. Deadlines appear in Due.",
+      "Policies and documents: evidence records can have a type, version, approver and approval date, with a status (Approved, Renew soon, Review overdue, Not approved). A new list shows the documents each switched-on framework expects in writing and which you have recorded. Indicative; no policy templates."
+    ] },
     { version: "1.26.0", date: "2026-12-07", items: [
       "Needs attention on the Dashboard: overdue, due in 30 days, and controls with no status, no owner or no evidence. Each count opens the matching list.",
       "Milestones per standard and framework, set by you (gap assessment, remediation, internal audit, management review, Stage 1 and 2; or review, sign-off and your own target date). Shown as a timeline on the Dashboard, as the next milestone in the Framework view, and in Due. No regulatory deadline is added by the tool.",
@@ -1299,6 +1311,37 @@ window.GRC_DATA = {
    * and summarised in our own words. The link to articles is our judgement (indicative). Never changes scores or answers.
    * No official public data on frequent nonconformities exists for ISO/IEC 27001 or ISO/IEC 42001, and no supervisor
    * has published findings on the NIST AI RMF or (as of 6 Dec 2026) on AI Act compliance, so those carry no flags. */
+  /* Documents each framework expects in writing (1.27.0). Our own short names, with the clause or article that asks for them.
+     Indicative list: auditors and authorities may expect more. No text of the ISO standards is reproduced. */
+  expDocs: {
+    iso27001: [["scope", "ISMS scope", "4.3"], ["policy", "Information security policy", "5.2c"], ["topic", "Topic-specific policies", "A.5.1"],
+      ["raproc", "Risk assessment method", "6.1.2"], ["soa", "Statement of Applicability", "6.1.3"], ["rtp", "Risk treatment plan", "6.1.3"],
+      ["obj", "Information security objectives", "6.2c"], ["comp", "Evidence of competence (training records)", "7.2c"],
+      ["ops", "Documented operating procedures", "A.5.37"], ["raresult", "Risk assessment results", "8.2c"], ["rtresult", "Risk treatment results", "8.3c"],
+      ["monitor", "Monitoring and measurement results", "9.1c"], ["audit", "Internal audit programme and audit results", "9.2c"],
+      ["mr", "Management review results (minutes)", "9.3c"], ["nc", "Nonconformities and corrective actions", "10.2c"]],
+    iso42001: [["scope", "AI management system scope", "42-4"], ["policy", "AI policy", "A.2.2"], ["raproc", "AI risk assessment process and results", "42-6.1.2"],
+      ["soa", "Statement of Applicability and AI risk treatment plan", "42-6.1.3"], ["impact", "AI system impact assessments", "42-6.1.4"],
+      ["comp", "Evidence of competence", "42-7"], ["ops", "Operational planning and control records", "42-8"],
+      ["eval", "Monitoring, internal audit and management review results", "42-9"], ["nc", "Nonconformities and corrective actions", "42-10"]],
+    dora: [["rmf", "ICT risk management framework", "DORA-6"], ["strategy", "Digital operational resilience strategy", "DORA-6"],
+      ["secpol", "ICT security policies, procedures and protocols", "DORA-9"], ["bcp", "ICT business continuity policy and response and recovery plans", "DORA-11"],
+      ["backup", "Backup and restoration policies and procedures", "DORA-12"], ["lessons", "Post-incident reviews", "DORA-13"],
+      ["comms", "Crisis communication plans", "DORA-14"], ["incproc", "ICT-related incident management process", "DORA-17"],
+      ["testing", "Digital operational resilience testing programme", "DORA-24"], ["tppol", "Strategy and policy on ICT third-party risk", "DORA-28"],
+      ["roi", "Register of information on ICT third-party arrangements", "DORA-28"], ["contracts", "Contracts with ICT third-party service providers", "DORA-30"]],
+    nis2: [["risk", "Policies on risk analysis and information system security", "NIS2-21.2.a"], ["inc", "Incident handling procedure", "NIS2-21.2.b"],
+      ["bcp", "Business continuity, backup, disaster recovery and crisis management plans", "NIS2-21.2.c"], ["supply", "Supply chain security policy", "NIS2-21.2.d"],
+      ["effect", "Procedures to assess the effectiveness of the measures", "NIS2-21.2.f"], ["hygiene", "Cyber hygiene and training programme", "NIS2-21.2.g"],
+      ["crypto", "Policy on cryptography and encryption", "NIS2-21.2.h"], ["access", "Human resources security, access control and asset management policies", "NIS2-21.2.i"],
+      ["approval", "Management body approval of the measures", "NIS2-20"]],
+    gdpr: [["ropa", "Records of processing activities", "GDPR-30"], ["notice", "Privacy notices", "GDPR-13"], ["dppol", "Data protection policies", "GDPR-24"],
+      ["dpa", "Processor contracts", "GDPR-28"], ["breach", "Personal data breach log", "GDPR-33"], ["dpia", "Data protection impact assessments", "GDPR-35"]],
+    aiact: [["literacy", "AI literacy measures", "AIA-4"], ["rms", "Risk management system (high-risk, providers)", "AIA-9"],
+      ["datagov", "Data governance practices (high-risk, providers)", "AIA-10"], ["techdoc", "Technical documentation (high-risk, providers)", "AIA-11"],
+      ["qms", "Quality management system (high-risk, providers)", "AIA-17"], ["deployer", "Deployer measures: use as instructed, human oversight, logs (high-risk)", "AIA-26"],
+      ["fria", "Fundamental rights impact assessment (where required)", "AIA-27"], ["pmm", "Post-market monitoring plan (high-risk, providers)", "AIA-72"]]
+  },
   supFocus: {
     asOf: "2026-12-06",
     sources: {
