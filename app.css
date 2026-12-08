@@ -535,3 +535,6 @@ fieldset.evchk .check input { margin-top: .2rem; }
 .bnalist .maphead { margin-top: .5rem; }
 .chgcard { border-left: 4px solid var(--accent); }
 .riskacc summary { cursor: pointer; font-weight: 600; }
+/* Wide screens: the full header scrolls away, so sticky bars stay visible (1.29) */
+@media screen and (min-width: 1280px) { .top { position: static; } .bulkbar { top: .5rem; } }
+.fwscore { margin: .6rem 0; } .fwscore .bar5 { margin-top: .4rem; }
