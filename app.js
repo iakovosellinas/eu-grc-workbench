@@ -682,15 +682,15 @@
     if (!empty) h += '<div class="grid g2">' + winsCard(cat) + milesCard(cat) + '</div>';
     h += '<div class="grid g2" style-free>' + overviewCard(cat);
 
-    // Top gaps
-    var gaps = [];
+    // Top gaps (assessed only; the rest are counted as not assessed)
+    var gaps = [], unG = 0;
     Object.keys(D.requirements).forEach(function (fw) {
       if (!vis(fw) || !inCat(fw, curCat())) return;
       itemsIn(fw, curCat()).forEach(function (r) {
-        if (reqCoverage(r.id).v === "gap") gaps.push({ fw: fw, r: r });
+        if (reqCoverage(r.id).v === "gap") { if (assessed(fw, r.id)) gaps.push({ fw: fw, r: r }); else unG++; }
       });
     });
-    h += '<div class="card"><h2>Open gaps (' + gaps.length + ')</h2>';
+    h += '<div class="card"><h2>Open gaps (' + gaps.length + ')</h2>' + (unG ? '<p class="small muted">Assessed gaps only. ' + unG + ' more requirement' + (unG === 1 ? " is" : "s are") + ' not assessed yet: see the Compliance overview.</p>' : "");
     if (!gaps.length) h += '<p class="muted">No gaps. Check the evidence before you believe it.</p>';
     else {
       h += '<ul class="maplist">';
@@ -1035,6 +1035,7 @@
       if (t.classList.contains("inl-st")) {
         if (t.value === "na") c.applicable = false; else { c.applicable = true; c.status = t.value; }
         t.className = "inl inl-st s-" + t.value; save(); toast(label(ISO[id]) + ": " + statusText(t.value));
+        if (t.value === "na" && !String(c.justification || "").trim()) { openControl(id); var pj = $("#pJust"); if (pj) { pj.focus(); toast("Not applicable: write the justification for the Statement of Applicability"); } }
       } else if (t.classList.contains("inl-ow")) {
         c.owner = t.value.trim().slice(0, 120); save(); toast(label(ISO[id]) + " owner saved");
         var os = $("#cO", el); if (os) { var w = document.createElement("div"); w.innerHTML = ownerSelect("cO"); os.innerHTML = w.firstChild.innerHTML; os.value = OWN; }
@@ -1178,7 +1179,8 @@
         : '<div class="fwnote small"><strong>Which articles apply to you?</strong> That depends on your role and the risk class of each AI system. Add your systems to the <a href="#" data-goto="aisystems">AI systems register</a> and this view keeps only the articles that apply. Until then all articles are shown.</div>') : "") +
       (pfr ? profCard(pfr) : (D.infoOnly || {})[activeFw] ? '<details class="card profcard"><summary><strong>Articles not assessed</strong></summary><p class="small muted">' + esc(D.infoOnly[activeFw]) + '</p></details>' : "") +
       milesLine(activeFw) +
-      '<div class="grid g4">' + stat(sum.covered, "Covered") + stat(sum.partial, "Partial") + stat(sum.gap, "Gap") + stat(sum.na, "Not applicable") + '</div>' +
+      '<div class="card fwscore"><strong>Score ' + fwScore(sum) + '%</strong> <span class="small muted">partial counts as half; not applicable left out</span>' + covBar5(fwBreak(activeFw, cat), f.short) + '</div>' +
+      '<div class="grid g4">' + stat(sum.covered, "Covered") + stat(sum.partial, "Partial") + stat(sum.gap, "Gap" + (unOf(activeFw, cat) ? ", " + unOf(activeFw, cat) + " of them not assessed" : "")) + stat(sum.na, "Not applicable") + '</div>' +
       '<div class="toolbar" style-free><select id="fCov" aria-label="Filter by coverage"><option value="">All requirements</option>' +
       ["covered", "partial", "gap", "na"].map(function (v) { return '<option value="' + v + '"' + (ff.cov === v ? " selected" : "") + '>' + COVTXT[v] + '</option>'; }).join("") + '<option value="direct"' + (ff.cov === "direct" ? " selected" : "") + '>Needs a direct assessment</option>' +
       (sfAny(items.map(function (x) { return x.id; })) ? '<option value="sf"' + (ff.cov === "sf" ? " selected" : "") + '>Supervisory focus only (' + items.filter(function (x) { return sfOf(x.id).length; }).length + ')</option>' : "") + '</select>' + ownerSelect("fO") +
@@ -1207,7 +1209,7 @@
         '<td class="hide-sm"><div class="chips">' + sup.map(supChip).join("") + '</div></td></tr>';
     });
     h += '</tbody></table></div>';
-    el.innerHTML = h.replace(/ style-free/g, "");
+    el.innerHTML = h.replace(/ style-free/g, ""); setWidths(el);
     $all(".fwtabs button", el).forEach(function (b) { b.addEventListener("click", function () { activeFw = b.dataset.fw; ff.cov = ""; renderFrameworks(); }); });
     $("#fCov", el).addEventListener("change", function () { ff.cov = this.value; renderFrameworks(); });
     var fch = $("#fChips", el); if (fch) bindChips(fch, function (k) { if (k === "*" || k === "cov") ff.cov = ""; if (k === "*" || k === "own") OWN = ""; renderFrameworks(); });
@@ -1316,7 +1318,7 @@
   }
 
   /* ---------- AI systems register (AI governance) ---------- */
-  function sysRoleText(s) { return s.kind === "gpai" ? "Provider of the model" : (s.roles || []).map(function (r) { return ROLES.filter(function (x) { return x[0] === r; })[0][1]; }).join(", ") || "Role not set"; }
+  function sysRoleText(s) { return s.kind === "gpai" ? "Provider of the model" : (s.roles || []).map(function (r) { var m = ROLES.filter(function (x) { return x[0] === r; })[0]; return m ? m[1] : ""; }).filter(Boolean).join(", ") || "Role not set"; }
   function sysIaText(s) {
     var need = sysImpactNeed(s), ia = s.impact || {};
     if (ia.date) return { t: "Done " + ia.date + (ia.next && ia.next < today() ? ", review overdue" : ""), cls: ia.next && ia.next < today() ? "s-partial" : "s-covered" };
@@ -1843,9 +1845,13 @@
 
   /* ---------- Demo data (fictional company) ---------- */
   function loadDemo() {
-    if (hasData() && !confirm("Replace the data of this project with the demo company? Tip: create a separate project for the demo under Data, backup and projects.")) return;
+    if (hasData()) {
+      if (!confirm("Load the demo company into a new project? This project stays as it is.")) return;
+      addProject("Demo company (fictional)", blank());
+    } else { var cp = META.projects.filter(function (x) { return x.id === META.active; })[0]; if (cp && cp.name === "My organisation") { cp.name = "Demo company (fictional)"; saveMeta(); renderProjects(); } }
     var n = blank();
-    n.org = "Demo: Aegean Pay Ltd (fictional)";
+    n.org = "Demo: Aegean Bank Ltd (fictional)";
+    n.profile = { dora: { etype: "a" }, nis2: { ncat: "ess", ndora: "yes" }, gdpr: { grole: "ctrl", geu: "yes" }, cbc: { cscope: "ci" } };
     n.snapshots = [
       { date: "2026-06-30", label: "Baseline (demo)", auto: false, scores: { iso27001: 41, dora: 37, rts: 44, nis2: 52, nis2ir: 35, gdpr: 58, cbc: 49, iso42001: 18 } },
       { date: "2026-09-30", label: "After first workshop (demo)", auto: false, scores: { iso27001: 52, dora: 49, rts: 55, nis2: 63, nis2ir: 46, gdpr: 70, cbc: 62, iso42001: 30 } }
@@ -1912,7 +1918,13 @@
     ];
     n.risks.push({ id: uid(), title: "Credit scoring disadvantages thin-file applicants", threat: "Training data under-represents young and newly arrived customers", asset: "", system: s1, likelihood: 3, impact: 4, treatment: "Mitigate", controls: "A.7.4a, A.5.4a", owner: "Head of Credit", due: "2027-03-31", status: "Open" });
     n.savedAt = "demo data"; n.cat = curCat();
-    S = normalize(n); save(); render(current); toast("Demo company loaded");
+    S = normalize(n);
+    /* Demo: typical evidence ticked as seen on most implemented controls, so control health varies (fictional). */
+    impl.forEach(function (id, k) { if (k % 4 !== 3 && S.controls[id]) S.controls[id].evChk = evParts(id); });
+    /* Demo snapshots follow from today's demo scores, so the trend is plausible (fictional). */
+    var sc1 = {}, sc2 = {}; D.frameworks.forEach(function (f) { var v = scoreNow(f.id); sc1[f.id] = Math.round(v * 0.55); sc2[f.id] = Math.round(v * 0.8); });
+    S.snapshots = [{ date: "2026-06-30", label: "Baseline (demo)", auto: false, scores: sc1 }, { date: "2026-09-30", label: "After first workshop (demo)", auto: false, scores: sc2 }];
+    save(); render(current); toast("Demo company loaded");
   }
 
   /* ---------- About ---------- */
@@ -2099,15 +2111,21 @@
     });
   }
   function actionsForGaps(fw, only) {
-    var made = 0, is27 = fw === "iso27001";
-    (only || (is27 ? D.iso27001 : D.requirements[fw])).forEach(function (it) {
-      if (is27 ? ctlStatus(it.id) !== "none" : reqCoverage(it.id).v !== "gap") return;
-      if (S.actions.some(function (a) { return a.link === it.id && a.status !== "Done"; })) return;
+    var made = 0, is27 = fw === "iso27001", skipped = 0;
+    var list = (only || (is27 ? D.iso27001 : D.requirements[fw])).filter(function (it) {
+      if (is27 ? ctlStatus(it.id) !== "none" : reqCoverage(it.id).v !== "gap") return false;
+      if (S.actions.some(function (a) { return a.link === it.id && a.status !== "Done"; })) return false;
+      if (!assessed(fw, it.id)) { skipped++; return false; }
+      return true;
+    });
+    if (!list.length) { toast(skipped ? "No assessed gaps without an action. " + skipped + " not assessed yet are left out." : "Every gap already has an open action"); return; }
+    if (!confirm("Create " + list.length + " action" + (list.length === 1 ? "" : "s") + " for the assessed gaps of " + FW[fw].short + ", due in 90 days?" + (skipped ? " " + skipped + " requirement" + (skipped === 1 ? "" : "s") + " not assessed yet are left out." : "") + " You can edit or delete them in Actions.")) return;
+    list.forEach(function (it) {
       S.actions.push({ id: uid(), title: "Close gap: " + FW[fw].short + " " + (is27 ? label(it) : (it.ref || it.id)) + " " + it.name, link: it.id, owner: ((is27 ? S.controls : S.reqs)[it.id] || {}).owner || "", due: inDays(90), status: "Open", notes: "", created: today() });
       made++;
     });
-    save(); toast(made ? made + " actions created" : "Every gap already has an open action");
-    if (made) go("actions");
+    save(); toast(made + " action" + (made === 1 ? "" : "s") + " created");
+    go("actions");
   }
 
   /* ---------- Setup wizard ---------- */
@@ -2428,7 +2446,7 @@
       if (REQ[a.link]) return REQ[a.link].fw === fw;
       return !!ISO[a.link] && (D.map[a.link] || []).some(function (r) { return REQ[r] && REQ[r].fw === fw; });
     }).sort(function (a, b) { return (a.due || "9") < (b.due || "9") ? -1 : 1; });
-    var summary = "Of " + (sum.total - sum.na) + " applicable " + (fw === "iso27001" ? "clauses and controls" : "requirements") + ", " + sum.covered + " are " + covWord(fw, "covered").toLowerCase() + ", " + sum.partial + " " + covWord(fw, "partial").toLowerCase() + " and " + sum.gap + " " + covWord(fw, "gap").toLowerCase() + "." +
+    var summary = "Of " + (sum.total - sum.na) + " applicable " + (fw === "iso27001" ? "clauses and controls" : "requirements") + ", " + sum.covered + " are " + covWord(fw, "covered").toLowerCase() + ", " + sum.partial + " " + covWord(fw, "partial").toLowerCase() + " and " + sum.gap + " " + covWord(fw, "gap").toLowerCase() + unTxt(fw) + "." +
       (beyondOpen ? " " + beyondOpen + " requirements contain obligations beyond " + (AIFW[fw] ? "ISO 42001" : "ISO 27001") + " that have not been assessed directly yet." : "") +
       (groups.length > 1 ? " Weakest area: " + groups.slice().sort(function (a, b) { return fwScore(a) - fwScore(b); })[0].name + "." : "") +
       (sfOpen ? " " + sfOpen + " open " + (sfOpen === 1 ? "gap is" : "gaps are") + " in areas where supervisors have publicly reported frequent weaknesses (supervisory focus, indicative); they are listed first in the key findings." : "");
@@ -2483,7 +2501,7 @@
       '<h1>' + esc(S.org || projName() || "Organisation") + '</h1><p><strong>' + esc(f.name) + '</strong>' + (S.scope ? '<br>Scope: ' + esc(S.scope) : "") + '</p></header>' +
       sec("Executive summary") + '<div class="kpis">' +
       '<div><b>' + fwScore(sum) + '%</b><span>overall score</span></div><div><b>' + sum.covered + '</b><span>' + covWord(fw, "covered").toLowerCase() + '</span></div>' +
-      '<div><b>' + sum.partial + '</b><span>' + covWord(fw, "partial").toLowerCase() + '</span></div><div><b>' + sum.gap + '</b><span>' + covWord(fw, "gap").toLowerCase() + '</span></div>' +
+      '<div><b>' + sum.partial + '</b><span>' + covWord(fw, "partial").toLowerCase() + '</span></div><div><b>' + sum.gap + '</b><span>' + covWord(fw, "gap").toLowerCase() + (unOf(fw) ? ', ' + unOf(fw) + ' not assessed' : "") + '</span></div>' +
       '<div><b>' + acts.length + '</b><span>open actions</span></div>' + (rks.length ? '<div><b>' + rks.length + '</b><span>open risks</span></div>' : "") + '</div>' +
       '<p>' + esc(AD.summary) + '</p>' + (prevS && prevS.scores[fw] != null ? '<p>Progress: ' + prevS.scores[fw] + '% on ' + esc(prevS.date) + ', ' + fwScore(sum) + '% now ' + delta(prevS.scores[fw], fwScore(sum)) + '.</p>' : "") +
       sec("Coverage by area") + '<table><thead><tr><th>Area</th><th>' + covWord(fw, "covered") + '</th><th>' + covWord(fw, "partial") + '</th><th>' + covWord(fw, "gap") + '</th><th>N/A</th><th>Score</th></tr></thead><tbody>' +
@@ -3740,6 +3758,8 @@
     if (fw === "iso42001") return false;
     return supIds(id).some(function (s) { return ISO[s] ? ctlAssessed(s) : !!(S.reqs[s] || {}).status; });
   }
+  function unOf(fw, cat) { return fwBreak(fw, cat).un; }
+  function unTxt(fw, cat) { var u = unOf(fw, cat); return u ? " (" + u + " of them not assessed yet)" : ""; }
   function fwBreak(fw, cat) {
     var items = fw === "iso27001" ? D.iso27001 : itemsIn(fw, cat || curCat()), o = { covered: 0, partial: 0, gap: 0, na: 0, un: 0, total: items.length };
     items.forEach(function (it) { var v = itemCov(fw, it).v; if (v === "gap" && !assessed(fw, it.id)) o.un++; else o[v]++; });
@@ -4551,8 +4571,8 @@
       h += '<div class="tablewrap"><table><thead><tr><th>Framework</th><th>' + esc(first.date) + '</th>' + (prev && prev !== first ? '<th>' + esc(prev.date) + '</th>' : "") + '<th>Now</th></tr></thead><tbody>' +
         catFws(curCat(), true).map(function (f) {
           var a = first.scores[f.id], b = prev && prev !== first ? prev.scores[f.id] : null, n = scoreNow(f.id);
-          return '<tr><td>' + esc(f.short) + (f.id === "gdpr" && curCat() === "ai" ? ' <span class="small muted">(all articles)</span>' : "") + '</td><td>' + (a == null ? "-" : a + "%") + '</td>' + (prev && prev !== first ? '<td>' + (b == null ? "-" : b + "%") + '</td>' : "") + '<td><strong>' + n + '%</strong> ' + delta(a, n) + '</td></tr>';
-        }).join("") + '</tbody></table></div><p class="small muted">' + sn.length + ' snapshot' + (sn.length === 1 ? "" : "s") + '. Change shown against the first one.</p>';
+          return '<tr><td>' + esc(f.short) + (f.id === "gdpr" && curCat() === "ai" ? ' <span class="small muted">(all articles)</span>' : "") + '</td><td>' + (a == null ? "-" : a + "%") + '</td>' + (prev && prev !== first ? '<td>' + (b == null ? "-" : b + "%") + '</td>' : "") + '<td><strong>' + n + '%</strong> ' + delta(prev ? prev.scores[f.id] : a, n) + '</td></tr>';
+        }).join("") + '</tbody></table></div><p class="small muted">' + sn.length + ' snapshot' + (sn.length === 1 ? "" : "s") + '. Change shown against the last one' + (prev ? " (" + esc(prev.date) + ")" : "") + ', as in the reports.</p>';
     }
     h += '<div class="toolbar"><input type="text" id="snLbl" placeholder="Label, e.g. After workshop" aria-label="Snapshot label"><button class="btn ghost small" id="snGo">Save snapshot</button></div></div>';
     return h;
@@ -4730,7 +4750,7 @@
     b.push(wP([[f.name, { b: 1 }]]));
     if (S.scope) b.push(wP("Scope: " + S.scope));
     H1("Executive summary");
-    b.push(wP([["Overall score " + fwScore(sum) + "%", { b: 1 }], [" · " + sum.covered + " " + covWord(fw, "covered").toLowerCase() + " · " + sum.partial + " " + covWord(fw, "partial").toLowerCase() + " · " + sum.gap + " " + covWord(fw, "gap").toLowerCase() + " · " + sum.na + " not applicable · " + A.acts.length + " open actions"]]));
+    b.push(wP([["Overall score " + fwScore(sum) + "%", { b: 1 }], [" · " + sum.covered + " " + covWord(fw, "covered").toLowerCase() + " · " + sum.partial + " " + covWord(fw, "partial").toLowerCase() + " · " + sum.gap + " " + covWord(fw, "gap").toLowerCase() + unTxt(fw) + " · " + sum.na + " not applicable · " + A.acts.length + " open actions"]]));
     b.push(wP(A.summary));
     if (prev && prev.scores[fw] != null) b.push(wP("Progress: " + prev.scores[fw] + "% on " + prev.date + ", " + fwScore(sum) + "% now."));
     H1("Coverage by area");
@@ -4810,12 +4830,12 @@
   }
   function rowsOf(fn, arg) { CAPTURE = true; try { fn(arg); } finally { CAPTURE = false; } return csv.rows || []; }
   function exportWorkbook() {
-    var sum = [["Framework", "Covered", "Partial", "Gap", "Not applicable", "Total", "Score %"]], prev = prevSnapshot();
+    var sum = [["Framework", "Covered", "Partial", "Gap", "Of which not assessed", "Not applicable", "Total", "Score %"]], prev = prevSnapshot();
     if (prev) sum[0].push("Score % on " + prev.date);
     sum[0].splice(1, 0, "Category");
-    byCat().forEach(function (g) { g.fws.forEach(function (f) { var s = fwSummary(f.id), r = [f.name, g.cat.short, s.covered, s.partial, s.gap, s.na, s.total, fwScore(s)]; if (prev) r.push(prev.scores[f.id] == null ? "" : prev.scores[f.id]); sum.push(r); }); });
+    byCat().forEach(function (g) { g.fws.forEach(function (f) { var s = fwSummary(f.id), r = [f.name, g.cat.short, s.covered, s.partial, s.gap, unOf(f.id, "sec"), s.na, s.total, fwScore(s)]; if (prev) r.push(prev.scores[f.id] == null ? "" : prev.scores[f.id]); sum.push(r); }); });
     onList().forEach(function (f) { var sc = profScope(f.id); if (sc.length) { sum.push([""]); sum.push([FW[f.id].short + ": scope and profile"]); sc.forEach(function (t) { sum.push([t]); }); } });
-    var sheets = [{ name: "Summary", rows: sum, widths: [52, 16, 10, 10, 10, 14, 8, 9, 16] }];
+    var sheets = [{ name: "Summary", rows: sum, widths: [52, 16, 10, 10, 10, 12, 14, 8, 9, 16] }];
     if (vis("iso27001")) sheets.push({ name: "SoA ISO 27001", rows: rowsOf(exportSoA), widths: [9, 40, 11, 40, 16, 18, 40, 13] });
     if (vis("iso42001")) sheets.push({ name: "SoA ISO 42001", rows: rowsOf(exportSoA42), widths: [9, 40, 11, 40, 16, 18, 40, 13] });
     var gaps = []; onList().forEach(function (f) { var r = rowsOf(exportAssessment, f.id); if (!gaps.length) gaps.push(r[0].slice()); gaps = gaps.concat(r.slice(1)); });
@@ -4830,6 +4850,7 @@
     sheets.push({ name: "Evidence", rows: rowsOf(exportEvidence), widths: [40, 12, 10, 34, 18, 13, 16, 13, 16, 40, 40] });
     var eiFws = D.frameworks.filter(function (f) { return f.id !== "iso27001" && vis(f.id); }).map(function (f) { return f.id; });
     if (eiFws.length) sheets.push({ name: "Evidence index", rows: evIndexRows(eiFws), widths: [10, 12, 40, 12, 40, 36, 30, 18, 13, 13, 14] });
+    if (S.assets.length) sheets.push({ name: "Assets", rows: [["Asset", "Type", "Owner", "Confidentiality", "Integrity", "Availability", "Supports a critical or important function", "Notes"]].concat(S.assets.map(function (a) { return [a.name, a.type, a.owner, a.c, a.i, a.a, a.critical ? "Yes" : "No", a.notes]; })), widths: [32, 16, 20, 10, 10, 10, 16, 40] });
     if (S.suppliers.length) sheets.push({ name: "Suppliers", rows: rowsOf(exportSuppliers), widths: [26, 30, 22, 12, 30, 18, 22, 22, 12, 12, 20, 12, 10, 12, 12, 18, 40, 30] });
     if (S.incidents.length) sheets.push({ name: "Incidents", rows: rowsOf(exportIncidents), widths: [30, 16, 16, 16, 40, 16, 16, 10, 18, 30, 30, 30] });
     var savedSel = JSON.stringify(qsel), savedCat = S.cat, doneSets = {};
@@ -5121,6 +5142,7 @@
     if (!evs.length && !own) crit.push("No evidence recorded");
     else if (evs.length && !own && evs.every(function (e) { var n = evNext(e); return n && n < t; })) crit.push("All linked evidence is overdue for review");
     else if (evs.some(function (e) { var n = evNext(e); return n && n < t; })) risk.push("Some linked evidence is overdue for review");
+    if (!evs.length && own && evParts(id).length && !evTicked(id)) risk.push("Evidence only described in notes: link an evidence record or tick the typical evidence you have seen");
     else if (evs.some(function (e) { var n = evNext(e); return n && n <= soon; })) risk.push("Evidence review due in the next 30 days");
     if (!rec.owner) risk.push("No owner");
     var cn = ctlNext(id); if (cn && cn < t) risk.push("Control review overdue");
@@ -5132,7 +5154,7 @@
   function healthBlock(id) {
     var h = ctlHealth(id); if (!h) return "";
     return '<div class="hlbox hlb-' + h.k + '"><strong>Health: ' + h.t + '</strong>' + (h.why.length ? '<ul>' + h.why.map(function (w) { return '<li>' + esc(w) + '</li>'; }).join("") + '</ul>' : ' <span class="small">Owner, evidence and reviews are in order.</span>') +
-      '<div class="small muted">Shown for implemented controls. Critical: no evidence, or all of it overdue. At risk: no owner, a review overdue or never done, evidence due soon or an overdue action. Indicative rules, not an audit opinion.</div></div>';
+      '<div class="small muted">Shown for implemented controls. Critical: no evidence, or all of it overdue. At risk: evidence only in notes, no owner, a review overdue or never done, evidence due soon or an overdue action. Indicative rules, not an audit opinion.</div></div>';
   }
   function healthCounts() {
     var c = { ok: 0, risk: 0, crit: 0 };
