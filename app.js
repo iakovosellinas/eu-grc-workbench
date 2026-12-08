@@ -3802,8 +3802,8 @@
   function riskNeedsAcc(r) { var t = riskTgt(r); return r.status !== "Closed" && !r.accBy && (r.treatment === "Accept" || (t != null && riskRes(r) != null && riskRes(r) > t)); }
   function riskTargetLine(r) {
     var t = riskTgt(r); if (t == null) return "";
-    var above = riskNow(r) > t;
-    return '<div class="small ' + (above ? "tgt-above" : "muted") + '">Target ' + t + ' ' + riskLevel(t) + (above ? (riskRes(r) != null ? ": residual above target" : ": not yet at target") : ": met") + '</div>';
+    var above = riskNow(r) > t, warn = above && r.status !== "Closed" && !r.accBy;
+    return '<div class="small ' + (warn ? "tgt-above" : "muted") + '">Target ' + t + ' ' + riskLevel(t) + (above ? (r.accBy ? ": above target, accepted" : riskRes(r) != null ? ": residual above target" : ": not yet at target") : ": met") + '</div>';
   }
   function riskAccLine(r) {
     if (r.accBy) return '<div class="small muted">Accepted ' + esc(r.accOn || "") + ' by ' + esc(r.accBy) + (r.accReview ? '; revisit ' + duePill(r.accReview) : "") + '</div>';
