@@ -552,15 +552,30 @@ fieldset.evchk .check input { margin-top: .2rem; }
 .aulook summary { cursor: pointer; font-size: .85rem; color: var(--navy-2); }
 .aulook p { margin: .3rem 0 .2rem; }
 .aurow { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem .8rem; margin: .45rem 0 .35rem; }
-.aures { display: flex; align-items: center; gap: .4rem; margin: 0; }
-.ausel { max-width: 100%; }
 .auact { display: flex; flex-wrap: wrap; align-items: center; gap: .35rem; }
 .auev { width: 100%; min-height: 2.6rem; resize: vertical; }
 .aumeta th { width: 9rem; text-align: left; vertical-align: top; }
 .aurep td { vertical-align: top; }
 .aurep tbody td:first-child { white-space: nowrap; }
+/* 1.32: Internal audit area */
+.tabs .tg[hidden] { display: none !important; }
+.catbtn.audbtn { margin-left: .35rem; }
+.aures { display: inline-flex; flex-wrap: wrap; gap: .25rem; }
+.aurb { border: 1px solid var(--line); background: #fff; color: var(--ink); border-radius: 999px; padding: .28rem .7rem; font: inherit; font-size: .82rem; cursor: pointer; min-height: 32px; }
+.aurb:hover { border-color: var(--gold); }
+.aurb.on { font-weight: 650; border-color: currentColor; }
+.au-std { margin: .2rem 0 .8rem; }
+.aunav { margin: .8rem 0 .4rem; }
+.austeps { list-style: none; padding: 0; margin: .4rem 0 1rem; display: grid; grid-template-columns: repeat(5, 1fr); gap: .5rem; }
+.austeps li { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: .6rem .7rem; display: flex; flex-direction: column; gap: .15rem; }
+.ausn { display: inline-flex; width: 1.5rem; height: 1.5rem; border-radius: 50%; background: var(--navy); color: var(--gold); font-weight: 700; font-size: .8rem; align-items: center; justify-content: center; }
+.aucard h2 { margin-top: 0; font-size: 1.1rem; }
+.aucard .bar { margin: .4rem 0 .2rem; }
+.aucard.off { background: var(--paper); }
+@media screen and (max-width: 900px) { .austeps { grid-template-columns: 1fr 1fr; } }
 @media screen and (max-width: 720px) {
-  .aures { width: 100%; } .aures select { flex: 1; min-width: 0; }
+  .austeps { grid-template-columns: 1fr; }
+  .aures { width: 100%; } .aurb { flex: 1 1 auto; }
   .aumeta th { width: 6.5rem; }
 }
 @media print {
