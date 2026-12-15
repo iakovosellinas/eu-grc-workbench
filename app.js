@@ -67,20 +67,21 @@
   /* ---------- State ---------- */
   /* Voluntary frameworks start switched off, in new projects and in projects saved before they were added. */
   var OPTIN = { soc2: true };
-  /* 1.31: ISO 42001 internal audit. Defined here because normalize() runs before the audit view code. */
+  /* 1.31/1.32: internal audits (ISO 27001, ISO 42001). Defined here because normalize() runs before the audit view code. */
   var AU_RES = ["c", "ofi", "minor", "major", "na"];
   var AU_FTYPE = ["major", "minor", "ofi"];
   var AU_FST = ["Open", "Action planned", "Awaiting verification", "Closed"];
-  var AU_META = [["title", 200], ["scope", 2000], ["criteria", 2000], ["lead", 120], ["team", 400], ["auditees", 400], ["cls", 40], ["summary", 4000]];
+  var AU_META = [["title", 200], ["objectives", 2000], ["scope", 2000], ["criteria", 2000], ["method", 2000], ["lead", 120], ["team", 400], ["auditees", 400], ["cls", 40], ["summary", 4000]];
   var AU_FTXT = [["stmt", 4000], ["evid", 4000], ["corr", 2000], ["cause", 2000], ["action", 2000], ["owner", 120], ["verBy", 120], ["verNote", 2000]];
   var AU_DATE = /^\d{4}-\d{2}-\d{2}$/;
-  function normAudit(a) {
+  function normAudit(a, std) {
     a = a && typeof a === "object" && !Array.isArray(a) ? a : {};
+    var is27 = std === "iso27001";
     var chk = Object.create(null), items = Object.create(null), seen = Object.create(null);
     var s = function (v, n) { return typeof v === "string" ? v.slice(0, n) : ""; };
     var dt = function (v) { return typeof v === "string" && AU_DATE.test(v) ? v : ""; };
-    ((D.audit42 || {}).checks || []).forEach(function (c) { chk[c.id] = 1; });
-    ((D.requirements || {}).iso42001 || []).forEach(function (c) { items[c.id] = 1; });
+    (((is27 ? D.audit27 : D.audit42) || {}).checks || []).forEach(function (c) { chk[c.id] = 1; });
+    ((is27 ? D.iso27001 : (D.requirements || {}).iso42001) || []).forEach(function (c) { items[c.id] = 1; });
     var m = a.meta && typeof a.meta === "object" && !Array.isArray(a.meta) ? a.meta : {}, meta = {};
     AU_META.forEach(function (k) { meta[k[0]] = s(m[k[0]], k[1]); });
     meta.from = dt(m.from); meta.to = dt(m.to); meta.indep = m.indep === true;
@@ -115,7 +116,7 @@
   }
   function allOn() { var e = {}; D.frameworks.forEach(function (f) { e[f.id] = !OPTIN[f.id]; }); return e; }
   function blank() {
-    return { org: "", scope: "", enabled: allOn(), settings: { reviewMonths: 12 }, controls: {}, reqs: {}, risks: [], assets: [], evidence: [], actions: [], aiSystems: [], suppliers: [], incidents: [], audit: normAudit(null), kpis: {}, hist: {}, histBase: {}, savedAt: null };
+    return { org: "", scope: "", enabled: allOn(), settings: { reviewMonths: 12 }, controls: {}, reqs: {}, risks: [], assets: [], evidence: [], actions: [], aiSystems: [], suppliers: [], incidents: [], audits: { iso27001: normAudit(null, "iso27001"), iso42001: normAudit(null, "iso42001") }, kpis: {}, hist: {}, histBase: {}, savedAt: null };
   }
   function normalize(st) {
     st = st && typeof st === "object" ? st : blank();
@@ -159,7 +160,12 @@
     if (st.enabled.iso27001 === false && st.enabled.iso42001 === false) st.enabled.iso27001 = true;
     if (st.cat !== "sec" && st.cat !== "ai") st.cat = "sec";
     st.org = String(st.org || ""); st.scope = String(st.scope || "");
-    st.audit = normAudit(st.audit);
+    /* 1.32: one audit per standard; the 1.31 ISO 42001 audit moves into audits.iso42001. */
+    var aus = st.audits && typeof st.audits === "object" && !Array.isArray(st.audits) ? st.audits : {};
+    st.audits = { iso27001: normAudit(aus.iso27001, "iso27001"), iso42001: normAudit(aus.iso42001 || st.audit, "iso42001") };
+    delete st.audit;
+    st.auStd = st.auStd === "iso42001" ? "iso42001" : "iso27001";
+    st.mode = st.mode === "audit" ? "audit" : "";
     if (!st.quest || typeof st.quest !== "object" || Array.isArray(st.quest)) st.quest = {};
     /* 1.19: one question per control. Answers to the old grouped ISO questions move to each control's own question. */
     var LQ = D.legacyQ || {}, W = { impl: "yes", prog: "partly", none: "no", na: "na" };
@@ -653,7 +659,7 @@
   function go(view) {
     current = view;
     $all(".tabs button").forEach(function (b) {
-      var navv = view === "report" || view === "assessment" ? "reports" : view === "auditreport" ? "audit" : view;
+      var navv = view === "report" || view === "assessment" ? "reports" : view;
       if (b.dataset.view === navv) { b.setAttribute("aria-current", "page"); var mc = $("#menuCur"); if (mc) mc.textContent = b.textContent; } else b.removeAttribute("aria-current");
     });
     $all(".view").forEach(function (v) { v.hidden = v.id !== "view-" + view; });
@@ -664,11 +670,17 @@
     window.scrollTo(0, 0);
   }
   function render(view) {
-    ["aisystems", "audit"].forEach(function (v) { var b = $('.tabs button[data-view="' + v + '"]'); if (b) b.hidden = curCat() !== "ai"; });
-    if ((view === "aisystems" || view === "audit" || view === "auditreport") && curCat() !== "ai") { go("dashboard"); return; }
-    ({ aisystems: renderAiSystems, audit: renderAudit, auditreport: renderAuditReport, dashboard: renderDashboard, controls: renderControls, frameworks: renderFrameworks, evidence: renderEvidence, actions: renderActions,
+    /* 1.32: Internal audit is its own area next to the categories. Its views switch it on; other views (except the shared ones) switch it off. */
+    var wasMode = S.mode;
+    if (AU_VIEWS[view]) S.mode = "audit"; else if (!AU_KEEP[view]) S.mode = "";
+    if (S.mode !== wasMode) save();
+    var am = S.mode === "audit";
+    $all(".tabs button").forEach(function (b) { var v = b.dataset.view; b.hidden = am ? !(AU_VIEWS[v] || AU_KEEP[v]) : (!!AU_VIEWS[v] || (v === "aisystems" && curCat() !== "ai")); });
+    $all(".tabs .tg").forEach(function (g) { g.hidden = !$all("button", g).some(function (b) { return !b.hidden; }); });
+    if (view === "aisystems" && curCat() !== "ai") { go("dashboard"); return; }
+    ({ aisystems: renderAiSystems, audithome: renderAuditHome, audit: renderAudit, auditfind: renderAuditFind, auditreport: renderAuditReport, dashboard: renderDashboard, controls: renderControls, frameworks: renderFrameworks, evidence: renderEvidence, actions: renderActions,
        risks: renderRisks, assets: renderAssets, suppliers: renderSuppliers, incidents: renderIncidents, due: renderDue, reports: renderReports, data: function () { renderReports("data"); }, report: renderReport, assessment: renderAssessment, questionnaire: renderQuestionnaire, guide: renderGuide, about: renderAbout }[view] || renderDashboard)();
-    $("#orgLabel").textContent = CAT[curCat()].short + ": " + catFws(curCat(), true).map(function (f) { return f.short; }).join(" · ");
+    $("#orgLabel").textContent = am ? "Internal audit: " + auStdList().map(function (s) { return AUDS[s].short; }).join(" · ") : CAT[curCat()].short + ": " + catFws(curCat(), true).map(function (f) { return f.short; }).join(" · ");
     renderCatSwitch();
     renderBackupBanner();
   }
@@ -838,8 +850,8 @@
     var c = curCat();
     w.innerHTML = '<span class="catsw-l">Category</span>' + D.categories.map(function (x) {
       if (!catOn(x.id)) return '<button class="catbtn off" data-catadd="' + x.id + '" title="Add ' + esc(x.name) + ' to this project">+ ' + esc(x.short) + '</button>';
-      return '<button class="catbtn" data-cat="' + x.id + '" aria-pressed="' + (x.id === c) + '" title="' + esc(x.name) + '">' + esc(x.short) + '</button>';
-    }).join("") + '<button class="catbtn pick" id="catPick" title="Choose the categories, standards and frameworks of this project">Choose standards</button>';
+      return '<button class="catbtn" data-cat="' + x.id + '" aria-pressed="' + (x.id === c && S.mode !== "audit") + '" title="' + esc(x.name) + '">' + esc(x.short) + '</button>';
+    }).join("") + '<button class="catbtn audbtn" data-auditmode="1" aria-pressed="' + (S.mode === "audit") + '" title="Internal audits of ISO 27001 and ISO 42001">Internal audit</button>' + '<button class="catbtn pick" id="catPick" title="Choose the categories, standards and frameworks of this project">Choose standards</button>';
   }
   function addCat(c) {
     S.enabled[CAT[c].hub] = true; S.cat = c; save(); renderCatSwitch(); render(current);
@@ -860,7 +872,9 @@
   }
   function setCat(c) {
     if (!catOn(c)) return;
-    S.cat = c; save();
+    S.cat = c;
+    if (S.mode === "audit" || AU_VIEWS[current]) { S.mode = ""; save(); go("dashboard"); toast(CAT[c].name); return; }
+    save();
     renderCatSwitch(); render(current);
     toast(CAT[c].name);
   }
@@ -1728,11 +1742,11 @@
     var h = '<div class="view-head"><div><h1>' + (isData ? "Data, backup and projects" : "Reports") + '</h1><p>' + (isData ? "Everything you enter lives only in this browser, so keep a backup. Import statuses, manage projects or start over here." : "Exports open in Excel; reports print to PDF or save as Word. Backup and import are under <a href=\"#\" data-goto=\"data\">Data</a>.") + '</p></div></div>' +
       '<div class="grid g2' + (isData ? " only-data" : " only-reports") + '">' +
       '<div class="card rep-card"><h2>Reports</h2><p class="small muted">CSV files with a UTF-8 marker so Greek and accented text opens correctly in Excel.</p><div class="toolbar">' +
-      '<button class="btn" id="xXlsx">Excel workbook (.xlsx), all in one</button><button class="btn" id="xBoard">Board report (print / PDF)</button>' +
+      '<button class="btn" id="xXlsx">Excel workbook (.xlsx), all in one</button><button class="btn" id="xBoard">Board report (print / PDF)</button><button class="btn" data-goto="audithome">Internal audit reports</button>' +
       '<button class="btn ghost" id="xRisk">Risk register</button><button class="btn ghost" id="xEv">Evidence register</button><button class="btn ghost" id="xAct">Actions</button><button class="btn ghost" id="xMap">Full mapping table</button></div>' +
       catList().map(function (c) {
         var fws = catFws(c.id, true);
-        return '<h3 class="rephead">' + esc(c.name) + '</h3><div class="toolbar">' + (c.id === "sec" ? '<button class="btn ghost" id="xSoA">ISO 27001 Statement of Applicability</button>' : '<button class="btn ghost" id="xSoA42">ISO 42001 Statement of Applicability</button><button class="btn ghost" id="xAiSys">AI systems register</button><button class="btn ghost" data-goto="audit">ISO 42001 internal audit</button>') + '</div>' +
+        return '<h3 class="rephead">' + esc(c.name) + '</h3><div class="toolbar">' + (c.id === "sec" ? '<button class="btn ghost" id="xSoA">ISO 27001 Statement of Applicability</button>' : '<button class="btn ghost" id="xSoA42">ISO 42001 Statement of Applicability</button><button class="btn ghost" id="xAiSys">AI systems register</button>') + '</div>' +
           '<p class="small">Gap assessment report (print / PDF, Word):</p><div class="toolbar">' + fws.map(function (f) { return '<button class="btn small" data-assess="' + f.id + '">' + esc(f.short) + '</button>'; }).join("") + '</div>' +
           '<p class="small">Gap report (CSV):</p><div class="toolbar">' + fws.filter(function (f) { return f.id !== "iso27001"; }).map(function (f) { return '<button class="btn ghost small" data-gap="' + f.id + '">' + esc(f.short) + '</button>'; }).join("") + '</div>';
       }).join("") + '</div>' +
@@ -2177,207 +2191,307 @@
     go("actions");
   }
 
-  /* ---------- ISO 42001 internal audit (1.31.0) ----------
-     A checklist of clauses 4 to 10 and the Annex A controls, a findings and corrective-action register, and a printable report.
-     Audit questions are the author's own wording (indicative). Every user value is escaped with esc() before it reaches the page. */
-  var AUD = D.audit42 || { clauses: {}, parents: {}, checks: [] };
-  var AUQ = Object.create(null); AUD.checks.forEach(function (c) { AUQ[c.id] = c; });
+  /* ---------- Internal audit (1.31: ISO 42001; 1.32: ISO 27001 and its own area) ----------
+     One audit per standard: a checklist of clauses 4 to 10 and the Annex A controls, a findings and corrective-action
+     register and a printable report. Audit questions are the author's own wording (indicative).
+     Every user value is escaped with esc() before it reaches the page. */
+  var AU_STDS = ["iso27001", "iso42001"];
+  var AUDS = {
+    iso27001: { data: D.audit27 || { clauses: {}, parents: {}, domains: {}, checks: [] }, short: "ISO 27001", name: "ISO/IEC 27001:2022", sys: "ISMS", sysLong: "information security management system",
+      criteria: "ISO/IEC 27001:2022 (incl. Amd 1:2024) clauses 4 to 10 and the Annex A controls in the Statement of Applicability; the organisation's own ISMS policies and procedures" },
+    iso42001: { data: D.audit42 || { clauses: {}, parents: {}, checks: [] }, short: "ISO 42001", name: "ISO/IEC 42001:2023", sys: "AIMS", sysLong: "AI management system",
+      criteria: "ISO/IEC 42001:2023 clauses 4 to 10 and the Annex A controls in the Statement of Applicability; the organisation's own AI policy and procedures" }
+  };
+  var AUQ = Object.create(null), AUSTD = Object.create(null);
+  AU_STDS.forEach(function (s) { AUDS[s].data.checks.forEach(function (c) { AUQ[c.id] = c; AUSTD[c.id] = s; }); });
   var AU_RTXT = { "": "Not audited", c: "Conforming", ofi: "Conforming, opportunity for improvement", minor: "Minor nonconformity", major: "Major nonconformity", na: "Not applicable" };
-  var AU_RSHORT = { "": "Not audited", c: "Conforming", ofi: "OFI", minor: "Minor NC", major: "Major NC", na: "N/A" };
+  var AU_RSHORT = { "": "Not audited", c: "Conforms", ofi: "OFI", minor: "Minor NC", major: "Major NC", na: "N/A" };
   var AU_RCLS = { "": "s-na", c: "s-impl", ofi: "au-ofi", minor: "s-prog", major: "s-none", na: "s-na" };
   var AU_FTTXT = { major: "Major nonconformity", minor: "Minor nonconformity", ofi: "Opportunity for improvement" };
   var AU_FTSHORT = { major: "Major NC", minor: "Minor NC", ofi: "OFI" };
   var AU_DEF = "Major: a required process or control is missing or has broken down, or several related lapses show that a requirement is not met. Minor: a single lapse or partial gap that does not stop the requirement being met overall. Opportunity for improvement: the requirement is met but could work better; no corrective action is required. Indicative: follow your own audit procedure.";
-  var auf = { tab: "list", sec: "", res: "", q: "", fshow: "open" };
-  function auHas() { var a = S.audit || {}; return Object.keys(a.ans || {}).length > 0 || (a.findings || []).length > 0; }
-  function auAns(id) { return S.audit.ans[id] || { r: "", ev: "" }; }
+  var AU_VIEWS = { audithome: 1, audit: 1, auditfind: 1, auditreport: 1 };
+  var AU_KEEP = { evidence: 1, actions: 1, due: 1, data: 1, guide: 1, about: 1 };
+  var auf = { sec: "", res: "", q: "", fshow: "open", fstd: "" };
+  function auStdOn(s) { return on(s); }
+  function auStdList() { return AU_STDS.filter(auStdOn); }
+  function auCur() { var l = auStdList(); return l.indexOf(S.auStd) >= 0 ? S.auStd : (l[0] || "iso27001"); }
+  function auA(std) { return S.audits[std]; }
+  function auHas() { return AU_STDS.some(function (s) { var a = (S.audits || {})[s] || {}; return Object.keys(a.ans || {}).length > 0 || (a.findings || []).length > 0; }); }
+  function auAns(std, id) { return auA(std).ans[id] || { r: "", ev: "" }; }
   function auIsAnnex(c) { return c.ref.indexOf("A.") === 0; }
-  function auTitle(c) { return auIsAnnex(c) ? (REQ[c.item] ? REQ[c.item].item.name : c.ref) : (AUD.clauses[c.ref] || c.ref); }
-  function auFullRef(c) { return auIsAnnex(c) ? c.ref : (AUD.parents[c.ref] ? AUD.parents[c.ref] + " / " : "") + c.ref; }
-  /* Section a check belongs to: "Clause 6 Planning" or the Annex A group as named in the data. */
-  function auSection(c) {
-    if (auIsAnnex(c)) return REQ[c.item] ? REQ[c.item].item.group : "Annex A";
-    var top = c.ref.split(".")[0]; return "Clause " + top + " " + (AUD.clauses[top] || "");
+  function auItem(std, id) { return std === "iso27001" ? ISO[id] || null : (REQ[id] && REQ[id].fw === "iso42001" ? REQ[id].item : null); }
+  function auItemRef(std, id) { var it = auItem(std, id); return !it ? id : std === "iso27001" ? label(it) : (it.ref || it.id); }
+  function auTitle(std, c) { var it = auItem(std, c.item); return auIsAnnex(c) ? (it ? it.name : c.ref) : (AUDS[std].data.clauses[c.ref] || c.ref); }
+  function auFullRef(std, c) { var p = AUDS[std].data.parents[c.ref]; return auIsAnnex(c) ? c.ref : (p ? p + " / " : "") + c.ref; }
+  /* Section of a check: "Clause 6 Planning", or the Annex A theme (ISO 27001) or group (ISO 42001). */
+  function auSection(std, c) {
+    var d = AUDS[std].data;
+    if (auIsAnnex(c)) { if (std === "iso27001") return (d.domains || {})[c.ref.split(".").slice(0, 2).join(".")] || "Annex A"; var it = auItem(std, c.item); return it ? it.group : "Annex A"; }
+    var top = c.ref.split(".")[0]; return "Clause " + top + " " + (d.clauses[top] || "");
   }
-  function auSoaNa(c) { return auIsAnnex(c) && !!REQ[c.item] && reqCoverage(c.item).v === "na"; }
-  function auFindings(chk) { return S.audit.findings.filter(function (f) { return f.chk === chk; }); }
+  function auSelf(std, c) {
+    if (!c.item || !auItem(std, c.item)) return "";
+    if (std === "iso27001") return isSetCtl(c.item) ? statusText(ctlStatus(c.item)) : "not set";
+    var cv = reqCoverage(c.item); return cv.manual ? covWord("iso42001", cv.v) : "not set";
+  }
+  function auSoaNa(std, c) { return auIsAnnex(c) && !!auItem(std, c.item) && (std === "iso27001" ? ctlStatus(c.item) === "na" : reqCoverage(c.item).v === "na"); }
+  function auFindings(std, chk) { return auA(std).findings.filter(function (f) { return f.chk === chk; }); }
   function auOpen(f) { return f.status !== "Closed"; }
   function auLate(f) { return auOpen(f) && !!f.due && f.due < today(); }
-  function auNoFinding(c) { var r = auAns(c.id).r; return (r === "minor" || r === "major" || r === "ofi") && !auFindings(c.id).length; }
-  function auStats(list) {
+  function auNoFinding(std, c) { var r = auAns(std, c.id).r; return (r === "minor" || r === "major" || r === "ofi") && !auFindings(std, c.id).length; }
+  function auStats(std, list) {
     var st = { total: 0, audited: 0, c: 0, ofi: 0, minor: 0, major: 0, na: 0, noF: 0 };
-    (list || AUD.checks).forEach(function (c) {
-      st.total++; var r = auAns(c.id).r; if (r) { st.audited++; st[r]++; }
-      if (auNoFinding(c)) st.noF++;
+    (list || AUDS[std].data.checks).forEach(function (c) {
+      st.total++; var r = auAns(std, c.id).r; if (r) { st.audited++; st[r]++; }
+      if (auNoFinding(std, c)) st.noF++;
     });
     var base = st.audited - st.na;
     st.rate = base > 0 ? Math.round((st.c + st.ofi) / base * 100) : null;
-    var F = S.audit.findings;
+    st.pct = st.total ? Math.round(st.audited / st.total * 100) : 0;
+    var F = auA(std).findings;
     st.fOpen = F.filter(auOpen).length; st.fLate = F.filter(auLate).length; st.fAll = F.length;
     return st;
   }
-  function auStatsHtml() {
-    var st = auStats();
+  function auSections(std) {
+    var out = [], idx = {};
+    AUDS[std].data.checks.forEach(function (c) { var s = auSection(std, c); if (!idx[s]) { idx[s] = { name: s, list: [] }; out.push(idx[s]); } idx[s].list.push(c); });
+    return out;
+  }
+  function auProgBar(st) {
+    var t = st.total || 1, w = function (n) { return Math.round(n / t * 100); };
+    return '<div class="bar" role="img" aria-label="' + st.audited + ' of ' + st.total + ' checks audited"><span class="b-ok" data-w="' + w(st.c + st.ofi) + '"></span><span class="b-part" data-w="' + w(st.minor) + '"></span><span class="b-gap" data-w="' + w(st.major) + '"></span><span class="b-na" data-w="' + w(st.na) + '"></span></div>';
+  }
+  function auStdSwitch(cur, withAll) {
+    var l = auStdList();
+    if (l.length < 2 && !withAll) return "";
+    return '<div class="fwtabs au-std" role="group" aria-label="Standard">' + (withAll && l.length > 1 ? '<button data-austd="" aria-pressed="' + (!cur) + '">All standards</button>' : "") +
+      l.map(function (s) { return '<button data-austd="' + s + '" aria-pressed="' + (cur === s) + '">' + AUDS[s].short + '</button>'; }).join("") + '</div>';
+  }
+  function bindStdSwitch(el, cb) { $all("[data-austd]", el).forEach(function (b) { b.addEventListener("click", function () { cb(b.dataset.austd); }); }); }
+  function auMetaLine(std) {
+    var m = auA(std).meta, p = [];
+    if (m.title) p.push(esc(m.title));
+    if (m.from || m.to) p.push(esc(m.from || "?") + (m.to && m.to !== m.from ? " to " + esc(m.to) : ""));
+    if (m.lead) p.push("Lead auditor: " + esc(m.lead));
+    return '<p class="small">' + (p.length ? p.join(" · ") : '<span class="muted">No audit details yet.</span>') + '</p>' +
+      (m.indep ? "" : '<p class="small muted">Auditor independence is not confirmed under Audit details. Internal auditors should not audit their own work.</p>');
+  }
+
+  /* Overview: one card per standard, the five steps of an audit and the open findings. */
+  function renderAuditHome() {
+    var el = $("#view-audithome"), l = auStdList();
+    var steps = [["Plan", "Set the scope, criteria, dates and team under Audit details. Confirm the auditors do not audit their own work."], ["Audit", "Work through the checklist: one result and the evidence you saw for each check."], ["Report findings", "Raise a finding for every nonconformity and improvement point."], ["Correct", "Agree the root cause, corrective action, owner and due date with the auditee."], ["Close", "Print the report, then check each corrective action worked before closing the finding."]];
+    var h = '<div class="view-head"><div><h1>Internal audit</h1><p>Plan and run internal audits of your ' + l.map(function (s) { return AUDS[s].short + " " + AUDS[s].sysLong; }).join(" and ") + ', as clause 9.2 asks. The checks are written in our own words as an auditor would test them: what to ask, what to sample, what to look for. They are indicative; use them with your copy of the standard and your own judgement.</p></div></div>' +
+      '<ol class="austeps">' + steps.map(function (x, i) { return '<li><span class="ausn">' + (i + 1) + '</span><strong>' + x[0] + '</strong><span class="small muted">' + x[1] + '</span></li>'; }).join("") + '</ol><div class="grid g2">';
+    l.forEach(function (s) {
+      var st = auStats(s), m = auA(s).meta, next = AUDS[s].data.checks.filter(function (c) { return !auAns(s, c.id).r; })[0];
+      h += '<div class="card aucard"><h2>' + AUDS[s].short + ' internal audit</h2>' + (m.title ? '<p class="small">' + esc(m.title) + (m.from ? " · " + esc(m.from) : "") + '</p>' : '<p class="small muted">Not planned yet: start with Audit details.</p>') +
+        '<p class="small"><strong>' + st.audited + ' of ' + st.total + '</strong> checks audited (' + AUDS[s].data.checks.filter(function (c) { return !auIsAnnex(c); }).length + ' for clauses 4 to 10, ' + AUDS[s].data.checks.filter(auIsAnnex).length + ' Annex A controls)</p>' + auProgBar(st) +
+        '<div class="legend"><span><i class="b-ok"></i>Conforming ' + (st.c + st.ofi) + '</span><span><i class="b-part"></i>Minor NC ' + st.minor + '</span><span><i class="b-gap"></i>Major NC ' + st.major + '</span><span><i class="b-na"></i>N/A ' + st.na + '</span></div>' +
+        '<p class="small">Findings: <strong>' + st.fOpen + '</strong> open' + (st.fLate ? ', <strong class="matgap">' + st.fLate + ' overdue</strong>' : "") + ', ' + (st.fAll - st.fOpen) + ' closed' + (st.noF ? '. <span class="matgap">' + st.noF + ' result' + (st.noF === 1 ? " needs" : "s need") + ' a finding.</span>' : ".") + '</p>' +
+        '<div class="toolbar"><button class="btn" data-augo="audit" data-aus="' + s + '"' + (next ? ' data-aunext="' + esc(next.id) + '"' : "") + '>' + (st.audited ? (next ? "Continue the checklist" : "Open the checklist") : "Start the checklist") + '</button>' +
+        '<button class="btn ghost" data-aumeta="' + s + '">Audit details</button><button class="btn ghost" data-augo="auditfind" data-aus="' + s + '">Findings</button><button class="btn ghost" data-augo="auditreport" data-aus="' + s + '">Report</button></div></div>';
+    });
+    AU_STDS.filter(function (s) { return !auStdOn(s); }).forEach(function (s) {
+      var cat = s === "iso27001" ? "sec" : "ai";
+      h += '<div class="card aucard off"><h2>' + AUDS[s].short + ' internal audit</h2><p class="small muted">' + AUDS[s].short + ' is not switched on in this project. Add the ' + esc(CAT[cat].name) + ' category to audit it.</p><div class="toolbar"><button class="btn ghost" data-catadd="' + cat + '">Add ' + esc(CAT[cat].short) + '</button></div></div>';
+    });
+    h += '</div>';
+    var open = [];
+    l.forEach(function (s) { auA(s).findings.filter(auOpen).forEach(function (f) { open.push({ s: s, f: f }); }); });
+    open.sort(function (a, b) { return (auLate(b.f) - auLate(a.f)) || ((a.f.due || "9999") < (b.f.due || "9999") ? -1 : 1); });
+    h += '<div class="card"><h2>Open findings</h2>' + (open.length ? '<div class="tablewrap"><table><thead><tr><th>Finding</th><th>Type</th><th class="hide-sm">Owner</th><th>Due</th></tr></thead><tbody>' + open.slice(0, 8).map(function (x) {
+      return '<tr class="click" tabindex="0" data-fnd="' + esc(x.f.id) + '" data-fstd="' + x.s + '"><td><span class="small muted">' + AUDS[x.s].short + ' ' + esc(x.f.ref) + '</span> ' + esc(x.f.stmt.length > 110 ? x.f.stmt.slice(0, 107) + "..." : x.f.stmt) + '</td><td>' + auTypePill(x.f.type) + '</td><td class="hide-sm">' + esc(x.f.owner) + '</td><td>' + duePill(x.f.due) + '</td></tr>';
+    }).join("") + '</tbody></table></div>' + (open.length > 8 ? '<p class="small muted">' + (open.length - 8) + ' more under Findings.</p>' : "") : '<p class="small muted">No open findings.</p>') + '</div>';
+    el.innerHTML = h; setWidths(el);
+    el.onclick = function (e) {
+      var g = e.target.closest("[data-augo]");
+      if (g) { S.auStd = g.dataset.aus; if (g.dataset.augo === "auditfind") auf.fstd = g.dataset.aus; auf.sec = ""; auf.res = ""; auf.q = ""; save(); go(g.dataset.augo); if (g.dataset.aunext) auFocus(g.dataset.aunext); return; }
+      var m = e.target.closest("[data-aumeta]"); if (m) { openAuditMeta(m.dataset.aumeta); return; }
+      var tr = e.target.closest("[data-fnd]"); if (tr && !e.target.closest(".chip")) openFinding(tr.dataset.fstd, tr.dataset.fnd);
+    };
+  }
+  function auTypePill(t) { return '<span class="pill ' + (t === "major" ? "s-none" : t === "minor" ? "s-prog" : "au-ofi") + '">' + AU_FTSHORT[t] + '</span>'; }
+  function auFocus(id) {
+    var card = document.querySelector('.auq[data-auq="' + id + '"]'); if (!card) return;
+    card.scrollIntoView({ block: "center" }); var b = card.querySelector("[data-aur]"); if (b) b.focus({ preventScroll: true });
+  }
+
+  /* Checklist */
+  function renderAudit() {
+    var el = $("#view-audit"), std = auCur(), A = AUDS[std], st = auStats(std);
+    if (!auStdList().length) { el.innerHTML = '<p class="muted">Switch on ISO 27001 or ISO 42001 to run an internal audit.</p>'; return; }
+    var h = '<div class="view-head"><div><h1>' + A.short + ' audit checklist</h1>' +
+      '<p>One check per sub-clause of clauses 4 to 10 and per Annex A control. Pick a result, note the evidence you saw, and raise a finding for anything that does not conform. Results save as you go.</p>' + auMetaLine(std) + '</div>' +
+      '<div class="toolbar"><button class="btn ghost" id="auMeta">Audit details</button><button class="btn ghost" id="auRep">Report</button><button class="btn ghost" id="auCsv">Checklist (CSV)</button></div></div>' +
+      auStdSwitch(std) + '<div id="auStats">' + auStatsHtml(std) + '</div>' +
+      '<div class="qnav aunav" role="group" aria-label="Sections">' + auSections(std).map(function (g) {
+        var s2 = auStats(std, g.list), k = "s:" + g.name;
+        return '<button class="qnavb ' + (s2.audited === s2.total ? "qn-done" : s2.audited ? "qn-some" : "qn-none") + '" data-ausec="' + esc(k) + '" aria-pressed="' + (auf.sec === k) + '">' + esc(g.name) + ' <span class="qnavc">' + s2.audited + '/' + s2.total + (s2.minor + s2.major ? ' · ' + (s2.minor + s2.major) + ' NC' : "") + '</span></button>';
+      }).join("") + '</div>' +
+      '<div class="toolbar"><input type="search" id="auQ" placeholder="Search number, title, question or notes" value="' + esc(auf.q) + '" aria-label="Search audit checks">' +
+      '<select id="auS" aria-label="Filter by section"><option value="">All sections</option><option value="cl"' + (auf.sec === "cl" ? " selected" : "") + '>Clauses 4 to 10</option><option value="ax"' + (auf.sec === "ax" ? " selected" : "") + '>Annex A controls</option>' +
+      auSections(std).map(function (g) { return '<option value="s:' + esc(g.name) + '"' + (auf.sec === "s:" + g.name ? " selected" : "") + '>' + esc(g.name) + '</option>'; }).join("") + '</select>' +
+      '<select id="auR" aria-label="Filter by result">' + [["", "Any result"], ["none", "Not audited"], ["nc", "Nonconformities"], ["nof", "Needs a finding"], ["ofi", "Opportunities for improvement"], ["c", "Conforming"], ["na", "Not applicable"]].map(function (x) { return '<option value="' + x[0] + '"' + (auf.res === x[0] ? " selected" : "") + '>' + x[1] + '</option>'; }).join("") + '</select>' +
+      '<button class="btn small" id="auNext">Next not audited</button></div>' +
+      '<div id="auList" class="aulist"></div>';
+    el.innerHTML = h; setWidths(el);
+    $("#auMeta", el).addEventListener("click", function () { openAuditMeta(std); });
+    $("#auRep", el).addEventListener("click", function () { go("auditreport"); });
+    $("#auCsv", el).addEventListener("click", function () { exportAuditCsv(std); });
+    bindStdSwitch(el, function (s) { S.auStd = s; auf.sec = ""; save(); renderAudit(); });
+    $("#auStats", el).addEventListener("click", function (e) { if (e.target.closest("[data-aunof]")) { auf.res = "nof"; auf.sec = ""; auf.q = ""; renderAudit(); } });
+    $all("[data-ausec]", el).forEach(function (b) { b.addEventListener("click", function () { auf.sec = auf.sec === b.dataset.ausec ? "" : b.dataset.ausec; renderAudit(); var x = $('[data-ausec="' + b.dataset.ausec.replace(/"/g, "") + '"]'); if (x) x.focus(); }); });
+    ["auQ", "auS", "auR"].forEach(function (id) {
+      $("#" + id, el).addEventListener(id === "auQ" ? "input" : "change", function () { auf.q = $("#auQ", el).value; auf.sec = $("#auS", el).value; auf.res = $("#auR", el).value; fillAudit(); });
+    });
+    $("#auNext", el).addEventListener("click", function () {
+      var n = A.data.checks.filter(function (c) { return !auAns(std, c.id).r && auMatch(std, c); })[0];
+      if (!n && (auf.sec || auf.res || auf.q)) { n = A.data.checks.filter(function (c) { return !auAns(std, c.id).r; })[0]; if (n) { auf.sec = ""; auf.res = ""; auf.q = ""; renderAudit(); } }
+      if (n) auFocus(n.id); else toast("Every check has a result");
+    });
+    bindAuditList($("#auList", el), std);
+    fillAudit();
+  }
+  function auStatsHtml(std) {
+    var st = auStats(std);
     return '<div class="grid g4">' +
-      stat(st.audited + " / " + st.total, "Checks audited (clauses 4 to 10 and Annex A)") +
+      stat(st.audited + " / " + st.total, "Checks audited") +
       stat(st.rate == null ? "-" : st.rate + "%", "Audited checks that conform (indicative; N/A left out)") +
       stat(st.major + " / " + st.minor, "Major / minor nonconformities") +
       stat(st.fOpen + " / " + st.fLate, "Open / overdue findings") + '</div>' +
       (st.noF ? '<p class="fwnote small au-warn" role="status"><strong>' + st.noF + ' check' + (st.noF === 1 ? " has" : "s have") + ' a nonconformity or opportunity for improvement without a finding.</strong> Raise a finding so that it gets an owner, a corrective action and a due date. <button class="linkish" data-aunof="1">Show them</button></p>' : "");
   }
-  function auMetaLine() {
-    var m = S.audit.meta, p = [];
-    if (m.title) p.push(esc(m.title));
-    if (m.from || m.to) p.push(esc(m.from || "?") + (m.to && m.to !== m.from ? " to " + esc(m.to) : ""));
-    if (m.lead) p.push("Lead auditor: " + esc(m.lead));
-    return '<p class="small">' + (p.length ? p.join(" · ") : '<span class="muted">No audit details yet.</span>') + ' <button class="linkish" id="auMeta2">Audit details</button></p>' +
-      (m.indep ? "" : '<p class="small muted">Auditor independence is not confirmed under Audit details. Internal auditors should not audit their own work.</p>');
-  }
-  function renderAudit() {
-    var el = $("#view-audit"), nF = S.audit.findings.length;
-    var h = '<div class="view-head"><div><h1>ISO 42001 internal audit</h1>' +
-      '<p>Audit the AI management system against clauses 4 to 10 and the Annex A controls. For each check, record the result and the evidence you saw, raise findings with corrective actions, and print the audit report. The questions and what to check are our own wording and indicative: use them with your copy of ISO/IEC 42001 and your own audit judgement.</p>' + auMetaLine() + '</div>' +
-      '<div class="toolbar"><button class="btn ghost" id="auMeta">Audit details</button><button class="btn" id="auRep">Audit report (print / PDF)</button><button class="btn ghost" id="auCsv">Checklist (CSV)</button><button class="btn ghost" id="auFCsv">Findings (CSV)</button></div></div>' +
-      '<div id="auStats">' + auStatsHtml() + '</div>' +
-      '<div class="fwtabs au-tabs" role="group" aria-label="Audit sections"><button data-autab="list" aria-pressed="' + (auf.tab === "list") + '">Checklist (' + AUD.checks.length + ')</button><button data-autab="find" aria-pressed="' + (auf.tab === "find") + '">Findings and corrective actions (' + nF + ')</button></div>';
-    if (auf.tab === "list") {
-      var secs = [];
-      AUD.checks.forEach(function (c) { var s = auSection(c); if (secs.indexOf(s) < 0) secs.push(s); });
-      h += '<div class="toolbar"><input type="search" id="auQ" placeholder="Search number, title, question or notes" value="' + esc(auf.q) + '" aria-label="Search audit checks">' +
-        '<select id="auS" aria-label="Filter by section"><option value="">All sections</option><option value="cl"' + (auf.sec === "cl" ? " selected" : "") + '>Clauses 4 to 10</option><option value="ax"' + (auf.sec === "ax" ? " selected" : "") + '>Annex A controls</option>' +
-        secs.map(function (s) { return '<option value="s:' + esc(s) + '"' + (auf.sec === "s:" + s ? " selected" : "") + '>' + esc(s) + '</option>'; }).join("") + '</select>' +
-        '<select id="auR" aria-label="Filter by result">' + [["", "Any result"], ["none", "Not audited"], ["nc", "Nonconformities"], ["nof", "Needs a finding"], ["ofi", "Opportunities for improvement"], ["c", "Conforming"], ["na", "Not applicable"]].map(function (x) { return '<option value="' + x[0] + '"' + (auf.res === x[0] ? " selected" : "") + '>' + x[1] + '</option>'; }).join("") + '</select></div>' +
-        '<div id="auList" class="aulist"></div>';
-    } else {
-      var F = S.audit.findings;
-      h += '<div class="toolbar"><div class="fwtabs" role="group" aria-label="Show findings">' + [["open", "Open", F.filter(auOpen).length], ["late", "Overdue", F.filter(auLate).length], ["closed", "Closed", F.filter(function (f) { return !auOpen(f); }).length], ["all", "All", F.length]].map(function (x) {
-        return '<button data-aufs="' + x[0] + '" aria-pressed="' + (auf.fshow === x[0]) + '">' + x[1] + ' (' + x[2] + ')</button>'; }).join("") + '</div><button class="btn" id="auFNew">New finding</button></div>' +
-        '<div class="tablewrap"><table><thead><tr><th>ID</th><th>Type</th><th>Clause / control</th><th>Finding</th><th class="hide-sm">Owner</th><th>Due</th><th>Status</th></tr></thead><tbody id="auFBody"></tbody></table></div>' +
-        '<p class="small muted">A nonconformity is closed only after the corrective action has been checked and found effective (ISO 42001 clause 10.2). Findings tracked in Actions also show under Due.</p>';
-    }
-    el.innerHTML = h;
-    $("#auMeta", el).addEventListener("click", openAuditMeta);
-    $("#auMeta2", el).addEventListener("click", openAuditMeta);
-    $("#auRep", el).addEventListener("click", function () { go("auditreport"); });
-    $("#auCsv", el).addEventListener("click", exportAuditCsv);
-    $("#auFCsv", el).addEventListener("click", exportFindingsCsv);
-    $all("[data-autab]", el).forEach(function (b) { b.addEventListener("click", function () { auf.tab = b.dataset.autab; renderAudit(); }); });
-    $("#auStats", el).addEventListener("click", auStatsClick);
-    if (auf.tab === "list") {
-      ["auQ", "auS", "auR"].forEach(function (id) {
-        $("#" + id, el).addEventListener(id === "auQ" ? "input" : "change", function () { auf.q = $("#auQ", el).value; auf.sec = $("#auS", el).value; auf.res = $("#auR", el).value; fillAudit(); });
-      });
-      bindAuditList($("#auList", el));
-      fillAudit();
-    } else {
-      $all("[data-aufs]", el).forEach(function (b) { b.addEventListener("click", function () { auf.fshow = b.dataset.aufs; renderAudit(); }); });
-      $("#auFNew", el).addEventListener("click", function () { openFinding(null, {}); });
-      var fb = $("#auFBody", el);
-      fb.addEventListener("click", function (e) { if (e.target.closest(".chip")) return; var tr = e.target.closest("[data-fnd]"); if (tr) openFinding(tr.dataset.fnd); });
-      fillFindings();
-    }
-  }
-  function auStatsClick(e) {
-    if (!e.target.closest("[data-aunof]")) return;
-    auf.tab = "list"; auf.res = "nof"; auf.sec = ""; auf.q = ""; renderAudit();
-  }
-  function auMatch(c) {
-    var a = auAns(c.id);
+  function auMatch(std, c) {
+    var a = auAns(std, c.id);
     if (auf.sec === "cl" && auIsAnnex(c)) return false;
     if (auf.sec === "ax" && !auIsAnnex(c)) return false;
-    if (auf.sec.indexOf("s:") === 0 && auSection(c) !== auf.sec.slice(2)) return false;
+    if (auf.sec.indexOf("s:") === 0 && auSection(std, c) !== auf.sec.slice(2)) return false;
     if (auf.res === "none" && a.r) return false;
     if (auf.res === "nc" && a.r !== "minor" && a.r !== "major") return false;
-    if (auf.res === "nof" && !auNoFinding(c)) return false;
+    if (auf.res === "nof" && !auNoFinding(std, c)) return false;
     if ((auf.res === "ofi" || auf.res === "c" || auf.res === "na") && a.r !== auf.res) return false;
     var q = auf.q.trim().toLowerCase();
-    if (q && (c.ref + " " + auTitle(c) + " " + c.q + " " + c.look + " " + a.ev).toLowerCase().indexOf(q) < 0) return false;
+    if (q && (c.ref + " " + auTitle(std, c) + " " + c.q + " " + c.look + " " + a.ev).toLowerCase().indexOf(q) < 0) return false;
     return true;
   }
-  function auActHtml(c) {
-    var a = auAns(c.id), fl = auFindings(c.id), need = auNoFinding(c);
+  function auActHtml(std, c) {
+    var a = auAns(std, c.id), fl = auFindings(std, c.id), need = auNoFinding(std, c);
     return (fl.length ? '<span class="small">Findings: ' + fl.map(function (f) { return '<button class="linkish" data-fnd="' + esc(f.id) + '">' + esc(f.ref) + '</button> <span class="pill ' + (auOpen(f) ? "s-prog" : "s-impl") + '">' + esc(f.status) + '</span>'; }).join(" ") + '</span> ' : "") +
       '<button class="btn small ' + (need ? "" : "ghost") + '" data-aufnew="' + esc(c.id) + '">' + (need ? "Raise finding" : "Add finding") + '</button>' +
-      (a.r === "na" && !auSoaNa(c) ? ' <span class="small muted">Not applicable: record why in the notes' + (auIsAnnex(c) ? " and check the exclusion in the SoA" : ". Clauses 4 to 10 always apply for certification") + '.</span>' : "");
+      (a.r === "na" && !auSoaNa(std, c) ? ' <span class="small muted">Not applicable: record why in the notes' + (auIsAnnex(c) ? " and check the exclusion in the SoA" : ". Clauses 4 to 10 always apply for certification") + '.</span>' : "");
+  }
+  function auResBtns(std, c) {
+    var r = auAns(std, c.id).r;
+    return '<div class="aures" role="group" aria-label="Result for ' + esc(c.ref) + '">' + ["c", "ofi", "minor", "major", "na"].map(function (v) {
+      return '<button type="button" class="aurb ' + (r === v ? AU_RCLS[v] + " on" : "") + '" data-aur="' + v + '" data-auid="' + esc(c.id) + '" aria-pressed="' + (r === v) + '" title="' + esc(AU_RTXT[v]) + '">' + AU_RSHORT[v] + '</button>';
+    }).join("") + '</div>';
   }
   function fillAudit() {
     var box = $("#auList"); if (!box) return;
-    var h = "", last = "", n = 0;
-    AUD.checks.forEach(function (c) {
-      if (!auMatch(c)) return;
-      n++;
-      var s = auSection(c), a = auAns(c.id), soaNa = auSoaNa(c);
+    var std = auCur(), h = "", last = "";
+    AUDS[std].data.checks.forEach(function (c) {
+      if (!auMatch(std, c)) return;
+      var s = auSection(std, c), a = auAns(std, c.id), soaNa = auSoaNa(std, c), self = auSelf(std, c);
       if (s !== last) { h += '<h2 class="auhd">' + esc(s) + '</h2>'; last = s; }
       var sid = "aue-" + c.id.replace(/[^a-zA-Z0-9-]/g, "_");
       h += '<div class="auq ' + AU_RCLS[a.r] + '-b" data-auq="' + esc(c.id) + '">' +
-        '<div class="auh"><span class="auref">' + esc(c.ref) + '</span> <strong>' + esc(auTitle(c)) + '</strong>' +
-        (AUD.parents[c.ref] ? ' <span class="small muted">(' + esc(AUD.parents[c.ref]) + ')</span>' : "") +
-        (c.item && REQ[c.item] ? ' ' + itemChip(c.item) : "") +
-        (auIsAnnex(c) && REQ[c.item] ? ' <span class="small muted">Self-assessed: ' + esc(reqCoverage(c.item).manual ? covWord("iso42001", reqCoverage(c.item).v) : "not set") + '</span>' : "") +
+        '<div class="auh"><span class="auref">' + esc(c.ref) + '</span> <strong>' + esc(auTitle(std, c)) + '</strong>' +
+        (AUDS[std].data.parents[c.ref] ? ' <span class="small muted">(' + esc(AUDS[std].data.parents[c.ref]) + ')</span>' : "") +
+        (c.item && auItem(std, c.item) ? ' ' + itemChip(c.item) : "") +
+        (self && auIsAnnex(c) ? ' <span class="small muted">Self-assessed: ' + esc(self) + '</span>' : "") +
         (soaNa ? ' <span class="pill s-na">Excluded in your SoA</span>' : "") + '</div>' +
         '<p class="auqq">' + esc(c.q) + '</p>' +
-        (soaNa ? '<p class="small au-warn">Marked not applicable under Controls. Audit the reason for the exclusion: is it justified and approved, and does no AI system in scope need this control?</p>' : "") +
+        (soaNa ? '<p class="small au-warn">Marked not applicable under Controls. Audit the reason for the exclusion: is it justified and approved, and does nothing in scope need this control?</p>' : "") +
         '<details class="aulook"><summary>What to check</summary><p class="small">' + esc(c.look) + '</p></details>' +
-        '<div class="aurow"><label class="aures">Result <select class="ausel inl ' + AU_RCLS[a.r] + '" data-auid="' + esc(c.id) + '" aria-label="Result for ' + esc(c.ref) + '">' +
-        ["", "c", "ofi", "minor", "major", "na"].map(function (v) { return '<option value="' + v + '"' + (a.r === v ? " selected" : "") + '>' + esc(AU_RTXT[v]) + '</option>'; }).join("") + '</select></label>' +
-        '<div class="auact" data-auact="' + esc(c.id) + '">' + auActHtml(c) + '</div></div>' +
+        '<div class="aurow">' + auResBtns(std, c) + '<div class="auact" data-auact="' + esc(c.id) + '">' + auActHtml(std, c) + '</div></div>' +
         '<label for="' + sid + '" class="small">Evidence seen and notes</label><textarea id="' + sid + '" class="auev" data-auid="' + esc(c.id) + '" maxlength="4000" rows="2" placeholder="Documents and records sampled, people interviewed, what you observed">' + esc(a.ev) + '</textarea>' +
         '</div>';
     });
     box.innerHTML = h || '<p class="muted">No checks match the filters.</p>';
   }
-  function auSet(id, k, v) {
-    var a = S.audit.ans[id] || { r: "", ev: "" };
+  function auSet(std, id, k, v) {
+    var A = auA(std), a = A.ans[id] || { r: "", ev: "" };
     a[k] = v;
-    if (!a.r && !a.ev) delete S.audit.ans[id]; else S.audit.ans[id] = a;
+    if (!a.r && !a.ev) delete A.ans[id]; else A.ans[id] = a;
   }
-  function bindAuditList(box) {
+  function bindAuditList(box, std) {
     var timers = {};
+    var ok = function (id) { return !!id && !!AUQ[id] && AUSTD[id] === std; };
     box.addEventListener("change", function (e) {
-      var t = e.target, id = t.dataset.auid; if (!id || !AUQ[id]) return;
-      if (t.classList.contains("ausel")) {
-        var v = AU_RES.indexOf(t.value) >= 0 ? t.value : "";
-        auSet(id, "r", v); save();
-        t.className = "ausel inl " + AU_RCLS[v];
-        var card = t.closest(".auq"); if (card) card.className = "auq " + AU_RCLS[v] + "-b";
-        var act = box.querySelector('[data-auact="' + id + '"]'); if (act) act.innerHTML = auActHtml(AUQ[id]);
-        var sb = $("#auStats"); if (sb) sb.innerHTML = auStatsHtml();
-        toast(AUQ[id].ref + ": " + AU_RTXT[v] + ((v === "minor" || v === "major") && !auFindings(id).length ? ". Raise a finding for it." : ""));
-      } else if (t.classList.contains("auev")) {
-        clearTimeout(timers[id]); auSet(id, "ev", t.value.slice(0, 4000)); save();
-      }
+      var t = e.target, id = t.dataset.auid; if (!ok(id) || !t.classList.contains("auev")) return;
+      clearTimeout(timers[id]); auSet(std, id, "ev", t.value.slice(0, 4000)); save();
     });
     box.addEventListener("input", function (e) {
-      var t = e.target, id = t.dataset.auid; if (!id || !AUQ[id] || !t.classList.contains("auev")) return;
+      var t = e.target, id = t.dataset.auid; if (!ok(id) || !t.classList.contains("auev")) return;
       clearTimeout(timers[id]);
       var st0 = S;
-      timers[id] = setTimeout(function () { if (st0 !== S || !document.contains(t)) return; auSet(id, "ev", t.value.slice(0, 4000)); save(); }, 600);
+      timers[id] = setTimeout(function () { if (st0 !== S || !document.contains(t)) return; auSet(std, id, "ev", t.value.slice(0, 4000)); save(); }, 600);
     });
     box.addEventListener("click", function (e) {
       if (e.target.closest(".chip")) return;
-      var nb = e.target.closest("[data-aufnew]");
-      if (nb && AUQ[nb.dataset.aufnew]) { var c = AUQ[nb.dataset.aufnew], r = auAns(c.id).r; openFinding(null, { chk: c.id, type: r === "major" || r === "ofi" ? r : "minor", evid: auAns(c.id).ev }); return; }
-      var fb = e.target.closest("[data-fnd]"); if (fb) openFinding(fb.dataset.fnd);
+      var rb = e.target.closest("[data-aur]");
+      if (rb && ok(rb.dataset.auid)) {
+        var id = rb.dataset.auid, cur = auAns(std, id).r, v = AU_RES.indexOf(rb.dataset.aur) >= 0 ? rb.dataset.aur : "";
+        if (v === cur) v = "";            // a second tap clears the result
+        auSet(std, id, "r", v); save();
+        var card = rb.closest(".auq"); if (card) { card.className = "auq " + AU_RCLS[v] + "-b"; var g = card.querySelector(".aures"); if (g) { var w = document.createElement("div"); w.innerHTML = auResBtns(std, AUQ[id]); g.replaceWith(w.firstChild); var nb = card.querySelector('[data-aur="' + rb.dataset.aur + '"]'); if (nb) nb.focus(); } }
+        var act = box.querySelector('[data-auact="' + id + '"]'); if (act) act.innerHTML = auActHtml(std, AUQ[id]);
+        var sb = $("#auStats"); if (sb) sb.innerHTML = auStatsHtml(std);
+        auNavUpdate(std);
+        toast(AUQ[id].ref + ": " + AU_RTXT[v] + ((v === "minor" || v === "major") && !auFindings(std, id).length ? ". Raise a finding for it." : ""));
+        return;
+      }
+      var nb2 = e.target.closest("[data-aufnew]");
+      if (nb2 && ok(nb2.dataset.aufnew)) { var c = AUQ[nb2.dataset.aufnew], r = auAns(std, c.id).r; openFinding(std, null, { chk: c.id, type: r === "major" || r === "ofi" ? r : "minor", evid: auAns(std, c.id).ev }); return; }
+      var fb = e.target.closest("[data-fnd]"); if (fb) openFinding(std, fb.dataset.fnd);
     });
   }
-  function auFindRefs(f) {
-    var h = f.chk && AUQ[f.chk] ? '<span class="auref">' + esc(AUQ[f.chk].ref) + '</span> ' : "";
-    return h + f.items.filter(function (x) { return !(f.chk && AUQ[f.chk] && AUQ[f.chk].item === x); }).map(itemChip).join(" ");
+  function auNavUpdate(std) {
+    auSections(std).forEach(function (g) {
+      var b = document.querySelector('[data-ausec="s:' + g.name.replace(/"/g, "") + '"]'); if (!b) return;
+      var s2 = auStats(std, g.list), c = b.querySelector(".qnavc");
+      b.className = "qnavb " + (s2.audited === s2.total ? "qn-done" : s2.audited ? "qn-some" : "qn-none");
+      if (c) c.textContent = s2.audited + "/" + s2.total + (s2.minor + s2.major ? " · " + (s2.minor + s2.major) + " NC" : "");
+    });
   }
-  function fillFindings() {
-    var body = $("#auFBody"); if (!body) return;
-    var list = S.audit.findings.filter(function (f) {
-      return auf.fshow === "open" ? auOpen(f) : auf.fshow === "late" ? auLate(f) : auf.fshow === "closed" ? !auOpen(f) : true;
-    }).slice().sort(function (a, b) { return a.ref < b.ref ? -1 : 1; });
-    body.innerHTML = list.length ? list.map(function (f) {
-      return '<tr class="click" tabindex="0" data-fnd="' + esc(f.id) + '"><td class="id">' + esc(f.ref) + '</td><td><span class="pill ' + (f.type === "major" ? "s-none" : f.type === "minor" ? "s-prog" : "au-ofi") + '">' + AU_FTSHORT[f.type] + '</span></td>' +
-        '<td>' + auFindRefs(f) + '</td><td>' + esc(f.stmt.length > 160 ? f.stmt.slice(0, 157) + "..." : f.stmt) + '</td><td class="hide-sm">' + esc(f.owner) + '</td>' +
+
+  /* Findings register (all standards or one) */
+  function renderAuditFind() {
+    var el = $("#view-auditfind"), l = auStdList();
+    if (auf.fstd && l.indexOf(auf.fstd) < 0) auf.fstd = "";
+    var stds = auf.fstd ? [auf.fstd] : l, all = [];
+    stds.forEach(function (s) { auA(s).findings.forEach(function (f) { all.push({ s: s, f: f }); }); });
+    var cnt = function (fn) { return all.filter(function (x) { return fn(x.f); }).length; };
+    var h = '<div class="view-head"><div><h1>Findings and corrective actions</h1><p>Every finding from your internal audits: what was found, the evidence, the root cause, the corrective action, who owns it and by when. A nonconformity is closed only after the corrective action has been checked and found effective (clause 10.2).</p></div>' +
+      '<div class="toolbar"><button class="btn" id="auFNew">New finding</button><button class="btn ghost" id="auFCsv">Findings (CSV)</button></div></div>' +
+      auStdSwitch(auf.fstd, true) +
+      '<div class="fwtabs" role="group" aria-label="Show findings">' + [["open", "Open", cnt(auOpen)], ["late", "Overdue", cnt(auLate)], ["closed", "Closed", cnt(function (f) { return !auOpen(f); })], ["all", "All", all.length]].map(function (x) {
+        return '<button data-aufs="' + x[0] + '" aria-pressed="' + (auf.fshow === x[0]) + '">' + x[1] + ' (' + x[2] + ')</button>'; }).join("") + '</div>' +
+      '<div class="tablewrap"><table><thead><tr><th>ID</th><th>Type</th><th>Clause / control</th><th>Finding</th><th class="hide-sm">Owner</th><th>Due</th><th>Status</th></tr></thead><tbody id="auFBody"></tbody></table></div>' +
+      '<p class="small muted">' + esc(AU_DEF) + ' Findings tracked in Actions also show under Due.</p>';
+    el.innerHTML = h;
+    bindStdSwitch(el, function (s) { auf.fstd = s; if (s) S.auStd = s; renderAuditFind(); });
+    $all("[data-aufs]", el).forEach(function (b) { b.addEventListener("click", function () { auf.fshow = b.dataset.aufs; renderAuditFind(); }); });
+    $("#auFNew", el).addEventListener("click", function () { openFinding(auf.fstd || auCur(), null, {}); });
+    $("#auFCsv", el).addEventListener("click", function () { exportFindingsCsv(stds); });
+    var list = all.filter(function (x) { var f = x.f; return auf.fshow === "open" ? auOpen(f) : auf.fshow === "late" ? auLate(f) : auf.fshow === "closed" ? !auOpen(f) : true; })
+      .sort(function (a, b) { return a.s !== b.s ? (a.s < b.s ? -1 : 1) : (a.f.ref < b.f.ref ? -1 : 1); });
+    var body = $("#auFBody", el);
+    body.innerHTML = list.length ? list.map(function (x) {
+      var f = x.f, c = f.chk && AUQ[f.chk] ? AUQ[f.chk] : null;
+      return '<tr class="click" tabindex="0" data-fnd="' + esc(f.id) + '" data-fstd="' + x.s + '"><td class="id">' + (l.length > 1 ? '<span class="small muted">' + AUDS[x.s].short + '</span><br>' : "") + esc(f.ref) + '</td><td>' + auTypePill(f.type) + '</td>' +
+        '<td>' + (c ? '<span class="auref">' + esc(c.ref) + '</span> ' : "") + f.items.filter(function (i) { return !(c && c.item === i); }).map(itemChip).join(" ") + '</td><td>' + esc(f.stmt.length > 160 ? f.stmt.slice(0, 157) + "..." : f.stmt) + '</td><td class="hide-sm">' + esc(f.owner) + '</td>' +
         '<td>' + (auOpen(f) ? duePill(f.due) : esc(f.closed || "")) + '</td><td><span class="pill ' + (auOpen(f) ? (auLate(f) ? "s-none" : "s-prog") : "s-impl") + '">' + esc(f.status) + '</span></td></tr>';
     }).join("") : '<tr><td colspan="7" class="empty">No findings here. Raise them from the checklist, or add one with New finding.</td></tr>';
+    body.addEventListener("click", function (e) { if (e.target.closest(".chip")) return; var tr = e.target.closest("[data-fnd]"); if (tr) openFinding(tr.dataset.fstd, tr.dataset.fnd); });
   }
-  /* ISO 42001 items typed by reference ("A.5.2", "6.1.2", "Cl. 9") or id; only ISO 42001 items are accepted. */
-  function au42Resolve(t) {
-    t = String(t || "").trim().toLowerCase().replace(/^cl(ause)?\.?\s*/, ""); if (!t) return null;
+  /* Items typed by reference, only from the audited standard. */
+  function auResolve(std, t) {
+    t = String(t || "").trim(); if (!t) return null;
+    if (std === "iso27001") { var r = resolveId(t.replace(/^cl(ause)?\.?\s*/i, "")); return r && ISO[r] ? r : null; }
+    t = t.toLowerCase().replace(/^cl(ause)?\.?\s*/, "");
     var hit = null;
     D.requirements.iso42001.forEach(function (it) {
       if (hit) return;
@@ -2387,30 +2501,32 @@
     if (!hit) { var top = t.split(".")[0]; if (/^(4|5|7|8|9|10)$/.test(top) && REQ["42-" + top]) hit = "42-" + top; }
     return hit;
   }
-  function openFinding(id, preset) {
+  function auItemList(std) { return std === "iso27001" ? D.iso27001 : D.requirements.iso42001; }
+  function openFinding(std, id, preset) {
+    if (AU_STDS.indexOf(std) < 0) return;
     preset = preset || {};
-    var f = id ? S.audit.findings.filter(function (x) { return x.id === id; })[0] : null;
+    var A = auA(std), f = id ? A.findings.filter(function (x) { return x.id === id; })[0] : null;
     if (id && !f) return;
-    var isNew = !f;
+    var isNew = !f, CH = AUDS[std].data.checks;
     if (isNew) {
-      var c0 = preset.chk && AUQ[preset.chk] ? AUQ[preset.chk] : null, ty = AU_FTYPE.indexOf(preset.type) >= 0 ? preset.type : "minor";
+      var c0 = preset.chk && AUQ[preset.chk] && AUSTD[preset.chk] === std ? AUQ[preset.chk] : null, ty = AU_FTYPE.indexOf(preset.type) >= 0 ? preset.type : "minor";
       f = { id: uid(), ref: "", type: ty, chk: c0 ? c0.id : "", items: c0 && c0.item ? [c0.item] : [], stmt: "", evid: String(preset.evid || "").slice(0, 4000), corr: "", cause: "", action: "", owner: "", due: inDays(ty === "major" ? 30 : ty === "minor" ? 90 : 180), status: "Open", verBy: "", verDate: "", eff: "", verNote: "", raised: today(), closed: "", act: "" };
     }
     var c = f.chk && AUQ[f.chk] ? AUQ[f.chk] : null;
-    var prim = f.items[0] || "", others = f.items.slice(1).map(function (x) { return REQ[x] ? REQ[x].item.ref : x; }).join(", ");
+    var prim = f.items[0] || "", others = f.items.slice(1).map(function (x) { return auItemRef(std, x); }).join(", ");
     var act = f.act ? S.actions.filter(function (a) { return a.id === f.act; })[0] : null;
-    var h = (c ? '<p class="desc small"><strong>' + esc(auFullRef(c)) + ' ' + esc(auTitle(c)) + '</strong><br>' + esc(c.q) + '</p>' : "") +
+    var h = '<p class="small muted">' + AUDS[std].name + ' internal audit</p>' + (c ? '<p class="desc small"><strong>' + esc(auFullRef(std, c)) + ' ' + esc(auTitle(std, c)) + '</strong><br>' + esc(c.q) + '</p>' : "") +
       '<div class="row2"><div class="field"><label for="fT">Type</label><select id="fT">' + AU_FTYPE.map(function (v) { return '<option value="' + v + '"' + (f.type === v ? " selected" : "") + '>' + AU_FTTXT[v] + '</option>'; }).join("") + '</select></div>' +
       '<div class="field"><label for="fS">Status</label><select id="fS">' + AU_FST.map(function (v) { return '<option' + (f.status === v ? " selected" : "") + '>' + esc(v) + '</option>'; }).join("") + '</select></div></div>' +
-      '<p class="small muted">' + esc(AU_DEF) + '</p>' +
-      '<div class="field"><label for="fC">Audit check</label><select id="fC"><option value="">None (general finding)</option>' + AUD.checks.map(function (x) { return '<option value="' + esc(x.id) + '"' + (f.chk === x.id ? " selected" : "") + '>' + esc(x.ref + " " + auTitle(x) + (AUD.checks.filter(function (y) { return y.ref === x.ref; }).length > 1 ? " (" + x.id.split("-").pop() + ")" : "")) + '</option>'; }).join("") + '</select></div>' +
-      '<div class="row2"><div class="field"><label for="fI">ISO 42001 item it concerns</label><select id="fI"><option value="">None</option>' + D.requirements.iso42001.map(function (it) { return '<option value="' + esc(it.id) + '"' + (prim === it.id ? " selected" : "") + '>' + esc((it.ref || it.id) + " " + it.name) + '</option>'; }).join("") + '</select></div>' +
-      '<div class="field"><label for="fI2">Other ISO 42001 items <span class="small muted">(numbers, comma-separated)</span></label><input type="text" id="fI2" value="' + esc(others) + '" placeholder="e.g. A.6.2.4, 6.1.3"></div></div>' +
-      '<div class="field"><label for="fSt">Finding <span class="small muted">(what does not meet which requirement)</span></label><textarea id="fSt" maxlength="4000" placeholder="State the requirement, what was found and why it does not meet it">' + esc(f.stmt) + '</textarea></div>' +
+      '<details class="small"><summary>Major, minor or improvement?</summary><p>' + esc(AU_DEF) + '</p></details>' +
+      '<div class="field"><label for="fC">Audit check</label><select id="fC"><option value="">None (general finding)</option>' + CH.map(function (x) { return '<option value="' + esc(x.id) + '"' + (f.chk === x.id ? " selected" : "") + '>' + esc(x.ref + " " + auTitle(std, x) + (CH.filter(function (y) { return y.ref === x.ref; }).length > 1 ? " (" + x.id.split("-").pop() + ")" : "")) + '</option>'; }).join("") + '</select></div>' +
+      '<div class="row2"><div class="field"><label for="fI">' + AUDS[std].short + ' item it concerns</label><select id="fI"><option value="">None</option>' + auItemList(std).map(function (it) { return '<option value="' + esc(it.id) + '"' + (prim === it.id ? " selected" : "") + '>' + esc(auItemRef(std, it.id) + " " + it.name) + '</option>'; }).join("") + '</select></div>' +
+      '<div class="field"><label for="fI2">Other ' + AUDS[std].short + ' items <span class="small muted">(numbers, comma-separated)</span></label><input type="text" id="fI2" value="' + esc(others) + '" placeholder="' + (std === "iso27001" ? "e.g. A.8.8, 6.1.3" : "e.g. A.6.2.4, 6.1.3") + '"></div></div>' +
+      '<div class="field"><label for="fSt">Finding <span class="small muted">(which requirement, what you found, why it does not meet it)</span></label><textarea id="fSt" maxlength="4000" placeholder="Requirement: ... Found: ... Because: ...">' + esc(f.stmt) + '</textarea></div>' +
       '<div class="field"><label for="fE">Objective evidence</label><textarea id="fE" maxlength="4000" placeholder="Records sampled, interviews, observations, with dates and references">' + esc(f.evid) + '</textarea></div>' +
       '<p class="maphead">Correction and corrective action</p>' +
       '<div class="field"><label for="fCo">Correction <span class="small muted">(immediate fix of this case)</span></label><textarea id="fCo" maxlength="2000">' + esc(f.corr) + '</textarea></div>' +
-      '<div class="field"><label for="fRc">Root cause</label><textarea id="fRc" maxlength="2000" placeholder="Why did it happen? For example: five whys">' + esc(f.cause) + '</textarea></div>' +
+      '<div class="field"><label for="fRc">Root cause</label><textarea id="fRc" maxlength="2000" placeholder="Why did it happen? For example: ask why five times">' + esc(f.cause) + '</textarea></div>' +
       '<div class="field"><label for="fA">Corrective action <span class="small muted">(removes the cause so it does not happen again)</span></label><textarea id="fA" maxlength="2000">' + esc(f.action) + '</textarea></div>' +
       '<div class="row2"><div class="field"><label for="fO">Owner</label><input type="text" id="fO" list="ownList" maxlength="120" value="' + esc(f.owner) + '"></div>' +
       '<div class="field"><label for="fD">Due</label><input type="date" id="fD" value="' + esc(f.due) + '"></div></div>' + ownDatalist() +
@@ -2423,24 +2539,22 @@
         : '<label class="check small"><input type="checkbox" id="fTrack"' + (isNew && f.type !== "ofi" ? " checked" : "") + '> Track the corrective action in Actions, so that it shows under Due</label>') +
       '<p class="small muted">Raised ' + esc(f.raised || today()) + (f.closed ? " · closed " + esc(f.closed) : "") + '. Due dates default to 30 days for a major and 90 days for a minor nonconformity; change them to your audit procedure.</p>' +
       '<div class="toolbar"><button class="btn" id="fSave">Save</button>' + (isNew ? "" : '<button class="btn danger" id="fDel">Delete</button>') + '</div>';
-    openPanel(isNew ? "New audit finding" : "Finding " + f.ref, h, function (body) {
-      $("#fC", body).addEventListener("change", function () {
-        var cc = AUQ[this.value], pi = $("#fI", body);
-        if (cc && cc.item && !pi.value) pi.value = cc.item;
-      });
+    openPanel(isNew ? "New audit finding" : AUDS[std].short + " finding " + f.ref, h, function (body) {
+      $("#fC", body).addEventListener("change", function () { var cc = AUQ[this.value], pi = $("#fI", body); if (cc && cc.item && !pi.value) pi.value = cc.item; });
+      $("#fT", body).addEventListener("change", function () { var tr0 = $("#fTrack", body); if (tr0 && isNew) tr0.checked = this.value !== "ofi"; });
       $("#fSave", body).addEventListener("click", function () {
         var g = function (s) { return $(s, body).value.trim(); };
         var n = { type: $("#fT", body).value, status: $("#fS", body).value, chk: $("#fC", body).value, stmt: g("#fSt").slice(0, 4000), evid: g("#fE").slice(0, 4000), corr: g("#fCo").slice(0, 2000), cause: g("#fRc").slice(0, 2000), action: g("#fA").slice(0, 2000),
           owner: g("#fO").slice(0, 120), due: $("#fD", body).value, verBy: g("#fVb").slice(0, 120), verDate: $("#fVd", body).value, eff: $("#fEf", body).value, verNote: g("#fVn").slice(0, 2000) };
         if (AU_FTYPE.indexOf(n.type) < 0 || AU_FST.indexOf(n.status) < 0) return;
-        if (n.chk && !AUQ[n.chk]) n.chk = "";
+        if (n.chk && !(AUQ[n.chk] && AUSTD[n.chk] === std)) n.chk = "";
         if (["yes", "no"].indexOf(n.eff) < 0) n.eff = "";
         if (!AU_DATE.test(n.due)) n.due = ""; if (!AU_DATE.test(n.verDate)) n.verDate = "";
         if (!n.stmt) { toast("Write the finding"); $("#fSt", body).focus(); return; }
         var items = [], pi = $("#fI", body).value, bad = [];
-        if (pi && REQ[pi] && REQ[pi].fw === "iso42001") items.push(pi);
-        g("#fI2").split(/[,;]+/).forEach(function (t) { t = t.trim(); if (!t) return; var r = au42Resolve(t); if (r) { if (items.indexOf(r) < 0) items.push(r); } else bad.push(t); });
-        if (bad.length) { toast("Not an ISO 42001 item: " + bad.join(", ")); return; }
+        if (pi && auItem(std, pi)) items.push(pi);
+        g("#fI2").split(/[,;]+/).forEach(function (t) { t = t.trim(); if (!t) return; var r = auResolve(std, t); if (r) { if (items.indexOf(r) < 0) items.push(r); } else bad.push(t); });
+        if (bad.length) { toast("Not an " + AUDS[std].short + " item: " + bad.join(", ")); return; }
         if (n.status === "Closed" && n.type !== "ofi") {
           var miss = [];
           if (!n.cause) miss.push("root cause"); if (!n.action) miss.push("corrective action");
@@ -2449,17 +2563,15 @@
         }
         if (n.verDate && n.verDate > today()) { toast("The verification date is in the future"); return; }
         if (n.verDate && f.raised && n.verDate < f.raised) { toast("The verification date is before the finding was raised (" + f.raised + ")"); return; }
+        if (isNew && (A.seq >= 9999 || A.findings.length >= 1000)) { toast("Too many findings in this audit: start a new audit"); return; }
         var wasOpen = auOpen(f);
         Object.keys(n).forEach(function (k) { f[k] = n[k]; });
         f.items = items.slice(0, 20);
         if (f.status === "Closed") { if (wasOpen || !f.closed) f.closed = today(); } else f.closed = "";
-        if (isNew) {
-          if (S.audit.seq >= 9999 || S.audit.findings.length >= 1000) { toast("Too many findings in this audit: start a new audit"); return; }
-          S.audit.seq++; f.ref = "F-" + ("00" + S.audit.seq).slice(-3); f.raised = today(); S.audit.findings.push(f);
-        }
+        if (isNew) { A.seq++; f.ref = "F-" + ("00" + A.seq).slice(-3); f.raised = today(); A.findings.push(f); }
         var tr = $("#fTrack", body);
         if (tr && tr.checked && !f.act) {
-          var a = { id: uid(), title: ("Corrective action " + f.ref + ": " + (f.action || f.stmt)).slice(0, 200), link: f.items[0] || "", owner: f.owner, due: f.due || inDays(90), status: "Open", notes: "From ISO 42001 internal audit finding " + f.ref + ". Close the finding in Internal audit after checking that the action worked.", created: today() };
+          var a = { id: uid(), title: ("Corrective action " + AUDS[std].short + " " + f.ref + ": " + (f.action || f.stmt)).slice(0, 200), link: f.items[0] || "", owner: f.owner, due: f.due || inDays(90), status: "Open", notes: "From " + AUDS[std].short + " internal audit finding " + f.ref + ". Close the finding under Internal audit after checking that the action worked.", created: today() };
           S.actions.push(a); f.act = a.id;
         }
         var la = f.act ? S.actions.filter(function (x) { return x.id === f.act; })[0] : null;
@@ -2472,99 +2584,112 @@
       var del = $("#fDel", body);
       if (del) del.addEventListener("click", function () {
         if (!confirm("Delete finding " + f.ref + "?" + (f.act ? " The linked action stays in Actions." : ""))) return;
-        S.audit.findings = S.audit.findings.filter(function (x) { return x.id !== f.id; }); save(); closePanel(); render(current); toast("Finding deleted");
+        A.findings = A.findings.filter(function (x) { return x.id !== f.id; }); save(); closePanel(); render(current); toast("Finding deleted");
       });
     });
   }
-  function openAuditMeta() {
-    var m = S.audit.meta;
+  function openAuditMeta(std) {
+    if (AU_STDS.indexOf(std) < 0) std = auCur();
+    var A = auA(std), m = A.meta;
     var t = function (id, lab, k, ph, max) { return '<div class="field"><label for="' + id + '">' + lab + '</label><input type="text" id="' + id + '" maxlength="' + max + '" value="' + esc(m[k]) + '" placeholder="' + esc(ph || "") + '"></div>'; };
-    var h = t("amT", "Audit", "title", "e.g. AIMS internal audit 2027", 200) +
-      '<div class="field"><label for="amS">Scope</label><textarea id="amS" maxlength="2000" placeholder="Processes, sites, AI systems and Annex A controls covered by this audit">' + esc(m.scope) + '</textarea></div>' +
-      '<div class="field"><label for="amC">Criteria</label><textarea id="amC" maxlength="2000" placeholder="ISO/IEC 42001:2023 clauses 4 to 10 and the Annex A controls in the Statement of Applicability; the AI policy and procedures">' + esc(m.criteria) + '</textarea></div>' +
+    var ta = function (id, lab, k, ph, max) { return '<div class="field"><label for="' + id + '">' + lab + '</label><textarea id="' + id + '" maxlength="' + max + '" placeholder="' + esc(ph || "") + '">' + esc(m[k]) + '</textarea></div>'; };
+    var h = '<p class="small muted">' + AUDS[std].name + ' internal audit. The audit plan: what is audited, against what, by whom and when.</p>' +
+      t("amT", "Audit", "title", "e.g. " + AUDS[std].sys + " internal audit 2027", 200) +
+      ta("amO", "Objectives", "objectives", "e.g. confirm the " + AUDS[std].sys + " meets " + AUDS[std].short + " and our own requirements before the certification audit", 2000) +
+      ta("amS", "Scope", "scope", "Processes, sites, systems and Annex A controls covered by this audit", 2000) +
+      ta("amC", "Criteria", "criteria", AUDS[std].criteria, 2000) +
+      ta("amM", "Method and sampling", "method", "e.g. interviews, document review, observation; samples of 3 to 5 records per control, chosen at random from the last 12 months", 2000) +
       '<div class="row2"><div class="field"><label for="amF">From</label><input type="date" id="amF" value="' + esc(m.from) + '"></div><div class="field"><label for="amTo">To</label><input type="date" id="amTo" value="' + esc(m.to) + '"></div></div>' +
       '<div class="row2">' + t("amL", "Lead auditor", "lead", "", 120) + t("amTe", "Audit team", "team", "", 400) + '</div>' +
-      t("amA", "Auditees (roles)", "auditees", "e.g. AI governance lead, data science lead", 400) +
+      t("amA", "Auditees (roles)", "auditees", "e.g. CISO, IT operations lead, HR", 400) +
       '<label class="check"><input type="checkbox" id="amI"' + (m.indep ? " checked" : "") + '> The auditors are independent: no one audits their own work</label>' +
       t("amCl", "Report classification", "cls", "e.g. Internal, Confidential", 40) +
-      '<div class="field"><label for="amSu">Audit conclusion <span class="small muted">(for the report; leave empty to generate a summary)</span></label><textarea id="amSu" maxlength="4000">' + esc(m.summary) + '</textarea></div>' +
+      ta("amSu", "Audit conclusion <span class=\"small muted\">(for the report; leave empty to generate a summary)</span>", "summary", "", 4000) +
       '<div class="toolbar"><button class="btn" id="amSave">Save</button><button class="btn danger" id="amClear">Start a new audit</button></div>' +
-      '<p class="small muted">Start a new audit clears the results, notes and findings of this project\'s ISO 42001 audit. Download a backup or print the report first. Actions created from findings stay.</p>';
-    openPanel("Audit details", h, function (body) {
+      '<p class="small muted">Start a new audit clears the results and notes of this ' + AUDS[std].short + ' audit and its closed findings. Open findings stay, so you can follow them up in the next audit. Download a backup or print the report first.</p>';
+    openPanel("Audit details: " + AUDS[std].short, h, function (body) {
       $("#amSave", body).addEventListener("click", function () {
         var g = function (s, n) { return $(s, body).value.trim().slice(0, n); };
         var f = $("#amF", body).value, to = $("#amTo", body).value;
         if (f && to && to < f) { toast("The end date is before the start date"); return; }
-        S.audit.meta = { title: g("#amT", 200), scope: g("#amS", 2000), criteria: g("#amC", 2000), from: AU_DATE.test(f) ? f : "", to: AU_DATE.test(to) ? to : "", lead: g("#amL", 120), team: g("#amTe", 400), auditees: g("#amA", 400), indep: $("#amI", body).checked, cls: g("#amCl", 40), summary: g("#amSu", 4000) };
+        A.meta = { title: g("#amT", 200), objectives: g("#amO", 2000), scope: g("#amS", 2000), criteria: g("#amC", 2000), method: g("#amM", 2000), from: AU_DATE.test(f) ? f : "", to: AU_DATE.test(to) ? to : "", lead: g("#amL", 120), team: g("#amTe", 400), auditees: g("#amA", 400), indep: $("#amI", body).checked, cls: g("#amCl", 40), summary: g("#amSu", 4000) };
         save(); closePanel(); render(current); toast("Audit details saved");
       });
       $("#amClear", body).addEventListener("click", function () {
         if (!auHas()) { toast("Nothing to clear"); return; }
-        if (!confirm("Clear all results, notes and " + S.audit.findings.length + " finding(s) of this audit? This cannot be undone. Download a backup first if you need them.")) return;
-        S.audit = normAudit({ meta: { criteria: S.audit.meta.criteria, cls: S.audit.meta.cls, indep: false } });
+        var keep = A.findings.filter(auOpen);
+        if (!confirm("Start a new " + AUDS[std].short + " audit? Results, notes and " + (A.findings.length - keep.length) + " closed finding(s) are cleared; " + keep.length + " open finding(s) stay for follow-up. This cannot be undone.")) return;
+        S.audits[std] = normAudit({ meta: { criteria: m.criteria, method: m.method, cls: m.cls, indep: false }, findings: keep, seq: A.seq }, std);
         save(); closePanel(); render(current); toast("New audit started");
       });
     });
   }
-  /* Results by clause or Annex A group, for the report. */
-  function auBySection() {
-    var out = [], idx = {};
-    AUD.checks.forEach(function (c) { var s = auSection(c); if (!idx[s]) { idx[s] = { name: s, list: [] }; out.push(idx[s]); } idx[s].list.push(c); });
-    return out.map(function (g) { var st = auStats(g.list); st.name = g.name; return st; });
-  }
-  function auConclusion(st) {
-    if (S.audit.meta.summary) return esc(S.audit.meta.summary);
+  function auConclusion(std, st) {
+    var A = AUDS[std], m = auA(std).meta;
+    if (m.summary) return esc(m.summary);
     if (!st.audited) return "No checks have been audited yet.";
     var p = [st.audited + " of " + st.total + " checks were audited" + (st.na ? " (" + st.na + " not applicable)" : "") + "."];
-    p.push(st.major ? st.major + " major nonconformit" + (st.major === 1 ? "y was" : "ies were") + " found; the AI management system does not yet meet the requirements in " + (st.major === 1 ? "that area" : "those areas") + "." : "No major nonconformity was found.");
-    if (st.minor) p.push(st.minor + " minor nonconformit" + (st.minor === 1 ? "y" : "ies") + " and " + st.ofi + " opportunit" + (st.ofi === 1 ? "y" : "ies") + " for improvement were recorded.");
+    p.push(st.major ? st.major + " major nonconformit" + (st.major === 1 ? "y was" : "ies were") + " found; the " + A.sys + " does not yet meet the requirements in " + (st.major === 1 ? "that area" : "those areas") + "." : "No major nonconformity was found.");
+    if (st.minor || st.ofi) p.push(st.minor + " minor nonconformit" + (st.minor === 1 ? "y" : "ies") + " and " + st.ofi + " opportunit" + (st.ofi === 1 ? "y" : "ies") + " for improvement were recorded.");
     if (st.audited < st.total) p.push((st.total - st.audited) + " checks were not audited in this audit and should be covered within the audit programme.");
+    var prev = auA(std).findings.filter(function (f) { return auOpen(f) && m.from && f.raised && f.raised < m.from; }).length;
+    if (prev) p.push(prev + " finding" + (prev === 1 ? " from an earlier audit is" : "s from earlier audits are") + " still open.");
     p.push("This summary was generated from the recorded results; review it before sharing.");
     return esc(p.join(" "));
   }
   function renderAuditReport() {
-    var el = $("#view-auditreport"), m = S.audit.meta, st = auStats(), F = S.audit.findings.slice().sort(function (a, b) { return a.ref < b.ref ? -1 : 1; });
+    var el = $("#view-auditreport"), std = auCur(), A = AUDS[std], m = auA(std).meta, st = auStats(std), F = auA(std).findings.slice().sort(function (a, b) { return a.ref < b.ref ? -1 : 1; });
+    if (!auStdList().length) { el.innerHTML = '<p class="muted">Switch on ISO 27001 or ISO 42001 to run an internal audit.</p>'; return; }
     var row = function (k, v) { return v ? '<tr><th scope="row">' + k + '</th><td>' + v + '</td></tr>' : ""; };
-    var h = '<div class="toolbar noprint"><button class="btn" id="arPrint">Print or save as PDF</button><button class="btn ghost" data-goto="audit">Back</button></div>' +
-      '<article class="report aurep"><header><p class="small muted">ISO/IEC 42001 internal audit report · ' + esc(today()) + (m.cls ? ' · <strong>' + esc(m.cls) + '</strong>' : "") + '</p><h1>' + esc(S.org || projName() || "Organisation") + '</h1>' + (m.title ? '<p>' + esc(m.title) + '</p>' : "") + '</header>' +
+    var h = '<div class="noprint">' + auStdSwitch(std) + '</div><div class="toolbar noprint"><button class="btn" id="arPrint">Print or save as PDF</button><button class="btn ghost" data-goto="audit">Back to the checklist</button><label class="check small"><input type="checkbox" id="arAll"' + (auf.repAll ? " checked" : "") + '> Include checks not audited</label></div>' +
+      '<article class="report aurep"><header><p class="small muted">' + A.name + ' internal audit report · ' + esc(today()) + (m.cls ? ' · <strong>' + esc(m.cls) + '</strong>' : "") + '</p><h1>' + esc(S.org || projName() || "Organisation") + '</h1>' + (m.title ? '<p>' + esc(m.title) + '</p>' : "") + '</header>' +
       '<h2>Audit details</h2><table class="aumeta"><tbody>' +
-      row("Scope", esc(m.scope || S.scope || "")) + row("Criteria", esc(m.criteria || "ISO/IEC 42001:2023 clauses 4 to 10 and the Annex A controls in the Statement of Applicability")) +
+      row("Objectives", esc(m.objectives)) + row("Scope", esc(m.scope || S.scope || "")) + row("Criteria", esc(m.criteria || A.criteria)) + row("Method", esc(m.method)) +
       row("Dates", esc((m.from || "") + (m.to && m.to !== m.from ? " to " + m.to : ""))) + row("Lead auditor", esc(m.lead)) + row("Audit team", esc(m.team)) + row("Auditees", esc(m.auditees)) +
       row("Independence", m.indep ? "Confirmed: no auditor audited their own work" : "Not confirmed") + '</tbody></table>' +
       '<h2>Summary</h2><div class="kpis"><div><b>' + st.audited + '/' + st.total + '</b><span>checks audited</span></div><div><b>' + (st.rate == null ? "-" : st.rate + "%") + '</b><span>conform (indicative)</span></div><div><b>' + st.major + '</b><span>major NC</span></div><div><b>' + st.minor + '</b><span>minor NC</span></div><div><b>' + st.ofi + '</b><span>OFI</span></div></div>' +
-      '<p>' + auConclusion(st) + '</p>' +
+      '<p>' + auConclusion(std, st) + '</p>' +
       '<h2>Results by clause and control group</h2><table class="long"><thead><tr><th>Area</th><th>Audited</th><th>Conforming</th><th>OFI</th><th>Minor NC</th><th>Major NC</th><th>N/A</th></tr></thead><tbody>' +
-      auBySection().map(function (g) { return '<tr><td>' + esc(g.name) + '</td><td>' + g.audited + '/' + g.total + '</td><td>' + g.c + '</td><td>' + g.ofi + '</td><td>' + g.minor + '</td><td>' + g.major + '</td><td>' + g.na + '</td></tr>'; }).join("") + '</tbody></table>' +
+      auSections(std).map(function (g) { var s2 = auStats(std, g.list); return '<tr><td>' + esc(g.name) + '</td><td>' + s2.audited + '/' + s2.total + '</td><td>' + s2.c + '</td><td>' + s2.ofi + '</td><td>' + s2.minor + '</td><td>' + s2.major + '</td><td>' + s2.na + '</td></tr>'; }).join("") + '</tbody></table>' +
       '<h2>Findings (' + F.length + ')</h2>' + (F.length ? '<table class="long detail"><thead><tr><th>ID</th><th>Type and reference</th><th>Finding and evidence</th><th>Correction, root cause and corrective action</th><th>Owner, due, status</th></tr></thead><tbody>' + F.map(function (f) {
         var c = f.chk && AUQ[f.chk] ? AUQ[f.chk] : null;
-        return '<tr><td>' + esc(f.ref) + '</td><td>' + AU_FTTXT[f.type] + (c ? '<br><span class="small">' + esc(c.ref + " " + auTitle(c)) + '</span>' : "") + (f.items.length ? '<br><span class="small muted">' + esc(f.items.map(function (x) { return REQ[x] ? REQ[x].item.ref : x; }).join(", ")) + '</span>' : "") + '</td>' +
+        return '<tr><td>' + esc(f.ref) + '</td><td>' + AU_FTTXT[f.type] + (c ? '<br><span class="small">' + esc(c.ref + " " + auTitle(std, c)) + '</span>' : "") + (f.items.length ? '<br><span class="small muted">' + esc(f.items.map(function (x) { return auItemRef(std, x); }).join(", ")) + '</span>' : "") + (m.from && f.raised && f.raised < m.from ? '<br><span class="small muted">From an earlier audit (' + esc(f.raised) + ')</span>' : "") + '</td>' +
           '<td>' + esc(f.stmt) + (f.evid ? '<br><span class="small muted">Evidence: ' + esc(f.evid) + '</span>' : "") + '</td>' +
           '<td>' + [["Correction", f.corr], ["Root cause", f.cause], ["Corrective action", f.action]].filter(function (x) { return x[1]; }).map(function (x) { return '<span class="small"><strong>' + x[0] + ':</strong> ' + esc(x[1]) + '</span>'; }).join("<br>") + '</td>' +
           '<td>' + esc(f.owner || "-") + '<br>' + esc(f.due || "") + '<br>' + esc(f.status) + (f.status === "Closed" && f.verDate ? '<br><span class="small">Verified ' + esc(f.verDate) + (f.verBy ? " by " + esc(f.verBy) : "") + '</span>' : "") + '</td></tr>';
       }).join("") + '</tbody></table>' : '<p>No findings recorded.</p>') +
       '<h2>Checklist results</h2><table class="long detail"><thead><tr><th>Ref.</th><th>Clause or control</th><th>Result</th><th>Evidence seen and notes</th></tr></thead><tbody>' +
-      AUD.checks.map(function (c) { var a = auAns(c.id); return '<tr><td>' + esc(c.ref) + '</td><td>' + esc(auTitle(c)) + '</td><td>' + esc(AU_RSHORT[a.r]) + '</td><td>' + esc(a.ev) + '</td></tr>'; }).join("") + '</tbody></table>' +
+      A.data.checks.filter(function (c) { return auf.repAll || auAns(std, c.id).r; }).map(function (c) { var a = auAns(std, c.id); return '<tr><td>' + esc(c.ref) + '</td><td>' + esc(auTitle(std, c)) + '</td><td>' + esc(AU_RSHORT[a.r]) + '</td><td>' + esc(a.ev) + '</td></tr>'; }).join("") + '</tbody></table>' +
+      (auf.repAll || st.audited === st.total ? "" : '<p class="small muted">' + (st.total - st.audited) + ' checks not audited are left out of this list.</p>') +
       '<p class="small muted">Prepared with EU GRC Workbench. The audit questions are our own wording and indicative; the results are the auditors\' judgement, not a certification decision. ISO/IEC numbers and titles are used for identification only; no text of the standard is included. The report may contain confidential audit evidence: handle it according to its classification.</p></article>';
     el.innerHTML = h;
+    bindStdSwitch(el, function (s) { S.auStd = s; save(); renderAuditReport(); });
+    $("#arAll", el).addEventListener("change", function () { auf.repAll = this.checked; renderAuditReport(); });
     $("#arPrint", el).addEventListener("click", function () {
       document.body.classList.add("printing"); window.print(); setTimeout(function () { document.body.classList.remove("printing"); }, 500);
     });
   }
-  function exportAuditCsv() {
-    var rows = [["Reference", "Clause or control", "Section", "Audit question (indicative)", "What to check", "Result", "Evidence seen and notes", "Self-assessed status", "Findings"]];
-    AUD.checks.forEach(function (c) {
-      var a = auAns(c.id);
-      rows.push([c.ref, auTitle(c), auSection(c), c.q, c.look, AU_RTXT[a.r], a.ev, auIsAnnex(c) && REQ[c.item] && reqCoverage(c.item).manual ? covWord("iso42001", reqCoverage(c.item).v) : "", auFindings(c.id).map(function (f) { return f.ref + " (" + f.status + ")"; }).join("; ")]);
+  function exportAuditCsv(std) {
+    var rows = [["Standard", "Reference", "Clause or control", "Section", "Audit question (indicative)", "What to check", "Result", "Evidence seen and notes", "Self-assessed status", "Findings"]];
+    AUDS[std].data.checks.forEach(function (c) {
+      var a = auAns(std, c.id);
+      rows.push([AUDS[std].short, c.ref, auTitle(std, c), auSection(std, c), c.q, c.look, AU_RTXT[a.r], a.ev, auIsAnnex(c) ? auSelf(std, c) : "", auFindings(std, c.id).map(function (f) { return f.ref + " (" + f.status + ")"; }).join("; ")]);
     });
-    download("iso42001-internal-audit-checklist-" + stamp() + ".csv", csv(rows));
+    download(std + "-internal-audit-checklist-" + stamp() + ".csv", csv(rows));
   }
-  function exportFindingsCsv() {
-    var rows = [["ID", "Type", "Check", "ISO 42001 items", "Finding", "Objective evidence", "Correction", "Root cause", "Corrective action", "Owner", "Due", "Status", "Raised", "Verified by", "Verified on", "Effective", "Verification notes", "Closed"]];
-    S.audit.findings.slice().sort(function (a, b) { return a.ref < b.ref ? -1 : 1; }).forEach(function (f) {
-      var c = AUQ[f.chk];
-      rows.push([f.ref, AU_FTTXT[f.type], c ? c.ref + " " + auTitle(c) : "", f.items.map(function (x) { return REQ[x] ? REQ[x].item.ref : x; }).join("; "), f.stmt, f.evid, f.corr, f.cause, f.action, f.owner, f.due, f.status, f.raised, f.verBy, f.verDate, f.eff === "yes" ? "Yes" : f.eff === "no" ? "No" : "", f.verNote, f.closed]);
+  function exportFindingsCsv(stds) {
+    var rows = [["Standard", "ID", "Type", "Check", "Items", "Finding", "Objective evidence", "Correction", "Root cause", "Corrective action", "Owner", "Due", "Status", "Raised", "Verified by", "Verified on", "Effective", "Verification notes", "Closed"]];
+    stds.forEach(function (std) {
+      auA(std).findings.slice().sort(function (a, b) { return a.ref < b.ref ? -1 : 1; }).forEach(function (f) {
+        var c = AUQ[f.chk];
+        rows.push([AUDS[std].short, f.ref, AU_FTTXT[f.type], c ? c.ref + " " + auTitle(std, c) : "", f.items.map(function (x) { return auItemRef(std, x); }).join("; "), f.stmt, f.evid, f.corr, f.cause, f.action, f.owner, f.due, f.status, f.raised, f.verBy, f.verDate, f.eff === "yes" ? "Yes" : f.eff === "no" ? "No" : "", f.verNote, f.closed]);
+      });
     });
-    download("iso42001-audit-findings-" + stamp() + ".csv", csv(rows));
+    download("internal-audit-findings-" + stamp() + ".csv", csv(rows));
+  }
+  function setAuditMode(onm) {
+    S.mode = onm ? "audit" : ""; save();
+    go(onm ? "audithome" : "dashboard");
   }
 
   /* ---------- Setup wizard ---------- */
@@ -3305,11 +3430,13 @@
         '<li><strong>History.</strong> Every change of a control\'s status or of your assessment of a requirement is kept with its date and shown in the item\'s panel (last 50 changes per item).</li></ul>'],
       ["actions", "Actions", '<ul><li>Add actions with an owner and due date from any control or requirement, from the Actions tab, or in bulk for the open gaps of a framework.</li>' +
         '<li>Overdue actions are highlighted on the Dashboard and counted in the board report.</li></ul>'],
-      ["audit42", "ISO 42001 internal audit", '<ul><li>In the AI governance category, <em>Internal audit</em> holds an audit checklist for ISO/IEC 42001: ' + AUD.checks.filter(function (c) { return !auIsAnnex(c); }).length + ' checks for clauses 4 to 10 (by sub-clause) and one for each of the 38 Annex A controls. Each check has an audit question and what to check (documents, records, interviews, samples), in our own words and indicative.</li>' +
-        '<li>Record a result for each check (conforming, opportunity for improvement, minor or major nonconformity, not applicable) and the evidence you saw. ' + esc(AU_DEF) + ' Annex A controls you marked not applicable under Controls are flagged: audit the reason for the exclusion.</li>' +
-        '<li><strong>Findings and corrective actions:</strong> raise a finding from a check. It links to the check and to the ISO 42001 items it concerns, and holds the evidence, correction, root cause, corrective action, owner and due date. Tick <em>Track in Actions</em> to see it under Actions and Due. A nonconformity can be closed only once the corrective action has been checked and found effective (clause 10.2); closing it also closes the linked action.</li>' +
-        '<li><strong>Audit report:</strong> audit details (scope, criteria, dates, team, independence), summary, results by clause and control group, all findings and the full checklist, ready to print or save as PDF. The checklist and the findings also export to CSV.</li>' +
-        '<li>Results are the auditor\'s judgement, not a certification decision. The conformity figure counts conforming checks (with or without an opportunity for improvement) out of the audited checks, leaving out not applicable ones; it is indicative.</li></ul>'],
+      ["audit", "Internal audit (ISO 27001 and ISO 42001)", '<ul><li><strong>Its own area.</strong> Press <em>Internal audit</em> next to the categories at the top. It has an Overview, the Checklist, Findings and the Audit report; Evidence, Actions, Due, Data and the Guide stay available. Press Security or AI governance to go back.</li>' +
+        '<li><strong>One audit per standard</strong>, for the standards switched on in the project. ISO 27001: ' + AUDS.iso27001.data.checks.filter(function (c) { return !auIsAnnex(c); }).length + ' checks for clauses 4 to 10 (by sub-clause) and one for each of the 93 Annex A controls, grouped in the four themes: organizational, people, physical and technological. ISO 42001: ' + AUDS.iso42001.data.checks.filter(function (c) { return !auIsAnnex(c); }).length + ' checks for clauses 4 to 10 and one for each of the 38 Annex A controls. Each check has an audit question and what to check (documents, records, interviews, samples), in our own words and indicative.</li>' +
+        '<li><strong>How to run it:</strong> 1. Plan: Audit details (objectives, scope, criteria, method and sampling, dates, team, independence). 2. Audit: tap a result for each check (Conforms, OFI, Minor NC, Major NC, N/A; tap again to clear) and note the evidence you saw. The section buttons show progress per clause and theme; <em>Next not audited</em> takes you to the next open check. 3. Raise a finding for every nonconformity and improvement point. 4. Agree correction, root cause, corrective action, owner and due date. 5. Print the report; close each nonconformity only after checking that the corrective action worked.</li>' +
+        '<li>Annex A controls you marked not applicable under Controls are flagged: audit the reason for the exclusion. Each Annex A check also shows the status you gave the control under Controls, so you can compare the claim with what you saw.</li>' +
+        '<li>' + esc(AU_DEF) + '</li>' +
+        '<li><strong>Findings</strong> list every finding of both audits, with filters for open, overdue and closed. Tick <em>Track in Actions</em> to see a corrective action under Actions and Due; closing the finding closes the action. <em>Start a new audit</em> (in Audit details) clears results and closed findings but keeps open findings for follow-up.</li>' +
+        '<li>Results are the auditor\'s judgement, not a certification decision. The conformity figure counts conforming checks (with or without an improvement point) out of the audited checks, leaving out not applicable ones; it is indicative.</li></ul>'],
       ["risks", "Risks and assets", '<ul><li>Risks use a 5 by 5 scale: score = likelihood × impact.</li>' +
         '<li>Link each risk to an asset and to the ISO controls that treat it.</li>' +
         '<li>Set a <strong>target risk</strong> (the level you aim for, within your risk appetite). The register shows whether the residual risk is above it.</li>' +
@@ -3327,7 +3454,7 @@
         '<div class="tablewrap"><table><thead><tr><th>Report</th><th>Where</th><th>What it contains</th><th>Use it for</th></tr></thead><tbody>' +
         '<tr><td><strong>Excel workbook</strong><br><span class="small muted">.xlsx, all in one</span></td><td>Reports</td><td>Sheets: summary with scores (and the previous snapshot), Statement of Applicability for ISO 27001 and ISO 42001, gap assessment for every active framework, actions, risks, evidence, questionnaire answers (Security and AI governance), the AI systems register, notice. Header row frozen and filtered.</td><td>Working copy for consultants and compliance teams; sharing with people who use Excel.</td></tr>' +
         '<tr><td><strong>Gap assessment report</strong><br><span class="small muted">PDF, Word (.docx) and CSV, per framework</span></td><td>Frameworks; Reports</td><td>1. Executive summary: score, counts of covered, partial and gap, open actions, weakest area. 2. Coverage by area (chapter, theme or clause group). 3. Key findings: up to 8, gaps first, each with gap and recommendation. 4. Detailed assessment: reference, requirement, status, gap / finding, recommendation, evidence, owner and target date. 5. Remediation plan: open actions with owner, due date, status and overdue flag. 6. Method and limitations.<br>CSV columns: framework, reference, requirement, area, status, assessed directly, gap / finding, recommendation, written or auto, owner, target date, evidence, supporting ISO 27001 items with status, beyond ISO 27001.</td><td>Gap assessments, readiness reviews, advisory deliverables, audit preparation.</td></tr>' +
-        '<tr><td><strong>ISO 42001 internal audit report</strong><br><span class="small muted">PDF; checklist and findings as CSV</span></td><td>Internal audit</td><td>Audit details, summary and conclusion, results by clause and Annex A group, every finding with correction, root cause, corrective action and verification, and the result and evidence of every check.</td><td>Internal audit under clause 9.2; follow-up of corrective actions under 10.2.</td></tr>' +
+        '<tr><td><strong>Internal audit report (ISO 27001, ISO 42001)</strong><br><span class="small muted">PDF; checklist and findings as CSV</span></td><td>Internal audit</td><td>Audit details, summary and conclusion, results by clause and Annex A group, every finding with correction, root cause, corrective action and verification, and the result and evidence of every check.</td><td>Internal audits under clause 9.2 of each standard; follow-up of corrective actions under 10.2.</td></tr>' +
         '<tr><td><strong>Board report</strong><br><span class="small muted">PDF</span></td><td>Reports</td><td>Coverage and score for every active framework; main gaps and partial items, balanced across frameworks; top open risks with score, owner and treatment date; attention points: overdue actions, overdue reviews, KPIs off target.</td><td>Management body, board or steering committee updates.</td></tr>' +
         '<tr><td><strong>Statement of Applicability (ISO 27001)</strong><br><span class="small muted">CSV</span></td><td>Reports</td><td>Every clause and Annex A control: number, title, applicable, justification, implementation status, owner, evidence, last reviewed.</td><td>Certification, surveillance audits; can be imported back.</td></tr>' +
         '<tr><td><strong>ISO 42001 SoA</strong><br><span class="small muted">CSV</span></td><td>Reports</td><td>Every Annex A control of ISO 42001 with the same columns as the ISO 27001 SoA.</td><td>AI management system certification.</td></tr>' +
@@ -5713,6 +5840,7 @@
     var mb = t.closest("#menuBtn"); if (mb) { setMenu(mb.getAttribute("aria-expanded") !== "true"); return; }
     var nav = t.closest(".tabs button"); if (nav) { setMenu(false); go(nav.dataset.view); return; }
     var cb = t.closest("[data-cat]"); if (cb) { setMenu(false); setCat(cb.dataset.cat); return; }
+    if (t.closest("[data-auditmode]")) { setMenu(false); setAuditMode(true); return; }
     var ca = t.closest("[data-catadd]"); if (ca) { addCat(ca.dataset.catadd); return; }
     if (t.closest("#catPick")) { setMenu(false); chooseStandards(); return; }
     var gto = t.closest("[data-goto]"); if (gto) { e.preventDefault(); go(gto.dataset.goto); return; }
@@ -5791,10 +5919,10 @@
   var qPrintClosed = [];
   window.addEventListener("beforeprint", function () { qPrintClosed = $all("details.qgrp:not([open])"); qPrintClosed.forEach(function (d) { d.open = true; }); });
   window.addEventListener("afterprint", function () { qPrintClosed.forEach(function (d) { d.open = false; }); qPrintClosed = []; });
-  go(["dashboard", "controls", "frameworks", "aisystems", "audit", "auditreport", "evidence", "actions", "risks", "assets", "suppliers", "incidents", "due", "reports", "data", "report", "assessment", "questionnaire", "guide", "about"].indexOf(start) >= 0 ? start : "dashboard");
+  go(["dashboard", "controls", "frameworks", "aisystems", "audithome", "audit", "auditfind", "auditreport", "evidence", "actions", "risks", "assets", "suppliers", "incidents", "due", "reports", "data", "report", "assessment", "questionnaire", "guide", "about"].indexOf(start) >= 0 ? start : "dashboard");
   window.addEventListener("load", function () { window.scrollTo(0, 0); });
   window.addEventListener("hashchange", function () {
     var v = (location.hash || "").replace("#", "");
-    if (v !== current && ["dashboard", "controls", "frameworks", "aisystems", "audit", "auditreport", "evidence", "actions", "risks", "assets", "suppliers", "incidents", "due", "reports", "data", "report", "assessment", "questionnaire", "guide", "about"].indexOf(v) >= 0) go(v);
+    if (v !== current && ["dashboard", "controls", "frameworks", "aisystems", "audithome", "audit", "auditfind", "auditreport", "evidence", "actions", "risks", "assets", "suppliers", "incidents", "due", "reports", "data", "report", "assessment", "questionnaire", "guide", "about"].indexOf(v) >= 0) go(v);
   });
 })();
