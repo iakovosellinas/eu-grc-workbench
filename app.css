@@ -215,7 +215,7 @@ td.cb input, th.cb input { width: 1.05rem; height: 1.05rem; cursor: pointer; }
 @media screen and (max-width: 720px) { .search { max-width: none; order: 3; flex-basis: 100%; } .bulkbar { top: 0; } .report { padding: 1.1rem; } }
 @media print {
   .noprint, .bulkbar, .search { display: none !important; }
-  body.printing main > section:not(#view-report):not(#view-assessment) { display: none !important; }
+  body.printing main > section:not(#view-report):not(#view-assessment):not(#view-auditreport) { display: none !important; }
   .report { border: 0; padding: 0; max-width: none; }
   .report table { page-break-inside: avoid; }
   .report table.long { page-break-inside: auto; }
@@ -538,3 +538,32 @@ fieldset.evchk .check input { margin-top: .2rem; }
 /* Wide screens: the full header scrolls away, so sticky bars stay visible (1.29) */
 @media screen and (min-width: 1280px) { .top { position: static; } .bulkbar { top: .5rem; } }
 .fwscore { margin: .6rem 0; } .fwscore .bar5 { margin-top: .4rem; }
+/* 1.31: ISO 42001 internal audit */
+.au-ofi { color: #1b3f6e; background: #e3ebf6; }
+.au-warn { border-left: 3px solid #d59a2a; padding-left: .55rem; }
+.au-tabs { margin: 1rem 0 .6rem; }
+.aulist { display: grid; gap: .6rem; }
+.auhd { font-size: 1rem; color: var(--navy); margin: 1rem 0 .1rem; padding-bottom: .2rem; border-bottom: 2px solid var(--gold); }
+.auq { background: var(--card); border: 1px solid var(--line); border-left: 4px solid #cfcac0; border-radius: var(--radius); padding: .7rem .9rem; min-width: 0; }
+.auq.s-impl-b { border-left-color: var(--ok); } .auq.au-ofi-b { border-left-color: #4a6f9e; } .auq.s-prog-b { border-left-color: #d59a2a; } .auq.s-none-b { border-left-color: #cf6a5e; } .auq.s-na-b { border-left-color: #cfcac0; }
+.auh { display: flex; flex-wrap: wrap; align-items: center; gap: .3rem .5rem; }
+.auref { font-family: var(--mono); font-size: .8rem; color: var(--accent); }
+.auqq { margin: .35rem 0 .3rem; }
+.aulook summary { cursor: pointer; font-size: .85rem; color: var(--navy-2); }
+.aulook p { margin: .3rem 0 .2rem; }
+.aurow { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem .8rem; margin: .45rem 0 .35rem; }
+.aures { display: flex; align-items: center; gap: .4rem; margin: 0; }
+.ausel { max-width: 100%; }
+.auact { display: flex; flex-wrap: wrap; align-items: center; gap: .35rem; }
+.auev { width: 100%; min-height: 2.6rem; resize: vertical; }
+.aumeta th { width: 9rem; text-align: left; vertical-align: top; }
+.aurep td { vertical-align: top; }
+.aurep tbody td:first-child { white-space: nowrap; }
+@media screen and (max-width: 720px) {
+  .aures { width: 100%; } .aures select { flex: 1; min-width: 0; }
+  .aumeta th { width: 6.5rem; }
+}
+@media print {
+  .aulook[open] summary, .auev { break-inside: avoid; }
+  .au-ofi, .s-impl, .s-prog, .s-none { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+}
