@@ -127,7 +127,7 @@
     /* 1.27: suppliers, incidents, document fields */
     var strs = function (x, ks) { ks.forEach(function (k) { x[k] = x[k] == null ? "" : String(x[k]); }); };
     st.suppliers = st.suppliers.filter(function (x) { return x.id; });
-    st.suppliers.forEach(function (x) { x.id = String(x.id); strs(x, ["service", "critical", "tier", "functions", "data", "location", "sub", "cStart", "cEnd", "exit", "owner", "assessed", "notes"]); if (["Low", "Medium", "High"].indexOf(x.tier) < 0) x.tier = ""; if (["yes", "no"].indexOf(x.critical) < 0) x.critical = ""; });
+    st.suppliers.forEach(function (x) { x.id = String(x.id); strs(x, ["service", "critical", "tier", "functions", "data", "location", "sub", "cStart", "cEnd", "exit", "owner", "assessed", "notes"]); if (["Low", "Medium", "High"].indexOf(x.tier) < 0) x.tier = ""; if (["yes", "no", "unsure"].indexOf(x.ai) < 0) x.ai = ""; if (["yes", "no"].indexOf(x.critical) < 0) x.critical = ""; });
     st.suppliers.forEach(function (x) { x.name = String(x.name || "Supplier"); ["ict", "processor", "other", "dpa"].forEach(function (k) { x[k] = x[k] === true; }); if ([1, 3, 6, 12, 24, 36].indexOf(Number(x.cad)) < 0) x.cad = 12; else x.cad = Number(x.cad); });
     st.incidents = st.incidents.filter(function (x) { return x.id; });
     st.incidents.forEach(function (x) {
@@ -149,6 +149,7 @@
       ["roles", "prohib", "transp"].forEach(function (k) { if (!Array.isArray(x[k])) x[k] = []; });
       if (!x.impact || typeof x.impact !== "object") x.impact = {};
       x.name = String(x.name || "AI system");
+      if (["informs", "recommends", "acts"].indexOf(x.autonomy) < 0) x.autonomy = "";
     });
     if (!st.settings || typeof st.settings !== "object") st.settings = {};
     if (!(Number(st.settings.reviewMonths) > 0)) st.settings.reviewMonths = 12;
@@ -538,6 +539,40 @@
     return { k: "minimal", t: "Minimal risk", lv: "low", date: "AI literacy since 2 Feb 2025" };
   }
   function sysImpactNeed(s) { var f = sysFlags(s); return f.fria ? "fria" : f.high || f.a3nh ? "iso" : ""; }
+  /* 1.33: what an AI system can do, and an indicative audit priority built from the register (our own scoring, not taken from a standard). */
+  var AUTON = [["", "Not answered"], ["informs", "Gives information only"], ["recommends", "Recommends; a person decides"], ["acts", "Acts on its own (for example writes to systems, sends, approves or rejects)"]];
+  function sysAutonText(s) { var a = AUTON.filter(function (x) { return x[0] === (s.autonomy || ""); })[0]; return s.autonomy && a ? a[1] : ""; }
+  function sysPrio(s) {
+    var k = sysClass(s).k, why = [], p = 0, need = sysImpactNeed(s), ia = s.impact || {};
+    var add = function (n, txt) { p += n; why.push(txt); };
+    if (k === "prohibited") add(4, "possible prohibited practice");
+    else if (k === "high1" || k === "high3") add(3, "high-risk classification");
+    else if (k === "gpaisr") add(3, "general-purpose AI model with systemic risk");
+    else if (k === "unsure") add(2, "classification not confirmed");
+    else if (k === "a3nh" || k === "gpai" || k === "transp") add(1, k === "transp" ? "transparency obligations" : k === "gpai" ? "general-purpose AI model" : "Annex III use relying on Art. 6(3)");
+    if (s.autonomy === "acts") add(2, "acts on its own");
+    else if (s.autonomy === "recommends") add(1, "recommends decisions");
+    else if (!s.autonomy) add(1, "what it can do is not recorded");
+    if (s.personal === "yes") add(1, "processes personal data");
+    if (s.vendor) add(1, "from an external supplier");
+    if (need && !ia.date) add(1, "impact assessment not done");
+    else if (ia.date && ia.next && ia.next < today()) add(1, "impact assessment review overdue");
+    if (!s.owner) add(1, "no owner");
+    if (S.risks.some(function (r) { return r.system === s.id && r.status !== "Closed" && /^(high|critical)$/.test(riskLevel(riskScore(r))); })) add(1, "open high AI risk");
+    var lv = p >= 6 ? "high" : p >= 3 ? "medium" : "low";
+    return { p: p, lv: lv, t: lv.charAt(0).toUpperCase() + lv.slice(1), why: why };
+  }
+  function sysPrioPill(s) {
+    if (!sysActive(s)) return '<span class="small muted">Retired</span>';
+    var q = sysPrio(s); return '<span class="pill lvl-' + q.lv + '" title="' + esc(q.why.join("; ") || "No priority factors") + '">' + q.t + '</span>';
+  }
+  /* Suppliers and AI systems are linked by name: the supplier name and the "Supplier or provider" of the AI system. */
+  function aiKey(v) { return String(v || "").toLowerCase().replace(/\([^)]*\)/g, " ").replace(/\s+/g, " ").trim(); }
+  function supAiSys(sp) {
+    var n = aiKey(sp.name); if (n.length < 3) return [];
+    return S.aiSystems.filter(function (a) { var v = aiKey(a.vendor); return v.length >= 3 && (v.indexOf(n) >= 0 || n.indexOf(v) >= 0); });
+  }
+  function supAiMissing() { return S.suppliers.filter(function (sp) { return sp.ai === "yes" && !supAiSys(sp).length; }); }
 
   /* Items of a framework as shown in a category: in AI governance, GDPR shows the AI-relevant articles. */
   function itemsIn(fw, cat) { var it = D.requirements[fw]; return fw === "gdpr" && cat === "ai" ? it.filter(function (x) { return x.ai; }) : it; }
@@ -1398,26 +1433,41 @@
       '<div class="grid g4">' + stat(act.length, "Active AI systems and models") + stat(hi, "High-risk or to be confirmed") + stat(pro, "Possible prohibited practice") +
       stat(app.known ? Object.keys(app.by).length + " of " + D.requirements.aiact.length : "-", "EU AI Act articles that apply") + '</div>' +
       (vis("aiact") && app.known ? '<p class="small"><button class="linkish" id="sysToAct">Open the EU AI Act view</button> to assess the articles that apply.</p>' : "") +
-      '<div class="tablewrap"><table><thead><tr><th>AI system</th><th class="hide-sm">Our role</th><th>Classification (indicative)</th><th class="hide-sm">Key date</th><th>Impact assessment</th><th class="hide-sm">AI risks</th><th class="hide-sm">Status</th></tr></thead><tbody>';
-    if (!list.length) h += '<tr><td colspan="7" class="empty">No AI systems yet. Start with the ones that make or support decisions about people, or that people interact with.</td></tr>';
+      (S.aiSystems.length > 1 ? '<div class="fwtabs" role="group" aria-label="Order">' + [["", "Register order"], ["prio", "Audit priority first"]].map(function (x) { return '<button data-syss="' + x[0] + '" aria-pressed="' + (sysf.sort === x[0]) + '">' + x[1] + '</button>'; }).join("") + '</div>' : "") +
+      '<div class="tablewrap"><table><thead><tr><th>AI system</th><th class="hide-sm">Our role</th><th>Classification (indicative)</th><th class="hide-sm">Key date</th><th>Impact assessment</th><th class="hide-sm">AI risks</th><th class="hide-sm">Audit priority (indicative)</th><th class="hide-sm">Status</th></tr></thead><tbody>';
+    if (sysf.sort === "prio") list = list.slice().sort(function (a, b) { return (sysActive(b) - sysActive(a)) || (sysPrio(b).p - sysPrio(a).p); });
+    if (!list.length) h += '<tr><td colspan="8" class="empty">No AI systems yet. Start with the ones that make or support decisions about people, or that people interact with.</td></tr>';
     list.forEach(function (s) {
       var c = sysClass(s), ia = sysIaText(s), nr = S.risks.filter(function (r) { return r.system === s.id && r.status !== "Closed"; }).length;
       h += '<tr class="click" tabindex="0" data-sys="' + esc(s.id) + '"><td>' + esc(s.name) + (s.purpose ? '<div class="small muted">' + esc(s.purpose.slice(0, 140)) + '</div>' : "") + '</td>' +
         '<td class="hide-sm small">' + esc(sysRoleText(s)) + '</td><td><span class="pill lvl-' + c.lv + '">' + esc(c.t) + '</span></td><td class="hide-sm small">' + esc(c.date) + '</td>' +
-        '<td><span class="pill ' + ia.cls + '">' + esc(ia.t) + '</span></td><td class="hide-sm">' + nr + '</td><td class="hide-sm small">' + esc(s.status || "In use") + '</td></tr>';
+        '<td><span class="pill ' + ia.cls + '">' + esc(ia.t) + '</span></td><td class="hide-sm">' + nr + '</td><td class="hide-sm">' + sysPrioPill(s) + '</td><td class="hide-sm small">' + esc(s.status || "In use") + '</td></tr>';
     });
-    h += '</tbody></table></div><p class="small muted">Classification follows Art. 5 (prohibited practices), Art. 6 with Annex I and Annex III (high-risk), Art. 50 (transparency) and Chapter V (general-purpose AI models) of the consolidated text of 27 July 2026. Retired systems are kept but do not count.</p>';
+    h += '</tbody></table></div>';
+    var miss = supAiMissing();
+    if (miss.length) h += '<div class="fwnote small">' + miss.length + ' supplier' + (miss.length === 1 ? " is" : "s are") + ' marked as using AI but no AI system from ' + (miss.length === 1 ? "it" : "them") + ' is in this register: ' + miss.map(function (x) { return esc(x.name); }).join(", ") + '. Add each AI system you use from them, with the supplier name under <em>Supplier or provider</em>.</div>';
+    h += '<details class="card"><summary><strong>Is the register complete?</strong> <span class="small muted">Where AI systems are usually missed</span></summary><ul class="small">' +
+      '<li>Purchases and contracts: software bought since the last review, and renewals of existing tools.</li>' +
+      '<li>Suppliers: providers often add AI features to products you already use, announced only in release notes or updated terms. Mark them under Suppliers (<em>Includes AI features</em>).</li>' +
+      '<li>Admin consoles of your cloud and office software: AI assistants and add-ons switched on for users.</li>' +
+      '<li>Expense claims and card payments for AI subscriptions bought by staff.</li>' +
+      '<li>Models built in-house by data, risk or analytics teams, including spreadsheets and scripts that score people or transactions.</li>' +
+      '<li>Ask each department head to confirm the list, and record the date of the check in the notes.</li></ul></details>' +
+      '<p class="small muted">Audit priority is indicative, our own scoring from the register: classification, what the system can do on its own, personal data, external supplier, missing owner or impact assessment, and open high AI risks. Hover or open a system for the reasons. Use it to choose which systems to sample first in an internal audit.</p>' +
+      '<p class="small muted">Classification follows Art. 5 (prohibited practices), Art. 6 with Annex I and Annex III (high-risk), Art. 50 (transparency) and Chapter V (general-purpose AI models) of the consolidated text of 27 July 2026. Retired systems are kept but do not count.</p>';
     el.innerHTML = h;
     $("#sysAdd", el).addEventListener("click", function () { openSystem(null); });
     $("#sysCsv", el).addEventListener("click", exportAiSystems);
     var ta = $("#sysToAct", el); if (ta) ta.addEventListener("click", function () { activeFw = "aiact"; ff.cov = ""; go("frameworks"); });
+    $all("[data-syss]", el).forEach(function (b) { b.addEventListener("click", function () { sysf.sort = b.dataset.syss; renderAiSystems(); }); });
   }
+  var sysf = { sort: "" };
   function exportAiSystems() {
-    var rows = [["AI system", "Purpose", "Type", "Our role", "Status", "Owner", "Supplier", "Classification (indicative)", "Key date", "AI Act articles that apply (indicative)", "Impact assessment", "Done on", "Next review", "Personal data", "Notes"]];
+    var rows = [["AI system", "Purpose", "Type", "Our role", "Status", "Owner", "Supplier", "Classification (indicative)", "Key date", "AI Act articles that apply (indicative)", "Impact assessment", "Done on", "Next review", "Personal data", "What it can do", "Audit priority (indicative)", "Notes"]];
     S.aiSystems.forEach(function (s) {
       var c = sysClass(s), ia = s.impact || {};
       rows.push([s.name, s.purpose || "", s.kind === "gpai" ? "General-purpose AI model" : "AI system", sysRoleText(s), s.status || "In use", s.owner || "", s.vendor || "", c.t, c.date,
-        sysArticles(s).map(function (it) { return it.ref; }).join(", "), sysIaText(s).t, ia.date || "", ia.next || "", { yes: "Yes", no: "No" }[s.personal] || "", s.notes || ""]);
+        sysArticles(s).map(function (it) { return it.ref; }).join(", "), sysIaText(s).t, ia.date || "", ia.next || "", { yes: "Yes", no: "No" }[s.personal] || "", sysAutonText(s), sysActive(s) ? sysPrio(s).t + " (" + sysPrio(s).why.join("; ") + ")" : "Retired", s.notes || ""]);
     });
     download("ai-systems-register-" + stamp() + ".csv", csv(rows));
   }
@@ -1433,10 +1483,16 @@
     h += '<p class="maphead">AI Act articles that apply (' + arts.length + ')</p>' + (arts.length ? '<div class="chips">' + arts.map(function (it) { return '<span class="chip fw-aiact" title="' + esc(it.name) + '">' + esc(it.ref) + '</span>'; }).join("") + '</div>' : '<p class="small muted">None from your answers.</p>');
     return h + '<p class="small muted">Indicative, based on your answers. Not legal advice.</p>';
   }
+  function sysPrioHtml(s) {
+    if (!sysActive(s)) return '<p class="small muted">Audit priority: retired systems are not ranked.</p>';
+    var q = sysPrio(s);
+    return '<p><strong>Audit priority (indicative):</strong> <span class="pill lvl-' + q.lv + '">' + q.t + '</span></p>' + (q.why.length ? '<p class="small">Because: ' + esc(q.why.join("; ")) + '.</p>' : '<p class="small muted">No priority factors from the register.</p>') +
+      '<p class="small muted">Our own scoring from this entry, to help choose which systems to audit first. It is not a risk assessment.</p>';
+  }
   function readSys(body, s) {
     var n = JSON.parse(JSON.stringify(s)), v = function (id) { var x = $("#" + id, body); return x ? x.value : ""; };
     n.name = v("yN").trim(); n.kind = v("yK") === "gpai" ? "gpai" : "system"; n.purpose = v("yP").trim(); n.owner = v("yO").trim(); n.status = v("yS");
-    n.vendor = v("yV").trim(); n.personal = v("yPd"); n.pub = v("yPub"); n.notes = v("yNo").trim();
+    n.vendor = v("yV").trim(); n.personal = v("yPd"); n.autonomy = v("yAu"); n.pub = v("yPub"); n.notes = v("yNo").trim();
     n.roles = $all(".yRole:checked", body).map(function (x) { return x.value; });
     n.prohib = $all(".yPro:checked", body).map(function (x) { return x.value; });
     n.transp = $all(".yTr:checked", body).map(function (x) { return x.value; });
@@ -1449,7 +1505,7 @@
     var s = id ? S.aiSystems.filter(function (x) { return x.id === id; })[0] : null;
     if (id && !s) return;
     var isNew = !s;
-    s = s || { id: uid(), name: "", purpose: "", owner: "", status: "In use", kind: "system", roles: [], vendor: "", personal: "", pub: "", prohib: [], a1: "", a3: "", derog: "", profiling: false, transp: [], sr: false, notes: "", impact: {} };
+    s = s || { id: uid(), name: "", purpose: "", owner: "", status: "In use", kind: "system", roles: [], vendor: "", personal: "", autonomy: "", pub: "", prohib: [], a1: "", a3: "", derog: "", profiling: false, transp: [], sr: false, notes: "", impact: {} };
     var ia = s.impact || {}, sel = function (idv, list, val) { return '<select id="' + idv + '">' + list.map(function (o) { return '<option value="' + esc(o[0]) + '"' + (String(val || "") === o[0] ? " selected" : "") + '>' + esc(o[1]) + '</option>'; }).join("") + '</select>'; };
     var chk = function (cls, val, on, txt, hint) { return '<label class="check"><input type="checkbox" class="' + cls + '" value="' + esc(val) + '"' + (on ? " checked" : "") + '> ' + txt + (hint ? ' <span class="small muted">' + esc(hint) + '</span>' : "") + '</label>'; };
     var risks = S.risks.filter(function (r) { return r.system === s.id; });
@@ -1460,6 +1516,7 @@
       '<div class="row2"><div class="field"><label for="yO">Owner</label><input type="text" id="yO" value="' + esc(s.owner) + '"></div>' +
       '<div class="field"><label for="yV">Supplier or provider (if bought)</label><input type="text" id="yV" value="' + esc(s.vendor) + '"></div></div>' +
       '<div class="field"><label for="yPd">Processes personal data</label>' + sel("yPd", [["", "Not answered"], ["yes", "Yes (link it to your GDPR records and DPIA)"], ["no", "No"]], s.personal) + '</div>' +
+      '<div class="field"><label for="yAu">What it can do</label>' + sel("yAu", AUTON, s.autonomy) + '<p class="small muted">A system that can act on its own (for example an agent with write access to a ledger, or one that approves or rejects) needs stronger oversight and comes first in an audit.</p></div>' +
       '<div class="sysai"' + (s.kind === "gpai" ? " hidden" : "") + '><p class="maphead">Our role for this system</p>' + ROLES.map(function (r) { return chk("yRole", r[0], (s.roles || []).indexOf(r[0]) >= 0, '<strong>' + r[1] + '</strong>', r[2]); }).join("") +
       '<div class="field"><label for="yPub">Public sector</label>' + sel("yPub", [["", "Not a public body"], ["authority", "Public authority (or acting on its behalf)"], ["service", "Body governed by public law, or private entity providing public services"]], s.pub) + '</div>' +
       '<p class="maphead">Classification helper (indicative)</p>' +
@@ -1471,6 +1528,7 @@
       '<p class="small"><strong>4. Transparency (Art. 50).</strong></p>' + AIX.transp.map(function (t) { return chk("yTr", t[0], (s.transp || []).indexOf(t[0]) >= 0, esc(t[2]), "(" + t[1] + ")"); }).join("") + '</div>' +
       '<div class="sysgp"' + (s.kind === "gpai" ? "" : " hidden") + '><label class="check"><input type="checkbox" id="ySr"' + (s.sr ? " checked" : "") + '> The model has systemic risk <span class="small muted">(Art. 51, e.g. designated by the Commission or above the compute threshold)</span></label></div>' +
       '<div class="card" id="yRes">' + sysResultHtml(s) + '</div>' +
+      '<div class="card" id="yPrio">' + sysPrioHtml(s) + '</div>' +
       '<p class="maphead" id="yIaHead"></p><p class="small muted" id="yIaNote"></p>' +
       '<div class="row2"><div class="field"><label for="yIdate">Assessment done on</label><input type="date" id="yIdate" value="' + esc(ia.date || "") + '"></div>' +
       '<div class="field"><label for="yInext">Next review</label><input type="date" id="yInext" value="' + esc(ia.next || "") + '"></div></div>' +
@@ -1487,6 +1545,7 @@
         $(".sysai", body).hidden = gp; $(".sysgp", body).hidden = !gp;
         $(".a3more", body).hidden = !(n.a3 && n.a3 !== "unsure");
         $("#yRes", body).innerHTML = sysResultHtml(n);
+        $("#yPrio", body).innerHTML = sysPrioHtml(n);
         $("#yIaHead", body).textContent = fria ? "Fundamental rights impact assessment (AI Act Art. 27) and AI system impact assessment (ISO 42001)" : "AI system impact assessment (ISO 42001 6.1.4 and A.5)";
         $("#yIaNote", body).textContent = fria ? "Covers the points of Art. 27(1). After it, notify the market surveillance authority of the results. Parts of your DPIA can be reused." : "Assess the effects on individuals, groups and society. " + (sysImpactNeed(n) ? "Recommended for this system." : "Optional for this system, but good practice.");
         $all(".yIl", body).forEach(function (l) { var t = AIX.fria[Number(l.dataset.i)] || ""; l.textContent = fria ? t : t.replace(/^Art\. 27\(1\)\([a-f]\) /, ""); });
@@ -1963,9 +2022,11 @@
       { id: uid(), title: "Approve information security policy update", link: "A.5.1", owner: "CISO", due: "2026-03-01", status: "Done", notes: "", created: "2026-01-15", closed: "2026-02-10" }
     ];
     n.suppliers = [
-      { id: uid(), name: "Cloud hosting provider (demo)", service: "IaaS hosting of the payments platform", ict: true, processor: true, critical: "yes", tier: "High", functions: "Payment processing; customer onboarding", data: "personal", location: "EU (Frankfurt)", cStart: "2024-01-01", cEnd: "2027-12-31", exit: "partly", sub: "Data centre operator", dpa: true, assessed: "2026-03-01", cad: 12, owner: "Head of IT", notes: "Exit plan being tested with the failover action (demo)." },
-      { id: uid(), name: "Card processor (demo)", service: "Card authorisation and settlement", ict: true, processor: true, critical: "yes", tier: "High", functions: "Payment processing", data: "personal", location: "EU", cStart: "2023-06-01", cEnd: "2026-12-31", exit: "yes", dpa: true, assessed: "2025-11-15", cad: 12, owner: "Head of Payments", notes: "" },
-      { id: uid(), name: "Payroll bureau (demo)", service: "Payroll processing", ict: false, processor: true, critical: "no", tier: "Low", functions: "", data: "personal", location: "Cyprus", cStart: "2022-01-01", cEnd: "", exit: "", dpa: false, assessed: "", cad: 24, owner: "HR", notes: "" }
+      { id: uid(), name: "Cloud hosting provider (demo)", ai: "no", service: "IaaS hosting of the payments platform", ict: true, processor: true, critical: "yes", tier: "High", functions: "Payment processing; customer onboarding", data: "personal", location: "EU (Frankfurt)", cStart: "2024-01-01", cEnd: "2027-12-31", exit: "partly", sub: "Data centre operator", dpa: true, assessed: "2026-03-01", cad: 12, owner: "Head of IT", notes: "Exit plan being tested with the failover action (demo)." },
+      { id: uid(), name: "Card processor (demo)", ai: "unsure", service: "Card authorisation and settlement", ict: true, processor: true, critical: "yes", tier: "High", functions: "Payment processing", data: "personal", location: "EU", cStart: "2023-06-01", cEnd: "2026-12-31", exit: "yes", dpa: true, assessed: "2025-11-15", cad: 12, owner: "Head of Payments", notes: "" },
+      { id: uid(), name: "Payroll bureau (demo)", service: "Payroll processing", ict: false, processor: true, critical: "no", tier: "Low", functions: "", data: "personal", location: "Cyprus", cStart: "2022-01-01", cEnd: "", exit: "", dpa: false, assessed: "", cad: 24, owner: "HR", notes: "" },
+      { id: uid(), name: "ScoreCo (fictional)", service: "Credit scoring model as a service", ict: true, processor: true, critical: "no", tier: "Medium", functions: "Instalment credit decisions", data: "personal", location: "EU", cStart: "2025-05-01", cEnd: "2027-04-30", exit: "no", sub: "", dpa: true, assessed: "2026-05-01", cad: 12, owner: "Head of Credit", ai: "yes", notes: "" },
+      { id: uid(), name: "CRM platform (demo)", service: "Customer relationship management", ict: true, processor: true, critical: "no", tier: "Medium", functions: "Customer service", data: "personal", location: "EU", cStart: "2024-03-01", cEnd: "2027-02-28", exit: "", sub: "", dpa: true, assessed: "2026-02-01", cad: 12, owner: "Head of Customer Service", ai: "yes", notes: "The provider added an AI assistant through its release notes (demo)." }
     ];
     n.incidents = [
       { id: uid(), title: "Card authorisation outage, 3 hours (demo)", aware: "2026-11-28T09:10", classified: "2026-11-28T11:00", regs: { dora: true }, sent: { dorai: "2026-11-28T14:30", doram: "2026-12-01T10:00" }, status: "Contained", owner: "CISO", impact: "Card payments failed for about 18% of customers for three hours.", cause: "Expired certificate at the card processor.", lessons: "", notes: "" }
@@ -1974,9 +2035,9 @@
     ["42-6.1.2", "42-6.1.4", "A.5.2a", "A.6.2.6", "A.7.4a", "A.10.3", "A.8.2a"].forEach(function (id) { n.reqs[id] = { status: "partial", owner: "Head of Data" }; });
     var s1 = uid(), s2 = uid(), s3 = uid();
     n.aiSystems = [
-      { id: s1, name: "Instalment credit scoring (demo)", purpose: "Scores applicants for pay-later instalments; a credit officer reviews declined cases.", owner: "Head of Credit", status: "In use", kind: "system", roles: ["deployer"], vendor: "ScoreCo (fictional)", personal: "yes", pub: "", prohib: [], a1: "", a3: "5b", derog: "", profiling: true, transp: [], sr: false, notes: "", impact: { c: "Retail applicants for instalment credit.", d: "Unfair refusal of credit; bias against groups with thin credit files." } },
-      { id: s2, name: "Customer support chatbot (demo)", purpose: "Answers customer questions on the website; hands over to staff on request.", owner: "Head of Customer Service", status: "In use", kind: "system", roles: ["provider", "deployer"], vendor: "", personal: "yes", pub: "", prohib: [], a1: "", a3: "", derog: "", profiling: false, transp: ["chat", "gen"], sr: false, notes: "", impact: { date: "2026-10-20", next: "2027-10-20", res: "Accepted with measures: clear AI notice and human hand-over." } },
-      { id: s3, name: "Transaction fraud detection (demo)", purpose: "Flags suspicious card transactions for analyst review.", owner: "Head of Risk", status: "In use", kind: "system", roles: ["deployer"], vendor: "", personal: "yes", pub: "", prohib: [], a1: "", a3: "", derog: "", profiling: false, transp: [], sr: false, notes: "Fraud detection is excluded from Annex III point 5(b).", impact: {} }
+      { id: s1, name: "Instalment credit scoring (demo)", autonomy: "recommends", purpose: "Scores applicants for pay-later instalments; a credit officer reviews declined cases.", owner: "Head of Credit", status: "In use", kind: "system", roles: ["deployer"], vendor: "ScoreCo (fictional)", personal: "yes", pub: "", prohib: [], a1: "", a3: "5b", derog: "", profiling: true, transp: [], sr: false, notes: "", impact: { c: "Retail applicants for instalment credit.", d: "Unfair refusal of credit; bias against groups with thin credit files." } },
+      { id: s2, name: "Customer support chatbot (demo)", autonomy: "informs", purpose: "Answers customer questions on the website; hands over to staff on request.", owner: "Head of Customer Service", status: "In use", kind: "system", roles: ["provider", "deployer"], vendor: "", personal: "yes", pub: "", prohib: [], a1: "", a3: "", derog: "", profiling: false, transp: ["chat", "gen"], sr: false, notes: "", impact: { date: "2026-10-20", next: "2027-10-20", res: "Accepted with measures: clear AI notice and human hand-over." } },
+      { id: s3, name: "Transaction fraud detection (demo)", autonomy: "recommends", purpose: "Flags suspicious card transactions for analyst review.", owner: "Head of Risk", status: "In use", kind: "system", roles: ["deployer"], vendor: "", personal: "yes", pub: "", prohib: [], a1: "", a3: "", derog: "", profiling: false, transp: [], sr: false, notes: "Fraud detection is excluded from Annex III point 5(b).", impact: {} }
     ];
     n.risks.push({ id: uid(), title: "Credit scoring disadvantages thin-file applicants", threat: "Training data under-represents young and newly arrived customers", asset: "", system: s1, likelihood: 3, impact: 4, treatment: "Mitigate", controls: "A.7.4a, A.5.4a", owner: "Head of Credit", due: "2027-03-31", status: "Open" });
     n.savedAt = "demo data"; n.cat = curCat();
@@ -2298,6 +2359,10 @@
       h += '<div class="card aucard off"><h2>' + AUDS[s].short + ' internal audit</h2><p class="small muted">' + AUDS[s].short + ' is not switched on in this project. Add the ' + esc(CAT[cat].name) + ' category to audit it.</p><div class="toolbar"><button class="btn ghost" data-catadd="' + cat + '">Add ' + esc(CAT[cat].short) + '</button></div></div>';
     });
     h += '</div>';
+    var smp = l.indexOf("iso42001") >= 0 ? S.aiSystems.filter(sysActive).map(function (x) { return { s: x, q: sysPrio(x) }; }).sort(function (a, b) { return b.q.p - a.q.p; }) : [];
+    if (smp.length) h += '<div class="card"><h2>AI systems to sample first (ISO 42001, indicative)</h2><p class="small muted">From the audit priority in the AI systems register. Sample the top systems in the operation checks (clause 8 and Annex A.5 to A.10) and test the register itself for completeness.</p><ul class="maplist">' +
+      smp.slice(0, 5).map(function (x) { return '<li><button class="linkish" data-ausys="' + esc(x.s.id) + '">' + esc(x.s.name) + '</button> <span class="pill lvl-' + x.q.lv + '">' + x.q.t + '</span> <span class="small muted">' + esc(x.q.why.join("; ")) + '</span></li>'; }).join("") + '</ul>' +
+      (smp.length > 5 ? '<p class="small muted">' + (smp.length - 5) + ' more in the AI systems register.</p>' : "") + '</div>';
     var open = [];
     l.forEach(function (s) { auA(s).findings.filter(auOpen).forEach(function (f) { open.push({ s: s, f: f }); }); });
     open.sort(function (a, b) { return (auLate(b.f) - auLate(a.f)) || ((a.f.due || "9999") < (b.f.due || "9999") ? -1 : 1); });
@@ -2309,6 +2374,7 @@
       var g = e.target.closest("[data-augo]");
       if (g) { S.auStd = g.dataset.aus; if (g.dataset.augo === "auditfind") auf.fstd = g.dataset.aus; auf.sec = ""; auf.res = ""; auf.q = ""; save(); go(g.dataset.augo); if (g.dataset.aunext) auFocus(g.dataset.aunext); return; }
       var m = e.target.closest("[data-aumeta]"); if (m) { openAuditMeta(m.dataset.aumeta); return; }
+      var ys = e.target.closest("[data-ausys]"); if (ys) { openSystem(ys.dataset.ausys); return; }
       var tr = e.target.closest("[data-fnd]"); if (tr && !e.target.closest(".chip")) openFinding(tr.dataset.fstd, tr.dataset.fnd);
     };
   }
@@ -3403,6 +3469,8 @@
         '<li><strong>Answer the classification helper</strong>: prohibited practices (Art. 5), Annex I products, Annex III use cases with the Art. 6(3) exception and profiling, and transparency (Art. 50). You get an indicative class, the key date and the articles that apply. <em>Not sure</em> answers are treated as high-risk until you confirm them.</li>' +
         '<li><strong>Impact assessment</strong>: each system has fields for the ISO 42001 impact assessment. Where the AI Act requires a fundamental rights impact assessment (Art. 27: public bodies and public service providers using Annex III systems, and credit scoring or life and health insurance pricing), the fields follow Art. 27(1).</li>' +
         '<li><strong>AI risks</strong>: add risks to a system from its panel or in the risk register; they appear on both.</li>' +
+        '<li><strong>What it can do and audit priority</strong>: record whether the system only informs, recommends, or acts on its own. The register then gives an indicative audit priority (our own scoring: classification, autonomy, personal data, external supplier, missing owner or impact assessment, open high AI risks) and the Internal audit overview lists the systems to sample first.</li>' +
+        '<li><strong>Completeness</strong>: suppliers marked under Suppliers as including AI features, with no system from them in the register, are flagged on both lists. The register also lists where AI systems are usually missed.</li>' +
         '<li><strong>The EU AI Act view</strong> (Frameworks) then keeps the articles that apply to at least one active system; the others count as not applicable. Retired systems do not count. You can always set an article yourself.</li></ol>' +
         '<ul><li><strong>Dates</strong> follow the consolidated text of 27 July 2026: prohibitions and AI literacy since 2 Feb 2025, general-purpose AI models since 2 Aug 2025, transparency from 2 Aug 2026, high-risk obligations from 2 Dec 2027 (Annex III) or 2 Aug 2028 (Annex I).</li>' +
         '<li><strong>Coverage</strong> of AI Act articles and NIST AI RMF subcategories is calculated from the ISO 42001 items linked to them. AI Act articles with legal specifics (deadlines, notifications, registration, CE marking) stay <em>Partial</em> at most until you assess them directly: ISO 42001 supports the AI Act but does not give conformity.</li>' +
@@ -3443,7 +3511,7 @@
         '<li><strong>Risk acceptance</strong>: record who accepted the remaining risk, when, and when to revisit it. The register flags open risks with treatment Accept, or with residual risk above target, that have no signed acceptance. Revisit dates appear in Due.</li>' +
         '<li>Assets carry confidentiality, integrity and availability ratings and a flag for supporting a critical or important function under DORA.</li></ul>'],
       ["suppliers", "Suppliers and ICT third parties", '<ul><li>Record each supplier once: what it does for you, whether it provides ICT services or processes personal data for you, whether it supports a critical or important function (DORA), contract dates, exit plan, processor contract and when you last assessed it.</li>' +
-        '<li>The list flags what needs attention: a critical ICT provider without a tested exit plan, a supplier never assessed, an expired contract or a processor without a processor contract. Next assessments and contract ends appear in Due.</li>' +
+        '<li>The list flags what needs attention: a critical ICT provider without a tested exit plan, a supplier never assessed, an expired contract, a processor without a processor contract, or (with AI governance on) a supplier whose product includes AI but has no system in the AI systems register. Next assessments and contract ends appear in Due.</li>' +
         '<li>It is a working list for ISO 27001 A.5.19 to A.5.22, DORA Art. 28 to 30, NIS2 Art. 21(2)(d) and GDPR Art. 28. It is not the reporting template of the DORA register of information, which your authority defines.</li></ul>'],
       ["incidents", "Incidents and reporting deadlines", '<ul><li>Record when you became aware of an incident and tick each law under which you assessed it as reportable: NIS2 (significant incident), DORA (major ICT-related incident) or the GDPR (personal data breach).</li>' +
         '<li>The tool shows each report that follows and its deadline: NIS2 Art. 23 (early warning 24 hours, notification 72 hours, final report one month), DORA Art. 19 with the time limits of Delegated Regulation (EU) 2025/301 Art. 5 (initial 4 hours after classification and at the latest 24 hours after awareness, intermediate 72 hours, final one month), GDPR Art. 33 (72 hours where feasible) and Art. 34 (without undue delay).</li>' +
@@ -5425,7 +5493,7 @@
     var eiFws = D.frameworks.filter(function (f) { return f.id !== "iso27001" && vis(f.id); }).map(function (f) { return f.id; });
     if (eiFws.length) sheets.push({ name: "Evidence index", rows: evIndexRows(eiFws), widths: [10, 12, 40, 12, 40, 36, 30, 18, 13, 13, 14] });
     if (S.assets.length) sheets.push({ name: "Assets", rows: [["Asset", "Type", "Owner", "Confidentiality", "Integrity", "Availability", "Supports a critical or important function", "Notes"]].concat(S.assets.map(function (a) { return [a.name, a.type, a.owner, a.c, a.i, a.a, a.critical ? "Yes" : "No", a.notes]; })), widths: [32, 16, 20, 10, 10, 10, 16, 40] });
-    if (S.suppliers.length) sheets.push({ name: "Suppliers", rows: rowsOf(exportSuppliers), widths: [26, 30, 22, 12, 30, 18, 22, 22, 12, 12, 20, 12, 10, 12, 12, 18, 40, 30] });
+    if (S.suppliers.length) sheets.push({ name: "Suppliers", rows: rowsOf(exportSuppliers), widths: [26, 30, 22, 12, 30, 18, 22, 22, 12, 12, 20, 12, 10, 12, 12, 18, 40, 12, 30] });
     if (S.incidents.length) sheets.push({ name: "Incidents", rows: rowsOf(exportIncidents), widths: [30, 16, 16, 16, 40, 16, 16, 10, 18, 30, 30, 30] });
     var savedSel = JSON.stringify(qsel), savedCat = S.cat, doneSets = {};
     try {
@@ -5439,7 +5507,7 @@
         });
       });
     } finally { S.cat = savedCat; qsel = JSON.parse(savedSel); }
-    if (S.aiSystems.length) sheets.push({ name: "AI systems", rows: rowsOf(exportAiSystems), widths: [28, 34, 16, 24, 10, 18, 20, 30, 26, 34, 20, 12, 12, 12, 40] });
+    if (S.aiSystems.length) sheets.push({ name: "AI systems", rows: rowsOf(exportAiSystems), widths: [28, 34, 16, 24, 10, 18, 20, 30, 26, 34, 20, 12, 12, 12, 30, 40, 40] });
     sheets.push({ name: "Notice", rows: [["Notice"], [NOTICE.replace(/^Notice: /, "")], ["Organisation: " + (S.org || projName()) + ". Exported " + today() + " from EU GRC Workbench " + D.version + "."]], widths: [120] });
     downloadBlob("eu-grc-workbench-" + stamp() + ".xlsx", xlsxBlob(sheets));
     toast("Excel workbook downloaded");
@@ -5456,6 +5524,8 @@
     if ((s.ict || s.processor) && !s.assessed) w.push("Not assessed yet");
     if (s.cEnd && s.cEnd < today()) w.push("Contract end date has passed");
     if (s.processor && !s.dpa) w.push("No processor contract (GDPR Art. 28) recorded");
+    if (catOn("ai") && s.ai === "yes" && !supAiSys(s).length) w.push("Includes AI features, but no AI system from this supplier is in the AI systems register");
+    if (catOn("ai") && s.ai === "unsure") w.push("Not known whether its product or service includes AI: check its release notes and terms");
     return w;
   }
   function supFor(s) {
@@ -5498,7 +5568,7 @@
     $all("[data-spf]", el).forEach(function (b) { b.addEventListener("click", function () { spf.show = b.dataset.spf; renderSuppliers(); }); });
   }
   function openSupplier(id) {
-    var s = id ? S.suppliers.filter(function (x) { return x.id === id; })[0] : { id: uid(), name: "", service: "", ict: true, processor: false, other: false, critical: "", functions: "", data: "", location: "", sub: "", cStart: "", cEnd: "", exit: "", dpa: false, tier: "", owner: "", assessed: "", cad: 12, notes: "" };
+    var s = id ? S.suppliers.filter(function (x) { return x.id === id; })[0] : { id: uid(), name: "", service: "", ict: true, processor: false, other: false, critical: "", functions: "", data: "", location: "", sub: "", cStart: "", cEnd: "", exit: "", dpa: false, tier: "", owner: "", assessed: "", cad: 12, ai: "", notes: "" };
     if (!s) return;
     var sel = function (idv, list, v) { return '<select id="' + idv + '">' + list.map(function (o) { return '<option value="' + esc(o[0]) + '"' + (String(v || "") === o[0] ? " selected" : "") + '>' + esc(o[1]) + '</option>'; }).join("") + '</select>'; };
     var w = supWarn(s), f = id ? supFor(s) : [];
@@ -5513,6 +5583,8 @@
       '<div class="field"><label for="sFu">Functions it supports</label><input type="text" id="sFu" value="' + esc(s.functions) + '" placeholder="e.g. Payments processing; customer onboarding"></div>' +
       '<div class="row2"><div class="field"><label for="sDa">Data it handles</label>' + sel("sDa", [["", "Not set"], ["none", "No personal data"], ["personal", "Personal data"], ["special", "Special categories of personal data"]], s.data) + '</div>' +
       '<div class="field"><label for="sLo">Where the data or service is located</label><input type="text" id="sLo" value="' + esc(s.location) + '" placeholder="e.g. EU (Frankfurt); US support access"></div></div>' +
+      '<div class="field"><label for="sAi">Includes AI features</label>' + sel("sAi", [["", "Not checked"], ["no", "No"], ["yes", "Yes"], ["unsure", "Not sure"]], s.ai) + '<p class="small muted">Providers often add AI to products you already use, announced in release notes or updated terms. If yes, add each AI system you use from it to the AI systems register (AI governance), with this supplier\'s name as provider.</p>' +
+        (s.ai === "yes" && supAiSys(s).length ? '<p class="small">In the AI systems register: ' + supAiSys(s).map(function (a) { return esc(a.name); }).join(", ") + '</p>' : "") + '</div>' +
       '<div class="field"><label for="sSu">Main subcontractors</label><input type="text" id="sSu" value="' + esc(s.sub) + '" placeholder="e.g. Cloud host of the provider"></div>' +
       '<div class="row2"><div class="field"><label for="sCs">Contract start</label><input type="date" id="sCs" value="' + esc(s.cStart) + '"></div>' +
       '<div class="field"><label for="sCe">Contract end or renewal</label><input type="date" id="sCe" value="' + esc(s.cEnd) + '"></div></div>' +
@@ -5529,7 +5601,7 @@
         var n = $("#sN", body).value.trim(); if (!n) { toast("Give the supplier a name"); return; }
         var v = function (k) { return $("#" + k, body).value.trim(); };
         s.name = n.slice(0, 160); s.service = v("sS"); s.ict = $("#sIct", body).checked; s.processor = $("#sPr", body).checked; s.other = $("#sOt", body).checked;
-        s.critical = v("sCr"); s.tier = v("sTi"); s.functions = v("sFu"); s.data = v("sDa"); s.location = v("sLo"); s.sub = v("sSu");
+        s.critical = v("sCr"); s.tier = v("sTi"); s.functions = v("sFu"); s.data = v("sDa"); s.location = v("sLo"); s.sub = v("sSu"); s.ai = v("sAi");
         s.cStart = v("sCs"); s.cEnd = v("sCe"); s.exit = v("sEx"); s.dpa = $("#sDp", body).checked; s.assessed = v("sAs"); s.cad = Number(v("sCa")) || 12;
         s.owner = v("sOw"); s.notes = v("sNo");
         if (!id) S.suppliers.push(s);
@@ -5543,10 +5615,10 @@
     });
   }
   function exportSuppliers() {
-    var rows = [["Supplier", "Service", "Type", "Critical or important function", "Functions supported", "Data", "Location", "Subcontractors", "Contract start", "Contract end", "Exit plan", "Processor contract", "Your rating", "Last assessed", "Next assessment", "Owner", "Needs attention", "Notes"]];
+    var rows = [["Supplier", "Service", "Type", "Critical or important function", "Functions supported", "Data", "Location", "Subcontractors", "Contract start", "Contract end", "Exit plan", "Processor contract", "Your rating", "Last assessed", "Next assessment", "Owner", "Needs attention", "Includes AI features", "Notes"]];
     S.suppliers.forEach(function (s) {
       rows.push([s.name, s.service, supKinds(s).join(", "), s.critical === "yes" ? "Yes" : s.critical === "no" ? "No" : "", s.functions, { none: "No personal data", personal: "Personal data", special: "Special categories" }[s.data] || "", s.location, s.sub, s.cStart, s.cEnd,
-        { yes: "Documented and tested", partly: "Documented, not tested", no: "None" }[s.exit] || "", s.processor ? (s.dpa ? "Yes" : "No") : "", s.tier, s.assessed, supNext(s), s.owner, supWarn(s).join("; "), s.notes]);
+        { yes: "Documented and tested", partly: "Documented, not tested", no: "None" }[s.exit] || "", s.processor ? (s.dpa ? "Yes" : "No") : "", s.tier, s.assessed, supNext(s), s.owner, supWarn(s).join("; "), { yes: "Yes", no: "No", unsure: "Not sure" }[s.ai] || "", s.notes]);
     });
     download("suppliers-" + stamp() + ".csv", csv(rows));
   }
