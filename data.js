@@ -30,11 +30,17 @@
  */
 
 window.GRC_DATA = {
-  version: "1.32.0",
-  updated: "2026-12-15",
+  version: "1.33.0",
+  updated: "2026-12-16",
 
   /* Newest first. Shown to returning users when the reference data changes. */
   changelog: [
+    { version: "1.33.0", date: "2026-12-16", items: [
+      "AI systems register: new field What it can do (gives information only, recommends while a person decides, or acts on its own).",
+      "Indicative audit priority for each AI system, from the register: classification, what it can do on its own, personal data, external supplier, missing owner or impact assessment, and open high AI risks. The register can sort by it, the reasons show on each system, and the Internal audit overview lists the AI systems to sample first for ISO 42001.",
+      "Suppliers: new field Includes AI features (no, yes, not sure). A supplier marked yes with no AI system from it in the register is flagged on both lists, so AI added to existing products through release notes is not missed.",
+      "The AI systems register lists where AI systems are usually missed, to check that it is complete. Both CSV exports and the Excel workbook include the new fields."
+    ] },
     { version: "1.32.0", date: "2026-12-15", items: [
       "Internal audit is now its own area, next to Security and AI governance, with an Overview, a Checklist, Findings and an Audit report. The ISO 42001 internal audit moved here; your results and findings are kept.",
       "New ISO 27001 internal audit: 33 checks for clauses 4 to 10 by sub-clause (including the climate change point of Amendment 1:2024) and one check for each of the 93 Annex A controls, grouped in the four themes (organizational, people, physical, technological). Each check has an audit question and what to check, in our own words (indicative).",
