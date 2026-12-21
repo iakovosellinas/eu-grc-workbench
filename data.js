@@ -30,11 +30,15 @@
  */
 
 window.GRC_DATA = {
-  version: "1.33.0",
-  updated: "2026-12-16",
+  version: "1.33.1",
+  updated: "2026-12-21",
 
   /* Newest first. Shown to returning users when the reference data changes. */
   changelog: [
+    { version: "1.33.1", date: "2026-12-21", items: [
+      "NIST AI RMF: new indicative links. ISO 42001 A.4.6 to GOVERN 3.1, A.5.5 to MEASURE 2.12, A.6.2.6 to MEASURE 4.1 and 4.2, 6.1.4 to MAP 3.1. EU AI Act Art. 14 to MANAGE 2.4, Art. 53 to MEASURE 2.12, Art. 72 to MEASURE 4.1 and 4.2.",
+      "New free crosswalk page and CSV: NIST AI RMF 1.0 to ISO/IEC 42001 and the EU AI Act, generated from the same data (link in the footer)."
+    ] },
     { version: "1.33.0", date: "2026-12-16", items: [
       "AI systems register: new field What it can do (gives information only, recommends while a person decides, or acts on its own).",
       "Indicative audit priority for each AI system, from the register: classification, what it can do on its own, personal data, external supplier, missing owner or impact assessment, and open high AI risks. The register can sort by it, the reasons show on each system, and the Internal audit overview lists the AI systems to sample first for ISO 42001.",
@@ -1105,7 +1109,7 @@ window.GRC_DATA = {
      A link means the ISO 42001 item supports the requirement; it does not make it compliant. */
   map42: {
     "42-7": ["AIA-4", "AIA-17", "RMF-GV-2.2", "RMF-MP-3.4", "RMF-MG-2.1"],
-    "A.4.6": ["AIA-4", "RMF-MP-1.2", "RMF-MP-3.4"],
+    "A.4.6": ["AIA-4", "RMF-GV-3.1", "RMF-MP-1.2", "RMF-MP-3.4"],
     "42-6.1.2": ["AIA-9", "RMF-GV-1.3", "RMF-GV-1.4", "RMF-MP-1.5", "RMF-MP-3.2", "RMF-MP-4.1", "RMF-MP-5.1", "RMF-MS-3.1"],
     "42-6.1.3": ["AIA-9", "RMF-GV-1.3", "RMF-GV-1.4", "RMF-MP-4.2", "RMF-MG-1.2", "RMF-MG-1.3", "RMF-MG-1.4"],
     "A.7.2a": ["AIA-10"],
@@ -1128,8 +1132,9 @@ window.GRC_DATA = {
     "A.10.3": ["AIA-25", "RMF-GV-6.1", "RMF-GV-6.2", "RMF-MP-4.1", "RMF-MG-3.1"],
     "A.9.2": ["AIA-26"],
     "A.9.4": ["AIA-26", "RMF-MP-1.1", "RMF-MP-3.3"],
-    "A.6.2.6": ["AIA-26", "AIA-72", "RMF-MS-2.4", "RMF-MS-2.6", "RMF-MG-2.2", "RMF-MG-3.2", "RMF-MG-4.1"],
-    "42-6.1.4": ["AIA-27", "RMF-GV-4.2", "RMF-MP-3.2", "RMF-MP-5.1"],
+    "A.6.2.6": ["AIA-26", "AIA-72", "RMF-MS-2.4", "RMF-MS-2.6", "RMF-MS-4.1", "RMF-MS-4.2", "RMF-MG-2.2", "RMF-MG-3.2", "RMF-MG-4.1"],
+    "42-6.1.4": ["AIA-27", "RMF-GV-4.2", "RMF-MP-3.1", "RMF-MP-3.2", "RMF-MP-5.1"],
+    "A.5.5a": ["RMF-MS-2.12"],
     "A.5.2a": ["AIA-27", "RMF-MP-1.1"],
     "A.5.3a": ["AIA-27", "RMF-GV-4.2"],
     "A.5.4a": ["AIA-27"],
@@ -1356,6 +1361,7 @@ window.GRC_DATA = {
     ["AIA-13", "RMF-MS-2.9", "part", "part", "Transparency and information for users"],
     ["AIA-14", "RMF-GV-3.2", "part", "part", "Human oversight and human intervention"],
     ["AIA-14", "RMF-MP-3.5", "part", "part", "Human oversight and human intervention"],
+    ["AIA-14", "RMF-MG-2.4", "part", "part", "Stopping or overriding the system (Art. 14(4)(e))"],
     ["AIA-14", "GDPR-22", "part", "part", "Human oversight and human intervention"],
     ["AIA-15", "RMF-MS-2.5", "part", "part", "Accuracy, robustness and security"],
     ["AIA-15", "RMF-MS-2.7", "part", "part", "Accuracy, robustness and security"],
@@ -1376,10 +1382,13 @@ window.GRC_DATA = {
     ["AIA-50", "GDPR-14", "part", "part", "Telling people about AI use"],
     ["AIA-50", "RMF-MS-2.8", "part", "part", "Telling people about AI use"],
     ["AIA-53", "RMF-GV-6.1", "part", "part", "General-purpose AI models: documentation and copyright"],
+    ["AIA-53", "RMF-MS-2.12", "part", "part", "Energy consumption in the technical documentation of general-purpose AI models (Annex XI)"],
     ["AIA-55", "RMF-MS-2.7", "part", "part", "Systemic risk models: evaluation, security and incidents"],
     ["AIA-55", "RMF-MG-4.3", "part", "part", "Systemic risk models: evaluation, security and incidents"],
     ["AIA-72", "RMF-MG-4.1", "part", "part", "Post-market and post-deployment monitoring"],
     ["AIA-72", "RMF-MS-2.4", "part", "part", "Post-market and post-deployment monitoring"],
+    ["AIA-72", "RMF-MS-4.1", "part", "part", "Post-market and post-deployment monitoring"],
+    ["AIA-72", "RMF-MS-4.2", "part", "part", "Post-market and post-deployment monitoring"],
     ["AIA-73", "RMF-MG-4.3", "part", "part", "Reporting serious incidents and breaches"],
     ["AIA-73", "RMF-GV-4.3", "part", "part", "Reporting serious incidents and breaches"],
     ["AIA-73", "GDPR-33", "part", "part", "Reporting serious incidents and breaches"],

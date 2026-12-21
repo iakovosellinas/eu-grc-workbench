@@ -63,6 +63,15 @@ A full user manual is in the **Guide** tab of the tool.
 - **Search** across controls, articles, evidence, actions, risks and assets (press `/`).
 - **Exports** to Excel (CSV): SoA, ISO 42001 SoA, gap reports, evidence register, actions, risk register, AI systems register, mapping table. JSON backup and restore. Fictional demo company.
 
+## Free crosswalk: NIST AI RMF 1.0, ISO/IEC 42001 and the EU AI Act
+
+The AI governance mappings are also published as a stand-alone crosswalk: all 72 NIST AI RMF 1.0 subcategories linked to ISO/IEC 42001:2023 clauses and Annex A controls and to EU AI Act articles, with a downloadable CSV (one row per link).
+
+- Page: https://iakovosellinas.github.io/eu-grc-workbench/crosswalk/
+- CSV: [crosswalk/eu-ai-act-iso42001-nist-ai-rmf-crosswalk.csv](crosswalk/eu-ai-act-iso42001-nist-ai-rmf-crosswalk.csv)
+
+Both files are generated from `data.js` with `node tools/build_crosswalk.js`; do not edit them by hand. Links are indicative, licensed CC BY-NC-SA 4.0.
+
 ## Keeping up to date
 
 `.github/workflows/check-sources.yml` runs every Monday. `tools/check_sources.py` asks the EU Publications Office (Cellar SPARQL, with the EUR-Lex page as fallback) for amending acts, corrigenda and consolidated versions of each EU act, and checks iso.org for new editions or amendments of ISO 27001 and ISO 42001. The EU AI Act is monitored like the other EU acts, and the NIST AI RMF through the text of its Core subcategories on airc.nist.gov and the revision news on nist.gov. Results go to `sources.js` (shown in the app under *About*). When something changes, the workflow opens an issue. Mappings are never changed automatically: an amendment has to be read before a mapping can be trusted. After review, update `data.js` (including `version` and `changelog`) and set the source's status back to `unchanged`. Users see a short "what changed" note the next time they open the tool; their own data is untouched.
@@ -94,6 +103,8 @@ Not legal advice or an audit opinion.
 | `data.js` | Frameworks, requirements, mappings, starter KPIs and changelog |
 | `sources.js` | Status of the weekly source check (written by the workflow) |
 | `tools/check_sources.py` | Source monitor (Python standard library only) |
+| `tools/build_crosswalk.js` | Builds the crosswalk page and CSV in `crosswalk/` from `data.js` (Node.js, no dependencies) |
+| `crosswalk/` | Generated crosswalk NIST AI RMF 1.0, ISO/IEC 42001 and EU AI Act (page, CSV, styles) |
 
 To change a mapping, edit the `map` object in `data.js`.
 
