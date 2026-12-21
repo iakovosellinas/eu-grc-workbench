@@ -9,7 +9,7 @@ A free, browser-only GRC tool for organisations in the EU, in two categories.
 - **GDPR** (Regulation (EU) 2016/679)
 - **Central Bank of Cyprus** Directive on the Internal Governance of Credit Institutions (all paragraphs with obligations, CBC unofficial consolidation of 2021 to (No. 2) 2026)
 - **SOC 2** (AICPA 2017 Trust Services Criteria, revised points of focus 2022), optional: all 61 criteria. Security (Common Criteria CC1-CC9) is always in scope; Availability, Confidentiality, Processing Integrity and Privacy are chosen in the SOC 2 profile. Criterion numbers only, with our own titles and summaries; a voluntary attestation report, not a certification
-- **NIST Cybersecurity Framework (CSF) 2.0** (NIST CSWP 29), optional: all 106 subcategories of the Core in 6 Functions and 22 Categories, with the official NIST text (from the NIST OSCAL catalog), one question per subcategory and indicative links to ISO 27001. Current and Target Profile by Category in the maturity table of the framework report. Voluntary, not an EU legal obligation
+- **NIST Cybersecurity Framework (CSF) 2.0** (NIST CSWP 29), optional: all 106 subcategories of the Core in 6 Functions and 22 Categories, with the official NIST text (from the NIST OSCAL catalog), one question per subcategory and indicative links to ISO 27001. Indicative direct links to DORA and NIS2 articles. Current and Target Profile by Category in the maturity table of the framework report. Voluntary, not an EU legal obligation
 
 **AI governance.** ISO/IEC 42001:2023 (AI management system) is the anchor, linked to:
 
@@ -78,6 +78,8 @@ Both files are generated from `data.js` with `node tools/build_crosswalk.js`; do
 `.github/workflows/check-sources.yml` runs every Monday. `tools/check_sources.py` asks the EU Publications Office (Cellar SPARQL, with the EUR-Lex page as fallback) for amending acts, corrigenda and consolidated versions of each EU act, and checks iso.org for new editions or amendments of ISO 27001 and ISO 42001. The EU AI Act is monitored like the other EU acts, and the NIST AI RMF through the text of its Core subcategories on airc.nist.gov and the revision news on nist.gov. Results go to `sources.js` (shown in the app under *About*). When something changes, the workflow opens an issue. Mappings are never changed automatically: an amendment has to be read before a mapping can be trusted. After review, update `data.js` (including `version` and `changelog`) and set the source's status back to `unchanged`. Users see a short "what changed" note the next time they open the tool; their own data is untouched.
 
 For the Central Bank of Cyprus, the script watches the announcements page and opens an issue for each new announcement about directives, circulars, governance, ICT, outsourcing or cyber topics (English and Greek keywords).
+
+For NIST CSF 2.0, the script reads the official NIST OSCAL catalog (usnistgov/oscal-content) and fingerprints its version and the text of every subcategory, plus revision news on the NIST CSF page. The source is added to `sources.js` by the script itself on its next run.
 
 ## Privacy
 
