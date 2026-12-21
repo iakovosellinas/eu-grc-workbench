@@ -66,7 +66,7 @@
 
   /* ---------- State ---------- */
   /* Voluntary frameworks start switched off, in new projects and in projects saved before they were added. */
-  var OPTIN = { soc2: true };
+  var OPTIN = { soc2: true, csf: true };
   /* 1.31/1.32: internal audits (ISO 27001, ISO 42001). Defined here because normalize() runs before the audit view code. */
   var AU_RES = ["c", "ofi", "minor", "major", "na"];
   var AU_FTYPE = ["major", "minor", "ofi"];
@@ -1274,7 +1274,7 @@
       (aiView ? '<label class="check small"><input type="checkbox" id="fAll"' + (ff.all ? " checked" : "") + '> Show all GDPR articles (the AI-relevant ones are shown by default)</label>' : "") +
       (app ? (app.known ? '<div class="fwnote small">Applicability comes from your <a href="#" data-goto="aisystems">AI systems register</a>: ' + Object.keys(app.by).length + ' of ' + items.length + ' articles apply to at least one active system; the others count as not applicable. This is indicative; set an article yourself to override it.</div>'
         : '<div class="fwnote small"><strong>Which articles apply to you?</strong> That depends on your role and the risk class of each AI system. Add your systems to the <a href="#" data-goto="aisystems">AI systems register</a> and this view keeps only the articles that apply. Until then all articles are shown.</div>') : "") +
-      (pfr ? profCard(pfr) : (D.infoOnly || {})[activeFw] ? '<details class="card profcard"><summary><strong>Articles not assessed</strong></summary><p class="small muted">' + esc(D.infoOnly[activeFw]) + '</p></details>' : "") +
+      (pfr ? profCard(pfr) : (D.infoOnly || {})[activeFw] ? '<details class="card profcard"><summary><strong>' + (activeFw === "csf" || activeFw === "soc2" ? "Not listed as items" : activeFw === "cbc" ? "Paragraphs not assessed" : "Articles not assessed") + '</strong></summary><p class="small muted">' + esc(D.infoOnly[activeFw]) + '</p></details>' : "") +
       milesLine(activeFw) +
       '<div class="card fwscore"><strong>Score ' + fwScore(sum) + '%</strong> <span class="small muted">partial counts as half; not applicable left out</span>' + covBar5(fwBreak(activeFw, cat), f.short) + '</div>' +
       '<div class="grid g4">' + stat(sum.covered, "Covered") + stat(sum.partial, "Partial") + stat(sum.gap, "Gap" + (unOf(activeFw, cat) ? ", " + unOf(activeFw, cat) + " of them not assessed" : "")) + stat(sum.na, "Not applicable") + '</div>' +
@@ -1301,7 +1301,7 @@
         ((S.reqs[it.id] || {}).gap && cov.v !== "covered" && cov.v !== "na" ? '<div class="gapline">Missing: ' + esc(gapShort((S.reqs[it.id] || {}).gap)) + '</div>' : "") + '</td>' +
         '<td><span class="pill s-' + cov.v + '">' + COVTXT[cov.v] + '</span>' + (cov.manual ? ' <span class="small muted">assessed</span>' : "") + (cov.reg ? ' <span class="small muted">per register</span>' : "") + (cov.prof ? ' <span class="small muted" title="' + esc(cov.why) + '">per profile</span>' : "") + (cov.none && !cov.off ? ' <span class="small muted">no ' + hub + ' link</span>' : "") +
         (app && app.known && app.by[it.id] && !cov.manual ? '<div class="small muted">Applies: ' + esc(app.by[it.id].map(function (s) { return s.name; }).slice(0, 3).join(", ") + (app.by[it.id].length > 3 ? " +" + (app.by[it.id].length - 3) : "")) + '</div>' : "") +
-        (it.beyond && !cov.manual && cov.v !== "na" ? '<div class="beyond" title="' + esc(it.beyond) + '">' + (activeFw === "nistrmf" ? "+ more than ISO 42001" : activeFw === "soc2" ? "+ more than ISO 27001" : "+ regulatory specifics") + '</div>' : "") + '</td>' +
+        (it.beyond && !cov.manual && cov.v !== "na" ? '<div class="beyond" title="' + esc(it.beyond) + '">' + (activeFw === "nistrmf" ? "+ more than ISO 42001" : activeFw === "soc2" || activeFw === "csf" ? "+ more than ISO 27001" : "+ regulatory specifics") + '</div>' : "") + '</td>' +
         '<td class="hide-sm small">' + esc((S.reqs[it.id] || {}).owner || "") + '</td>' +
         '<td class="hide-sm"><div class="chips">' + sup.map(supChip).join("") + '</div></td></tr>';
     });
@@ -1332,7 +1332,7 @@
     var it = R.item, o = S.reqs[rid] || {}, cov = reqCoverage(rid), sup = supIds(rid), hub = hubOf(rid);
     var is42 = R.fw === "iso42001";
     var ap = R.fw === "aiact" ? aiApplies(rid) : null;
-    var h = '<p class="small muted">' + esc(FW[R.fw].name) + (R.fw === "soc2" ? " · criterion number from the AICPA Trust Services Criteria; title and summary in our own words, not the AICPA text" : "") + (R.fw === "nistrmf" ? " · official subcategory text from the NIST AI RMF Core (NIST AI 100-1); the source link opens the Playbook guidance for it" : "") + '</p>' +
+    var h = '<p class="small muted">' + esc(FW[R.fw].name) + (R.fw === "soc2" ? " · criterion number from the AICPA Trust Services Criteria; title and summary in our own words, not the AICPA text" : "") + (R.fw === "csf" ? " · official subcategory text from the NIST Cybersecurity Framework 2.0 Core (NIST CSWP 29); short title and question in our own words" : "") + (R.fw === "nistrmf" ? " · official subcategory text from the NIST AI RMF Core (NIST AI 100-1); the source link opens the Playbook guidance for it" : "") + '</p>' +
       '<p class="small rsrc">Official source: ' + srcA(srcOf(R.fw, it)) + '</p>' + ((it.desc || it.hint) ? '<p class="desc">' + esc(it.desc || it.hint) + '</p>' : "") + sfBox(sfOf(rid), false) +
       (it.from ? '<p class="small"><strong>Applies from:</strong> ' + esc(it.from) + '</p>' : "") +
       (ap ? '<div class="fwnote small">' + (!ap.known ? "Add your AI systems to the register to see whether this article applies to you." :
@@ -2059,7 +2059,7 @@
       return '<tr><td>' + esc(f.name) + '</td><td>' + n + '</td><td>' + (f.id === "iso27001" ? links + " links in total" : f.id === "iso42001" ? Object.keys(D.map42 || {}).length + " linked to the EU AI Act and NIST AI RMF" : links + " mapped") + '</td><td><a href="' + esc(f.source) + '" target="_blank" rel="noopener">Source</a></td></tr>';
     }).join("");
     el.innerHTML = '<div class="prose"><h1>About this workbench</h1>' +
-      '<p>A free, practical GRC tool for organisations in the EU, in two categories. Information security &amp; resilience is built around ISO/IEC 27001:2022 and mapped to DORA, NIS2, the GDPR, the Central Bank of Cyprus governance directive and, optionally, SOC 2. ' +
+      '<p>A free, practical GRC tool for organisations in the EU, in two categories. Information security &amp; resilience is built around ISO/IEC 27001:2022 and mapped to DORA, NIS2, the GDPR, the Central Bank of Cyprus governance directive and, optionally, SOC 2 and the NIST Cybersecurity Framework 2.0. ' +
       'AI governance is built around ISO/IEC 42001:2023 and linked to the EU AI Act, the NIST AI RMF and the AI-relevant GDPR articles, with a register of your AI systems. ' +
       'You record each control once; the coverage of every other framework follows.</p>' +
       '<h2>How it works</h2><ul>' +
@@ -2077,7 +2077,8 @@
       '<li>ISO 42001 entries are listed for verification against your copy of the standard.</li>' +
       '<li>The EU AI Act entries use the consolidated text of 27 July 2026 (including Regulation (EU) 2026/1744); dates are taken from Art. 113 and Art. 111.</li>' +
       '<li>The NIST AI RMF subcategory text is quoted from NIST AI 100-1, a work of the U.S. Government. The short titles and the links to ISO 42001 are our own judgement; we compared them with the crosswalk published on the NIST AI Resource Center but did not copy it.</li>' +
-      '<li>SOC 2 entries use the criterion numbers and category names of the AICPA 2017 Trust Services Criteria (revised points of focus 2022). The short titles, summaries, questions and links to ISO 27001 and the GDPR are our own words and judgement (indicative); no AICPA criterion text or points of focus are reproduced. SOC 2 is a voluntary attestation report, not a certification.</li></ul>' +
+      '<li>SOC 2 entries use the criterion numbers and category names of the AICPA 2017 Trust Services Criteria (revised points of focus 2022). The short titles, summaries, questions and links to ISO 27001 and the GDPR are our own words and judgement (indicative); no AICPA criterion text or points of focus are reproduced. SOC 2 is a voluntary attestation report, not a certification.</li>' +
+      '<li>The NIST CSF 2.0 subcategory text is quoted from NIST CSWP 29, a work of the U.S. Government, as published in the NIST OSCAL catalog of CSF 2.0. The short titles, questions, evidence lists and links to ISO 27001 are our own words and judgement (indicative), not the NIST Informative References. The CSF is voluntary and not an EU legal obligation.</li></ul>' +
       '<h2>Method and limits</h2><p>Mappings are made at article level by professional judgement. A link means that implementing the ISO item contributes evidence for the requirement, not that it satisfies it in full. ' +
       'DORA and the CBC directive contain obligations with no ISO equivalent (for example regulatory reporting timelines, register of information, notification before material outsourcing); treat them as such. ' +
       'The same holds for the AI Act: ISO 42001 supports it but does not give conformity, so AI Act articles with legal specifics are never shown as covered by the calculation alone. This tool is not legal advice or an audit opinion.</p>' +
@@ -2777,7 +2778,7 @@
       var t = $("#wType", body).value, nis = $("#wNis", body).value, pii = $("#wPii", body).value === "yes", ai = $("#wAi", body).value === "yes";
       var fin = t === "credit" || t === "payment" || t === "fin";
       var fo = $("#wFocus", body).value, sec = fo !== "ai", aiOn = fo !== "sec";
-      rec = { iso27001: sec, dora: sec && fin, rts: sec && fin, cbc: sec && t === "credit", nis2: sec && !fin && (t === "ict" || nis !== "no"), nis2ir: sec && t === "ict", gdpr: pii, soc2: false, iso42001: aiOn, aiact: aiOn, nistrmf: false };
+      rec = { iso27001: sec, dora: sec && fin, rts: sec && fin, cbc: sec && t === "credit", nis2: sec && !fin && (t === "ict" || nis !== "no"), nis2ir: sec && t === "ict", gdpr: pii, soc2: false, csf: false, iso42001: aiOn, aiact: aiOn, nistrmf: false };
       reason = {
         iso27001: sec ? "the base for security and every regulation in this category." : "",
         dora: fin ? "You are an EU financial entity." : "Not a financial entity." + (t === "ict" ? " If you serve banks or insurers, DORA reaches you through their contracts (Art. 30)." : ""),
@@ -2789,6 +2790,7 @@
         aiact: aiOn ? "Applies when you provide, use, import or distribute AI systems in the EU; the AI systems register shows which articles." : "",
         nistrmf: "Voluntary US framework: tick it if clients ask for it or you want its practical checklist.",
         soc2: "Voluntary assurance report (AICPA): tick it if customers ask you for a SOC 2 report.",
+        csf: "Voluntary NIST framework: tick it if your group, customers or board report in NIST CSF terms.",
         iso42001: aiOn ? "the base for governing AI systems." + (ai ? "" : " You said you have no AI systems: check this choice.") : (ai ? "You have AI systems: consider adding AI governance (choose Both)." : "No AI systems to govern.")
       };
       $("#wOut", body).innerHTML = '<strong>Standards for this project</strong><p class="small muted">Ticked as recommended. Change any of them before you apply.</p>' + pickerHtml(rec, rec, reason);
@@ -3407,6 +3409,7 @@
         '<dt id="gl-ess">Essential and important entity (NIS2)</dt><dd>The two groups of organisations NIS2 covers (Art. 3). The security duties are the same; essential entities are supervised more closely.</dd>' +
         '<dt id="gl-nis2ir">NIS2 Implementing Regulation (EU) 2024/2690</dt><dd>Detailed security and incident rules under NIS2 for digital service providers, such as cloud, data centre, DNS and managed service providers.</dd>' +
         '<dt id="gl-soc2">SOC 2</dt><dd>A report by an independent auditor on a service organisation\'s controls, against the AICPA Trust Services Criteria. Security (the Common Criteria) is always in scope; Availability, Confidentiality, Processing Integrity and Privacy are optional. A Type 1 report looks at the design of controls at a point in time, a Type 2 report also tests whether they worked over a period (often 6 to 12 months). It is an attestation, not a certification, and not an EU legal obligation.</dd>' +
+        '<dt id="gl-csf">NIST CSF 2.0</dt><dd>The Cybersecurity Framework of the U.S. National Institute of Standards and Technology, version 2.0 (2024). It describes outcomes, not controls: 106 subcategories grouped in six Functions (Govern, Identify, Protect, Detect, Respond, Recover). A Current Profile describes where the organisation stands, a Target Profile where it wants to be. Voluntary, and widely used as a common language for boards and groups.</dd>' +
         '<dt id="gl-ctrl">Controller and processor (GDPR)</dt><dd>The controller decides why and how personal data is used (Art. 4(7)). The processor uses personal data only on the controller\'s instructions (Art. 4(8)). One organisation can be both, for different data.</dd>' +
         '<dt id="gl-special">Special categories of data (GDPR Art. 9)</dt><dd>Sensitive personal data, such as health or genetic data, biometric data used to identify people, racial or ethnic origin, religious or philosophical beliefs, political opinions, trade union membership and sex life or sexual orientation. Processing it is allowed only under Art. 9(2).</dd>' +
         '<dt id="gl-dpia">DPIA</dt><dd>Data protection impact assessment (GDPR Art. 35): a documented analysis of a processing that is likely to result in a high risk to people, done before the processing starts.</dd>' +
@@ -3424,12 +3427,12 @@
         '<li><strong>Turn it off</strong> under Dashboard, <em>Organisation and scope</em>.</li></ul>' +
         '<p class="small muted">Sources (' + Object.keys(SFD.sources).length + ', research as of ' + esc(sfDate(SFD.asOf)) + '): ' + Object.keys(SFD.sources).map(function (k) { var sc = SFD.sources[k]; return '<a href="' + esc(sc.url) + '" target="_blank" rel="noopener">' + esc(sc.auth + ", " + sc.title) + '</a> (' + esc(sfDate(sc.date)) + '; ' + esc(sc.kind) + ')'; }).join("; ") + '.</p>'],
       ["cats", "Categories: Security and AI governance", '<p>The workbench has two categories. Switch between them with the <em>Category</em> buttons at the top; <em>Choose standards</em> sets which categories and frameworks the project uses.</p><ul>' +
-        '<li><strong>Information security &amp; resilience.</strong> Anchor: ISO 27001. Frameworks: DORA, DORA RTS, NIS2, NIS2 Implementing Regulation, GDPR, CBC directive and SOC 2 (voluntary, off by default). The questionnaire belongs here.</li>' +
+        '<li><strong>Information security &amp; resilience.</strong> Anchor: ISO 27001. Frameworks: DORA, DORA RTS, NIS2, NIS2 Implementing Regulation, GDPR, CBC directive, SOC 2 and NIST CSF 2.0 (both voluntary, off by default). The questionnaire belongs here.</li>' +
         '<li><strong>AI governance.</strong> Anchor: ISO 42001. Frameworks: EU AI Act, NIST AI RMF and GDPR (the AI-relevant articles first). It also has the <em>AI systems</em> register and its own questionnaire.</li>' +
         '<li><strong>GDPR is one record in both categories.</strong> Whatever you set for a GDPR article in one category shows in the other.</li>' +
         '<li><strong>ISO 27001 and ISO 42001 are separate management systems</strong> (ISMS and AIMS) with their own scope, policy, risk assessment, audit and review, so neither sets the status of the other. The tool keeps them fully independent: no ISO 27001 status, answer or hint is used for ISO 42001.</li>' +
         '<li>Evidence, actions, risks, assets, reports and backups are shared by both categories. The Dashboard, Controls, Frameworks and Next steps show the category you are in.</li></ul>'],
-      ["fill", "How filling in works", '<p>In the Security category ISO 27001 is the hub. Requirements of DORA, its RTS, NIS2, its Implementing Regulation, the GDPR, the CBC directive and SOC 2 are linked to ISO 27001 controls where a control requires the same activity; the others are assessed directly. In the AI governance category ISO 42001 is the anchor you assess directly.</p><ul>' +
+      ["fill", "How filling in works", '<p>In the Security category ISO 27001 is the hub. Requirements of DORA, its RTS, NIS2, its Implementing Regulation, the GDPR, the CBC directive, SOC 2 and NIST CSF 2.0 are linked to ISO 27001 controls where a control requires the same activity; the others are assessed directly. In the AI governance category ISO 42001 is the anchor you assess directly.</p><ul>' +
         '<li><strong>Change a control once</strong> and every linked requirement in every framework updates.</li>' +
         '<li><strong>Coverage rule:</strong> a requirement is <em>Covered</em> when all its applicable linked controls are Implemented, <em>Partial</em> when some are started, <em>Gap</em> when none are. Controls marked not applicable are left out.</li>' +
         '<li><strong>Direct assessment:</strong> open a requirement to set your own assessment, owner, review and target dates. Your assessment overrides the calculation. If you mark it Covered or Partial, the tool offers to update the ISO controls behind it; nothing changes unless you tick them.</li>' +
@@ -4326,7 +4329,7 @@
       var fn = m[1].toLowerCase();
       return { url: "https://airc.nist.gov/airmf-resources/playbook/" + fn + "/#" + fn + "-" + m[2] + "-" + m[3], label: ref + " (NIST AI RMF Playbook, airc.nist.gov)", exact: true };
     }
-    return { url: base, label: (f.name || fw) + (/^iso/.test(fw) ? " (iso.org; ISO publishes no page per clause or control)" : fw === "soc2" ? " (aicpa-cima.com; the AICPA publishes no page per criterion)" : ""), exact: false };
+    return { url: base, label: (f.name || fw) + (/^iso/.test(fw) ? " (iso.org; ISO publishes no page per clause or control)" : fw === "soc2" ? " (aicpa-cima.com; the AICPA publishes no page per criterion)" : fw === "csf" ? " (NIST CSWP 29, Core in Appendix A)" : ""), exact: false };
   }
   function srcA(s, txt) { return '<a href="' + esc(s.url) + '" target="_blank" rel="noopener" title="' + esc(s.label) + '">' + esc(txt || s.label) + '</a>'; }
   /* Source links of a question: one per distinct source location of its items. */

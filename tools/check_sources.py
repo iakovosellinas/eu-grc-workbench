@@ -5,7 +5,9 @@ Weekly source monitor for the EU GRC Workbench.
 For each source in sources.js it builds a fingerprint of what is currently
 published (EU acts: amending acts, corrigenda and consolidated versions on
 EUR-Lex; ISO standards: editions, amendments and status on iso.org; NIST AI RMF:
-the text of every Core subcategory on airc.nist.gov and the revision news on nist.gov).
+the text of every Core subcategory on airc.nist.gov and the revision news on nist.gov;
+NIST CSF 2.0: the version and the text of every subcategory in the official NIST OSCAL
+catalog, and the revision news on nist.gov).
 When a fingerprint changes, the source is marked "changed" and listed in
 changes.md so the GitHub workflow can open an issue for review.
 
@@ -215,11 +217,67 @@ def check_nist(item, get=http_get):
     return fp, "airc.nist.gov (%d subcategories) and nist.gov" % len(core)
 
 
+# ---------- NIST CSF 2.0 ----------
+
+CSF_NEWS = re.compile(r"revis|draft|withdrawn|errat|CSF\s*2\.[1-9]|CSF\s*[3-9]|Cybersecurity Framework\s*(2\.[1-9]|[3-9])", re.I)
+
+
+def csf_core(catalog):
+    """Version of the OSCAL catalog and a hash of the text of every subcategory that is not withdrawn."""
+    import hashlib
+    cat = catalog["catalog"]
+    withdrawn = lambda x: any(p.get("name") == "status" and p.get("value") == "withdrawn" for p in x.get("props", []))
+    out = {}
+    for fn in cat.get("groups", []):
+        for c in fn.get("controls", []):
+            if withdrawn(c):
+                continue
+            for s in c.get("controls", []):
+                if withdrawn(s):
+                    continue
+                st = " ".join(p.get("prose", "") for p in s.get("parts", []) if p.get("name") == "statement").strip()
+                out[s["id"]] = hashlib.sha256(st.encode("utf-8")).hexdigest()[:12]
+    return cat.get("metadata", {}).get("version", "?"), out
+
+
+def check_csf(item, get=http_get):
+    version, core = csf_core(json.loads(get(item["url"], accept="application/json")))
+    if len(core) < 100:
+        raise ValueError("only %d subcategories found in %s (catalog layout changed)" % (len(core), item["url"]))
+    fp = ["catalog version: " + version] + ["core: %s #%s" % (k, v) for k, v in sorted(core.items())]
+    if item.get("page"):
+        page = None
+        for g in ((get,) if get is not http_get else (http_get, browser_get)):
+            try:
+                page = g(item["page"])
+                break
+            except Exception:  # noqa: BLE001
+                page = None
+        if page is None:
+            raise RuntimeError("cannot read %s" % item["page"])
+        body = re.sub(r"<(script|style)[\s\S]*?</\1>", " ", page, flags=re.I)
+        sents = re.split(r"(?<=[.!?])\s+", html_text(body))
+        fp += sorted({"news: " + s[:200] for s in sents if CSF_NEWS.search(s)})
+    return fp, "NIST OSCAL catalog (%d subcategories) and nist.gov" % len(core)
+
+
+# Sources added after sources.js was created. The bot adds each one to sources.js on its next run
+# (status "baseline"), so sources.js never has to be edited by hand.
+DEFAULT_ITEMS = [
+    {"id": "csf", "name": "NIST Cybersecurity Framework (CSF) 2.0 (NIST CSWP 29)",
+     "url": "https://raw.githubusercontent.com/usnistgov/oscal-content/main/nist.gov/CSF/v2.0/json/NIST_CSF_v2.0_catalog.json",
+     "page": "https://www.nist.gov/cyberframework",
+     "watch": "nist-csf", "status": "pending", "fingerprint": None, "lastChanged": None, "detail": "", "fails": 0},
+]
+
+
 # ---------- Run ----------
 
 def run(path, get=http_get, today=None):
     today = today or dt.date.today().isoformat()
     head, data = read_sources(path)
+    have = {it.get("id") for it in data["items"]}
+    data["items"] += [dict(it) for it in DEFAULT_ITEMS if it["id"] not in have]
     changes, broken = [], []
     for it in data["items"]:
         if it.get("status") == "manual":
@@ -233,6 +291,8 @@ def run(path, get=http_get, today=None):
                 fp, how = check_cbc(it, get)
             elif it.get("watch") == "nist-airmf":
                 fp, how = check_nist(it, get)
+            elif it.get("watch") == "nist-csf":
+                fp, how = check_csf(it, get)
             else:
                 continue
         except Exception as e:  # noqa: BLE001
