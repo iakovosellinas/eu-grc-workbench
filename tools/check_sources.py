@@ -219,7 +219,7 @@ def check_nist(item, get=http_get):
 
 # ---------- NIST CSF 2.0 ----------
 
-CSF_NEWS = re.compile(r"revis|draft|CSF\s*\d+\.\d+|Cybersecurity Framework\s*\d+\.\d+|CSWP\s*29", re.I)
+CSF_NEWS = re.compile(r"revis|draft|withdrawn|errat|CSF\s*2\.[1-9]|CSF\s*[3-9]|Cybersecurity Framework\s*(2\.[1-9]|[3-9])", re.I)
 
 
 def csf_core(catalog):

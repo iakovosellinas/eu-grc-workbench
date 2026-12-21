@@ -9,7 +9,7 @@ A free, browser-only GRC tool for organisations in the EU, in two categories.
 - **GDPR** (Regulation (EU) 2016/679)
 - **Central Bank of Cyprus** Directive on the Internal Governance of Credit Institutions (all paragraphs with obligations, CBC unofficial consolidation of 2021 to (No. 2) 2026)
 - **SOC 2** (AICPA 2017 Trust Services Criteria, revised points of focus 2022), optional: all 61 criteria. Security (Common Criteria CC1-CC9) is always in scope; Availability, Confidentiality, Processing Integrity and Privacy are chosen in the SOC 2 profile. Criterion numbers only, with our own titles and summaries; a voluntary attestation report, not a certification
-- **NIST Cybersecurity Framework (CSF) 2.0** (NIST CSWP 29), optional: all 106 subcategories of the Core in 6 Functions and 22 Categories, with the official NIST text (from the NIST OSCAL catalog), one question per subcategory and indicative links to ISO 27001. Indicative direct links to DORA and NIS2 articles. Current and Target Profile by Category in the maturity table of the framework report. Voluntary, not an EU legal obligation
+- **NIST Cybersecurity Framework (CSF) 2.0** (NIST CSWP 29), optional: all 106 subcategories of the Core in 6 Functions and 22 Categories, with the official NIST text (from the NIST OSCAL catalog), one question per subcategory and indicative links to ISO 27001. Indicative direct links to DORA and NIS2 articles. An indicative current and target view by Category in the maturity table of the framework report (not a full CSF Profile). Voluntary, not an EU legal obligation
 
 **AI governance.** ISO/IEC 42001:2023 (AI management system) is the anchor, linked to:
 
