@@ -1252,6 +1252,15 @@
           (fl.hint ? '<span class="small">' + esc(fl.hint) + (fl.gloss ? ' <a href="#" data-gloss="' + esc(fl.gloss) + '">What is this?</a>' : "") + '</span><details class="small muted"><summary>Legal detail</summary>' + esc(fl.help) + '</details>' : '<span class="small muted">' + esc(fl.help) + '</span>') + '</div>';
       }).join("") + '</div>' + ((D.infoOnly || {})[infoFw] ? '<p class="small muted">' + esc(D.infoOnly[infoFw]) + '</p>' : "") + '</details>';
   }
+  /* Territorial notes with official sources (D.whereApplies). The RTS follows DORA and the Implementing Regulation follows NIS2. */
+  function whereCard(fw) {
+    var W = D.whereApplies, L = W && W.sets[{ rts: "dora", nis2ir: "nis2" }[fw] || fw];
+    if (!L) return "";
+    return '<details class="card profcard wherecard"><summary><strong>Where it applies</strong> <span class="small muted">' + (L === W.sets.nis2 ? "Cyprus, EEA and fines" : "EU and EEA") + '</span></summary><dl>' +
+      L.map(function (x) {
+        return '<dt>' + esc(x.t) + '</dt><dd class="small">' + esc(x.d) + '<span class="wheresrc">Source: ' + x.src.map(function (s) { return '<a href="' + esc(s[1]) + '" target="_blank" rel="noopener">' + esc(s[0]) + '</a>'; }).join(" · ") + '</span></dd>';
+      }).join("") + '</dl><p class="small muted">Checked on ' + esc(W.asOf) + '. In our own words, not legal advice: the official text prevails.</p></details>';
+  }
   function renderFrameworks() {
     var el = $("#view-frameworks"), cat = curCat();
     var list = catFws(cat, false);
@@ -1275,7 +1284,7 @@
       (app ? (app.known ? '<div class="fwnote small">Applicability comes from your <a href="#" data-goto="aisystems">AI systems register</a>: ' + Object.keys(app.by).length + ' of ' + items.length + ' articles apply to at least one active system; the others count as not applicable. This is indicative; set an article yourself to override it.</div>'
         : '<div class="fwnote small"><strong>Which articles apply to you?</strong> That depends on your role and the risk class of each AI system. Add your systems to the <a href="#" data-goto="aisystems">AI systems register</a> and this view keeps only the articles that apply. Until then all articles are shown.</div>') : "") +
       (pfr ? profCard(pfr) : (D.infoOnly || {})[activeFw] ? '<details class="card profcard"><summary><strong>' + (activeFw === "csf" || activeFw === "soc2" ? "Not listed as items" : activeFw === "cbc" ? "Paragraphs not assessed" : "Articles not assessed") + '</strong></summary><p class="small muted">' + esc(D.infoOnly[activeFw]) + '</p></details>' : "") +
-      milesLine(activeFw) +
+      whereCard(activeFw) + milesLine(activeFw) +
       '<div class="card fwscore"><strong>Score ' + fwScore(sum) + '%</strong> <span class="small muted">partial counts as half; not applicable left out</span>' + covBar5(fwBreak(activeFw, cat), f.short) + '</div>' +
       '<div class="grid g4">' + stat(sum.covered, "Covered") + stat(sum.partial, "Partial") + stat(sum.gap, "Gap" + (unOf(activeFw, cat) ? ", " + unOf(activeFw, cat) + " of them not assessed" : "")) + stat(sum.na, "Not applicable") + '</div>' +
       '<div class="toolbar" style-free><select id="fCov" aria-label="Filter by coverage"><option value="">All requirements</option>' +
@@ -3517,7 +3526,7 @@
         '<li>The list flags what needs attention: a critical ICT provider without a tested exit plan, a supplier never assessed, an expired contract, a processor without a processor contract, or (with AI governance on) a supplier whose product includes AI but has no system in the AI systems register. Next assessments and contract ends appear in Due.</li>' +
         '<li>It is a working list for ISO 27001 A.5.19 to A.5.22, DORA Art. 28 to 30, NIS2 Art. 21(2)(d) and GDPR Art. 28. It is not the reporting template of the DORA register of information, which your authority defines.</li></ul>'],
       ["incidents", "Incidents and reporting deadlines", '<ul><li>Record when you became aware of an incident and tick each law under which you assessed it as reportable: NIS2 (significant incident), DORA (major ICT-related incident) or the GDPR (personal data breach).</li>' +
-        '<li>The tool shows each report that follows and its deadline: NIS2 Art. 23 (early warning 24 hours, notification 72 hours, final report one month), DORA Art. 19 with the time limits of Delegated Regulation (EU) 2025/301 Art. 5 (initial 4 hours after classification and at the latest 24 hours after awareness, intermediate 72 hours, final one month), GDPR Art. 33 (72 hours where feasible) and Art. 34 (without undue delay).</li>' +
+        '<li>The tool shows each report that follows and its deadline: NIS2 Art. 23 (early warning 24 hours, in Cyprus 6 hours by national law, notification 72 hours, final report one month), DORA Art. 19 with the time limits of Delegated Regulation (EU) 2025/301 Art. 5 (initial 4 hours after classification and at the latest 24 hours after awareness, intermediate 72 hours, final one month), GDPR Art. 33 (72 hours where feasible) and Art. 34 (without undue delay).</li>' +
         '<li>Enter the date and time you sent each report; the next deadline follows from it. Times use this device\'s time zone. Check national rules, weekend and holiday rules and your authority\'s templates. The clocks are a working aid, not legal advice.</li></ul>'],
       ["documents", "Policies and expected documents", '<ul><li>Evidence records can carry a type (policy, procedure, plan, record and more), a version, who approved it and when. The register shows <em>Approved</em>, <em>Renew soon</em>, <em>Review overdue</em> or <em>Not approved</em> for policies, procedures, plans and standards.</li>' +
         '<li><em>Documents each framework expects</em>, at the end of the Evidence register, lists the documents the switched-on frameworks ask for in writing, with the clause or article, and how many you have recorded. Indicative: one document can cover several lines and your auditor may expect more. The tool gives no policy templates.</li></ul>'],
@@ -5638,7 +5647,7 @@
     var aw = dt(i.aware), out = [], s = i.sent || {};
     if (i.regs.nis2) {
       var nn = dt(s.nis2n);
-      out.push({ k: "nis2ew", reg: "NIS2", req: "NIS2-23", t: "Early warning to the CSIRT or competent authority", due: addH(aw, 24), rule: "Within 24 hours of becoming aware of the significant incident." });
+      out.push({ k: "nis2ew", reg: "NIS2", req: "NIS2-23", t: "Early warning to the CSIRT or competent authority", due: addH(aw, 24), rule: "Within 24 hours of becoming aware of the significant incident. National law can be stricter: in Cyprus it is within 6 hours, to the Digital Security Authority (Law 89(I)/2020, s. 35B). The time shown here is the 24 hours of the Directive." });
       out.push({ k: "nis2n", reg: "NIS2", req: "NIS2-23", t: "Incident notification", due: addH(aw, 72), rule: "Within 72 hours of becoming aware (trust service providers: 24 hours for incidents affecting the trust services, Art. 23(4))." });
       out.push({ k: "nis2f", reg: "NIS2", req: "NIS2-23", t: "Final report", due: addMo(nn), rule: (nn ? "Not later than one month after the incident notification." : "One month after the incident notification: record when you sent it.") + " If the incident is still ongoing then, send a progress report and the final report within one month of handling it (Art. 23(4)(e)). The CSIRT or authority may also ask for an intermediate report (Art. 23(4)(c))." });
     }
