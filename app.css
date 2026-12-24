@@ -316,6 +316,9 @@ input.inl-ow:hover, input.inl-ow:focus { border-color: var(--line); background: 
 .gapline { font-size: .78rem; color: var(--bad); margin-top: .2rem; }
 .gaptext { white-space: pre-line; }
 .profcard summary { cursor: pointer; }
+.wherecard dt { font-weight: 700; margin-top: .7rem; }
+.wherecard dd { margin: .15rem 0 0; }
+.wheresrc { display: block; margin-top: .2rem; overflow-wrap: anywhere; }
 .profgrid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: .8rem; margin: .6rem 0; }
 .profgrid .field { display: flex; flex-direction: column; gap: .25rem; }
 /* v1.14 reuse of answers between questionnaires */
