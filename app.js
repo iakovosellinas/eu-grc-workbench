@@ -3527,7 +3527,7 @@
         '<li>The list flags what needs attention: a critical ICT provider without a tested exit plan, a supplier never assessed, an expired contract, a processor without a processor contract, or (with AI governance on) a supplier whose product includes AI but has no system in the AI systems register. Next assessments and contract ends appear in Due.</li>' +
         '<li>It is a working list for ISO 27001 A.5.19 to A.5.22, DORA Art. 28 to 30, NIS2 Art. 21(2)(d) and GDPR Art. 28. It is not the reporting template of the DORA register of information, which your authority defines.</li></ul>'],
       ["incidents", "Incidents and reporting deadlines", '<ul><li>Record when you became aware of an incident and tick each law under which you assessed it as reportable: NIS2 (significant incident), DORA (major ICT-related incident) or the GDPR (personal data breach).</li>' +
-        '<li>The tool shows each report that follows and its deadline: NIS2 Art. 23 (early warning 24 hours, in Cyprus 6 hours by national law, notification 72 hours, final report one month), DORA Art. 19 with the time limits of Delegated Regulation (EU) 2025/301 Art. 5 (initial 4 hours after classification and at the latest 24 hours after awareness, intermediate 72 hours, final one month), GDPR Art. 33 (72 hours where feasible) and Art. 34 (without undue delay).</li>' +
+        '<li>The tool shows each report that follows and its deadline: NIS2 Art. 23 (early warning 24 hours, or 6 when you choose Cyprus as the national NIS2 law, notification 72 hours, final report one month), DORA Art. 19 with the time limits of Delegated Regulation (EU) 2025/301 Art. 5 (initial 4 hours after classification and at the latest 24 hours after awareness, intermediate 72 hours, final one month), GDPR Art. 33 (72 hours where feasible) and Art. 34 (without undue delay).</li>' +
         '<li>Enter the date and time you sent each report; the next deadline follows from it. Times use this device\'s time zone. Check national rules, weekend and holiday rules and your authority\'s templates. The clocks are a working aid, not legal advice.</li></ul>'],
       ["documents", "Policies and expected documents", '<ul><li>Evidence records can carry a type (policy, procedure, plan, record and more), a version, who approved it and when. The register shows <em>Approved</em>, <em>Renew soon</em>, <em>Review overdue</em> or <em>Not approved</em> for policies, procedures, plans and standards.</li>' +
         '<li><em>Documents each framework expects</em>, at the end of the Evidence register, lists the documents the switched-on frameworks ask for in writing, with the clause or article, and how many you have recorded. Indicative: one document can cover several lines and your auditor may expect more. The tool gives no policy templates.</li></ul>'],
@@ -5644,13 +5644,17 @@
   function addH(d, h) { return d ? new Date(d.getTime() + h * 3600000) : null; }
   function addMo(d) { if (!d) return null; var x = new Date(d.getTime()), day = x.getDate(); x.setDate(1); x.setMonth(x.getMonth() + 1); x.setDate(Math.min(day, new Date(x.getFullYear(), x.getMonth() + 1, 0).getDate())); return x; }
   function dtl(d) { if (!d) return ""; var p2 = function (n) { return (n < 10 ? "0" : "") + n; }; return ymd(d) + " " + p2(d.getHours()) + ":" + p2(d.getMinutes()); }
+  /* National NIS2 law from the NIS2 profile: "cy", "other" or "" (not answered). */
+  function nis2Law() { return ((S.profile || {}).nis2 || {}).ncy || ""; }
   function incSteps(i) {
     var aw = dt(i.aware), out = [], s = i.sent || {};
     if (i.regs.nis2) {
-      var nn = dt(s.nis2n);
-      out.push({ k: "nis2ew", reg: "NIS2", req: "NIS2-23", t: "Early warning to the CSIRT or competent authority (24 h EU limit; Cyprus: 6 h)", due: addH(aw, 24), rule: "Within 24 hours of becoming aware of the significant incident. National law can be stricter: in Cyprus it is within 6 hours, to the Digital Security Authority (Law 89(I)/2020, s. 35B). The time shown here is the 24 hours of the Directive." });
-      out.push({ k: "nis2n", reg: "NIS2", req: "NIS2-23", t: "Incident notification", due: addH(aw, 72), rule: "Within 72 hours of becoming aware (trust service providers: 24 hours for incidents affecting the trust services, Art. 23(4))." });
-      out.push({ k: "nis2f", reg: "NIS2", req: "NIS2-23", t: "Final report", due: addMo(nn), rule: (nn ? "Not later than one month after the incident notification." : "One month after the incident notification: record when you sent it.") + " If the incident is still ongoing then, send a progress report and the final report within one month of handling it (Art. 23(4)(e)). The CSIRT or authority may also ask for an intermediate report (Art. 23(4)(c)). In Cyprus, for an incident still ongoing then: a progress report every 15 days and the final report within 15 days of restoring the system." });
+      var nn = dt(s.nis2n), nl = nis2Law();
+      out.push(nl === "cy" ? { k: "nis2ew", reg: "NIS2", req: "NIS2-23", t: "Early warning to the Digital Security Authority (Cyprus: 6 h)", due: addH(aw, 6), rule: "Cyprus: without undue delay and within 6 hours of becoming aware of the significant incident (Law 89(I)/2020, s. 35B(4)(a); Decision 281/2026). The Directive allows 24 hours." } :
+        { k: "nis2ew", reg: "NIS2", req: "NIS2-23", t: "Early warning to the CSIRT or competent authority" + (nl ? "" : " (24 h EU limit; Cyprus: 6 h)"), due: addH(aw, 24), rule: "Within 24 hours of becoming aware of the significant incident (Art. 23(4)(a)). National law can be stricter" + (nl ? ": check yours." : ": in Cyprus it is within 6 hours. Choose the national NIS2 law above to set the clock.") });
+      var tsp = ((S.profile || {}).nis2 || {}).irtype === "tsp", cite = nl === "cy" ? "s. 35B(4)(b), (f)" : "Art. 23(4)";
+      out.push({ k: "nis2n", reg: "NIS2", req: "NIS2-23", t: "Incident notification" + (tsp ? " (trust services: 24 h)" : ""), due: addH(aw, tsp ? 24 : 72), rule: tsp ? "Trust service provider: within 24 hours of becoming aware if the incident affects your trust services; otherwise within 72 hours (" + cite + ")." : "Within 72 hours of becoming aware (trust service providers: 24 hours for incidents affecting the trust services, " + cite + ")." });
+      out.push({ k: "nis2f", reg: "NIS2", req: "NIS2-23", t: "Final report", due: addMo(nn), rule: (nn ? "Not later than one month after the incident notification." : "One month after the incident notification: record when you sent it.") + (nl === "cy" ? " If the incident is still ongoing then: a progress report every 15 days after the incident notification, and the final report within 15 days of restoring the system (s. 35B(4)(e)). An intermediate report is also due when the Authority asks for it, when the facts you reported change materially, or when you cannot complete the final report on time; in that last case give the reasons and the expected date (Decision 281/2026, Art. 4(6))." : " If the incident is still ongoing then, send a progress report and the final report within one month of handling it (Art. 23(4)(e)). The CSIRT or authority may also ask for an intermediate report (Art. 23(4)(c)).") });
     }
     if (i.regs.dora) {
       var cl = dt(i.classified), di = dt(s.dorai), dm = dt(s.doram), initDue = null;
@@ -5711,6 +5715,7 @@
       '<div class="row2"><div class="field"><label for="iA">Became aware on</label><input type="datetime-local" id="iA" value="' + esc(i.aware) + '"></div>' +
       '<div class="field"><label for="iC">Classified as major (DORA) on</label><input type="datetime-local" id="iC" value="' + esc(i.classified) + '"></div></div>' +
       '<fieldset class="fwpick"><legend>Reportable under (your assessment)</legend>' + regBox("nis2", "NIS2: significant incident (Art. 23)") + regBox("dora", "DORA: major ICT-related incident (Art. 19)") + regBox("gdpr", "GDPR: personal data breach to notify (Art. 33)") +
+      (i.regs.nis2 ? '<div class="field"><label for="iNl">National NIS2 law (sets the early warning clock for the whole project)</label><select id="iNl"><option value="">Not answered (24 h)</option><option value="cy"' + (nis2Law() === "cy" ? " selected" : "") + '>Cyprus (6 h)</option><option value="other"' + (nis2Law() === "other" ? " selected" : "") + '>Another country (24 h, check national law)</option></select></div>' : "") +
       '<p class="small muted">Tick only after you have assessed it against the criteria in the law and its implementing acts. Every breach is documented under GDPR Art. 33(5), notified or not. Changing a time or a law saves the record so that the deadlines can be shown.</p></fieldset>' +
       (i.aware && i.classified && i.classified < i.aware ? '<p class="small tgt-above">The classification time is before the time you became aware. Check both.</p>' : "");
     if (steps.length) h += '<p class="maphead">Deadlines and what you sent</p><div class="incsteps">' + steps.map(function (x) {
@@ -5739,6 +5744,13 @@
       };
       /* Ticking a law or setting a time shows its deadlines at once. */
       $all(".increg, #iA, #iC", body).forEach(function (x) { x.addEventListener("change", function () { if ($("#iT", body).value.trim() && read()) { save(); openIncident(i.id); render(current); } }); });
+      var nls = $("#iNl", body);
+      if (nls) nls.addEventListener("change", function () {
+        if (!read()) { nls.value = nis2Law(); return; }
+        S.profile = S.profile || {}; S.profile.nis2 = S.profile.nis2 || {};
+        if (nls.value) S.profile.nis2.ncy = nls.value; else delete S.profile.nis2.ncy;
+        save(); openIncident(i.id); render(current);
+      });
       $("#iSave", body).addEventListener("click", function () { if (!read()) return; save(); closePanel(); render(current); toast("Incident saved"); });
       var del = $("#iDel", body);
       if (del) del.addEventListener("click", function () {
