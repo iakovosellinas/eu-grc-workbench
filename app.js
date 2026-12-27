@@ -154,7 +154,7 @@
     if (!st.settings || typeof st.settings !== "object") st.settings = {};
     if (!(Number(st.settings.reviewMonths) > 0)) st.settings.reviewMonths = 12;
     Object.keys(st.controls).forEach(function (k) { var c = st.controls[k]; if (c && typeof c === "object" && c.evChk != null) { if (Array.isArray(c.evChk)) c.evChk = c.evChk.filter(function (x) { return typeof x === "string"; }).slice(0, 20); else delete c.evChk; } });
-    st.evidence.forEach(function (e) { if (!Array.isArray(e.docs)) delete e.docs; else e.docs = e.docs.filter(function (x) { return typeof x === "string"; }); ["version", "approvedBy", "approved"].forEach(function (k) { if (e[k] != null && typeof e[k] !== "string") e[k] = String(e[k]); }); if (e.kind != null && ["Policy", "Procedure", "Plan", "Standard", "Record", "Report", "Contract", "Other"].indexOf(e.kind) < 0) delete e.kind; });
+    st.evidence.forEach(function (e) { if (!Array.isArray(e.docs)) delete e.docs; else { e.docs = e.docs.filter(function (x) { return typeof x === "string"; }); /* 1.37: the single ISO 42001 clause 9 line became three */ if (e.docs.indexOf("iso42001:eval") >= 0) e.docs = e.docs.filter(function (x) { return x !== "iso42001:eval"; }).concat(["iso42001:monitor", "iso42001:audit", "iso42001:mr"].filter(function (x) { return e.docs.indexOf(x) < 0; })); } ["version", "approvedBy", "approved"].forEach(function (k) { if (e[k] != null && typeof e[k] !== "string") e[k] = String(e[k]); }); if (e.kind != null && ["Policy", "Procedure", "Plan", "Standard", "Record", "Report", "Contract", "Other"].indexOf(e.kind) < 0) delete e.kind; });
     st.evidence.forEach(function (e) { if (!Array.isArray(e.items)) e.items = []; if (e.cad != null && [1, 3, 6, 12, 24, 36].indexOf(Number(e.cad)) < 0) delete e.cad; else if (e.cad != null) e.cad = Number(e.cad); });
     if (!st.enabled || typeof st.enabled !== "object") st.enabled = allOn();
     D.frameworks.forEach(function (f) { if (typeof st.enabled[f.id] !== "boolean") st.enabled[f.id] = !OPTIN[f.id]; });
@@ -4157,7 +4157,7 @@
             if (a.owner && !o.owner) setReq(p.c, "owner", a.owner);
             if (p.cur === p.to || (p.set && !over)) return;
             setReq(p.c, "status", QCOV[p.to]);
-            if (p.to === "na" && !(S.reqs[p.c] || {}).justification) setReq(p.c, "justification", why || "Not applicable (questionnaire answer); add the reason.");
+            if (p.to === "na" && !(S.reqs[p.c] || {}).justification) setReq(p.c, "justification", why || NAWHY);
             n++; touched.push(p); return;
           }
           var r = ctl(p.c);
@@ -4165,7 +4165,7 @@
           setGap(r.gap, function (v) { if (v) r.gap = v; else delete r.gap; });
           if (a.owner && !r.owner) r.owner = a.owner;
           if (p.cur === p.to || (p.set && !over)) return;
-          if (p.to === "na") { r.applicable = false; if (!r.justification) r.justification = why || "Not applicable (questionnaire answer); add the reason."; }
+          if (p.to === "na") { r.applicable = false; if (!r.justification) r.justification = why || NAWHY; }
           else { r.applicable = true; r.status = p.to; }
           n++;
         });
@@ -4946,6 +4946,9 @@
       ["Nonconformities, corrective actions and continual improvement", ["42-10"]]
     ] }
   };
+  /* Text the questionnaire puts in when no reason was given: a prompt, not a justification */
+  var NAWHY = "Not applicable (questionnaire answer); add the reason.";
+  function hasJust(o) { var j = String((o && o.justification) || "").trim(); return !!j && j !== NAWHY; }
   function certState(cat) {
     var def = CERT[cat]; if (!def) return null;
     var rows = def.items.map(function (it) {
@@ -4957,11 +4960,11 @@
     var soa = null;
     if (cat === "sec") {
       var ann = D.iso27001.filter(function (c) { return c.type !== "clause"; });
-      soa = { open: ann.filter(function (c) { return !isSetCtl(c.id); }).length, nojust: ann.filter(function (c) { var o = S.controls[c.id]; return o && o.applicable === false && !o.justification; }).length, total: ann.length };
+      soa = { open: ann.filter(function (c) { return !isSetCtl(c.id); }).length, nojust: ann.filter(function (c) { var o = S.controls[c.id]; return o && o.applicable === false && !hasJust(o); }).length, total: ann.length };
     }
     if (cat === "ai") {
       var a42 = D.requirements.iso42001.filter(function (r) { return r.id.indexOf("42-") !== 0; });
-      soa = { open: a42.filter(function (r) { return !(S.reqs[r.id] || {}).status; }).length, nojust: 0, total: a42.length };
+      soa = { open: a42.filter(function (r) { return !(S.reqs[r.id] || {}).status; }).length, nojust: a42.filter(function (r) { return reqCoverage(r.id).v === "na" && !hasJust(S.reqs[r.id]); }).length, total: a42.length };
     }
     var ready = rows.filter(function (r) { return r.v === "ready"; }).length;
     return { std: def.std, rows: rows, soa: soa, ready: ready, done: ready === rows.length && (!soa || (!soa.open && !soa.nojust)) };
